@@ -16,7 +16,7 @@ type Allow = {
 	migrations: Record<string, string>;
 };
 type Violation = { file: string; line: number; message: string };
-type Layer = { from: string; mayNotImport: string[]; why: string };
+type Layer = { from: string; mayNotImport: string[]; why: string; except?: string[] };
 type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node) => boolean };
 
 const PURE_RULES_MAY_NOT_IMPORT = [
@@ -45,6 +45,17 @@ const LAYERS: Layer[] = [
 		why: "Routine rules are plain functions over Db.",
 	},
 	{
+		from: "src/agent/vault/",
+		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
+		why: "Vault rules are plain functions over Db and a key.",
+	},
+	{
+		from: "src/",
+		except: ["src/agent/vault/"],
+		mayNotImport: ["src/agent/vault/crypto"],
+		why: "Only the vault store encrypts and decrypts.",
+	},
+	{
 		from: "src/agent/",
 		mayNotImport: ["src/worker", "src/sandbox/", "src/agent/user-agent"],
 		why: "Only the Worker entry loads a Durable Object class.",
@@ -65,6 +76,8 @@ const LAYERS: Layer[] = [
 		why: "Sign-in knows nothing about the agent.",
 	},
 ];
+
+const SECRET_TYPES = new Set(["VaultPayload", "AddVaultItem"]);
 
 const named = (node: ts.Node, object: string, property: string) =>
 	ts.isPropertyAccessExpression(node) &&
@@ -146,6 +159,7 @@ const SITES: Site[] = [
 			"src/channels/",
 			"src/agent/memory/workstreams.ts",
 			"src/agent/routines/routines.ts",
+			"src/agent/vault/store.ts",
 		],
 		why: "Outside data becomes a typed value once, at the edge or where a module reads its own rows.",
 		matches: (node) => named(node, "JSON", "parse") || calls(node, ["json"]),
@@ -161,6 +175,12 @@ const SITES: Site[] = [
 		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts", "src/agent/harness.ts"],
 		why: "A secret is read where a client is built. It never reaches a tool, a task or the model.",
 		matches: (node) => ts.isPropertyAccessExpression(node) && /(TOKEN|SECRET|KEY)$/.test(node.name.text),
+	},
+	{
+		what: "an openSecret() call",
+		only: ["src/agent/vault/", "src/agent/tools/dev.ts"],
+		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
+		matches: (node) => calls(node, ["openSecret"]),
 	},
 	{
 		what: "schema DDL",
@@ -246,7 +266,7 @@ function check(file: string): Violation[] {
 				`comment: ${comment.split("\n")[0]} Delete it, or encode the constraint in a type or a test. A comment about something this repo cannot change goes in ${ALLOW_FILE}.`,
 			);
 
-	const layers = LAYERS.filter((layer) => file.startsWith(layer.from));
+	const layers = LAYERS.filter((layer) => file.startsWith(layer.from) && !under(file, layer.except ?? []));
 	const shipped = under(file, ["src/", "web/src/"]);
 	let casts = 0;
 	everyNode(source, (node) => {
@@ -263,6 +283,15 @@ function check(file: string): Violation[] {
 			(ts.isExportDeclaration(node) && !node.isTypeOnly)
 				? node.moduleSpecifier
 				: undefined;
+		if (
+			file.startsWith("src/channels/") &&
+			ts.isImportSpecifier(node) &&
+			SECRET_TYPES.has((node.propertyName ?? node.name).text)
+		)
+			report(
+				node.getStart(source),
+				`${(node.propertyName ?? node.name).text} holds a vault value, and a channel must never carry one.`,
+			);
 		if (specifier !== undefined && ts.isStringLiteral(specifier)) {
 			const target = importedPath(file, specifier.text);
 			for (const layer of layers)
