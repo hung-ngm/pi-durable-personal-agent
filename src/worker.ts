@@ -91,6 +91,13 @@ async function vault(request: Request, path: string, agent: DurableObjectStub<Us
 		if (!added.ok) return Response.json({ error: added.error }, { status: added.status });
 		return Response.json(added.item, { status: added.created ? 201 : 200 });
 	}
+	const [, setupId, dismiss] = /^\/api\/vault\/setups\/([A-Za-z0-9-]{1,64})(\/dismiss)?$/.exec(path) ?? [];
+	if (setupId !== undefined && dismiss === undefined && method === "GET") {
+		const setup = await agent.vaultSetup(setupId);
+		return setup === undefined ? new Response("Not found", { status: 404 }) : Response.json(setup);
+	}
+	if (setupId !== undefined && dismiss !== undefined && method === "POST")
+		return new Response(null, { status: (await agent.dismissVaultSetup(setupId)) ? 204 : 404 });
 	const name = /^\/api\/vault\/items\/([^/]+)$/.exec(path)?.[1];
 	if (name !== undefined && NAME_PATTERN.test(name) && method === "DELETE")
 		return (await agent.deleteVaultItem(name))

@@ -28,6 +28,7 @@ class Tab {
 			const frame = JSON.parse(event.data as string) as ServerFrame;
 			this.first ??= frame;
 			if (frame.type === "approvals") this.approvals = frame.approvals;
+			else if (frame.type === "setups") return;
 			else this.view = frame.type === "view" ? frame.view : applyImmutable(this.view, frame.ops);
 			for (const notify of this.#changed) notify();
 		});

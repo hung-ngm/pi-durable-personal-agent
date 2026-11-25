@@ -10,9 +10,10 @@ import {
 	useState,
 } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
+import type { VaultSetup } from "../../src/agent/vault/types";
 import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
 import { MemoryPage } from "./memory";
-import { VaultPage } from "./vault";
+import { handleOf, VaultPage, VaultSetupCard } from "./vault";
 
 type Status = "connecting" | "open" | "offline";
 type Outgoing = { id: string; text: string };
@@ -144,6 +145,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [status, setStatus] = useState<Status>("connecting");
 	const [view, setView] = useState<ConversationView>();
 	const [approvals, setApprovals] = useState<ApprovalCard[]>([]);
+	const [setups, setSetups] = useState<VaultSetup[]>([]);
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
 	const setupId = new URLSearchParams(location.search).get("setup");
@@ -171,6 +173,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			ws.onmessage = (event) => {
 				const message = JSON.parse(event.data as string) as ServerFrame;
 				if (message.type === "approvals") setApprovals(message.approvals);
+				else if (message.type === "setups") setSetups(message.setups);
 				else if (message.type === "view") setView(message.view);
 				else setView((current) => applyImmutable(current, message.ops));
 				scrollToEnd(logRef);
@@ -276,6 +279,9 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 				{approvals.map((approval) => (
 					<Approval key={approval.id} approval={approval} decide={decide} />
 				))}
+				{setups.map((setup) => (
+					<VaultSetupCard key={setup.id} setup={setup} />
+				))}
 			</div>
 			<form onSubmit={send} hidden={page !== "chat"}>
 				<textarea
@@ -321,7 +327,25 @@ function Approval({
 	);
 }
 
+const VAULT_LINES: Record<string, string> = {
+	"app.vault_saved": "Saved as",
+	"app.vault_dismissed": "Dismissed the request for",
+};
+
+function vaultName(data: EntryRecord["data"]): string {
+	return typeof data === "object" && data !== null && !Array.isArray(data) && typeof data.name === "string"
+		? data.name
+		: "";
+}
+
 function Entry({ entry }: { entry: EntryRecord }) {
+	const vaultLine = VAULT_LINES[entry.kind];
+	if (vaultLine !== undefined)
+		return (
+			<p className="msg note">
+				{vaultLine} {handleOf(vaultName(entry.data))}
+			</p>
+		);
 	const messages = (entry.model ?? []).filter(
 		(message) => message.role === "user" || message.role === "assistant",
 	);

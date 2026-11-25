@@ -1,6 +1,7 @@
 import type { Op } from "@earendil-works/chord/delta";
 import type { ConversationView } from "@earendil-works/pi-durable";
 import type { Inbound } from "../agent/intake";
+import type { VaultSetup } from "../agent/vault/types";
 
 export type ApprovalCard = { id: string; tool: string; arguments: string; expiresAt: number };
 
@@ -10,7 +11,8 @@ export type ClientFrame =
 export type ServerFrame =
 	| { type: "view"; view: ConversationView }
 	| { type: "ops"; ops: readonly Op[] }
-	| { type: "approvals"; approvals: ApprovalCard[] };
+	| { type: "approvals"; approvals: ApprovalCard[] }
+	| { type: "setups"; setups: VaultSetup[] };
 
 const MAX_TEXT = 32_000;
 

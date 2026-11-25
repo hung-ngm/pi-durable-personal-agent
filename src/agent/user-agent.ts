@@ -60,7 +60,8 @@ import {
 	runRequestId,
 } from "./routines/routines";
 import { Answer } from "./tools/owner";
-import type { AddResult, AddVaultItem, VaultItem } from "./vault/types";
+import { dismissSetup, pendingSetup, pendingSetups, type SetupRow } from "./vault/setups";
+import { type AddResult, type AddVaultItem, handle, type VaultItem, type VaultSetup } from "./vault/types";
 import { Vault } from "./vault/vault";
 
 const context = BACKGROUND_CONTEXT;
@@ -164,6 +165,8 @@ export class UserAgent extends DurableObject<Env> {
 			approvalOpened: (approval) => this.#approvalOpened(approval),
 			approvalClosed: (approval) => this.#approvalClosed(approval),
 			vault: this.#vault,
+			setupsChanged: () => this.#broadcast(this.#setupsFrame()),
+			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(deps);
@@ -385,8 +388,16 @@ export class UserAgent extends DurableObject<Env> {
 		return serverFrame({ type: "approvals", approvals: open.map(card) });
 	}
 
+	async #setupsFrame(): Promise<string> {
+		return serverFrame({ type: "setups", setups: await pendingSetups(this.#db, "web") });
+	}
+
 	async #broadcastApprovals(): Promise<void> {
-		const frame = await this.#approvalsFrame();
+		await this.#broadcast(this.#approvalsFrame());
+	}
+
+	async #broadcast(build: Promise<string>): Promise<void> {
+		const frame = await build;
 		for (const socket of this.ctx.getWebSockets()) {
 			try {
 				socket.send(frame);
@@ -470,10 +481,56 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async addVaultItem(input: AddVaultItem): Promise<AddResult> {
+		await this.#arm({ beforeWork: true });
 		const added = await this.#vault.add(input, crypto.randomUUID(), this.now());
 		if (!added.ok)
 			return { ok: false, status: added.status === 404 ? 400 : added.status, error: added.error };
+		if (added.setup !== undefined) {
+			const { item } = added;
+			const origins =
+				item.origins.length === 0 ? "no origins, so it cannot be used yet" : item.origins.join(", ");
+			await this.#setupFollowUp(
+				added.setup,
+				"app.vault_saved",
+				item.name,
+				`The owner saved ${handle(item.name)} for ${origins}.`,
+			);
+			await this.#broadcast(this.#setupsFrame());
+		}
 		return { ok: true, item: added.item, created: added.created };
+	}
+
+	async vaultSetup(id: string): Promise<VaultSetup | undefined> {
+		return pendingSetup(this.#db, id);
+	}
+
+	async dismissVaultSetup(id: string): Promise<boolean> {
+		await this.#arm({ beforeWork: true });
+		const dismissed = await dismissSetup(this.#db, id, this.now());
+		if (dismissed === undefined) return false;
+		await this.#setupFollowUp(
+			dismissed,
+			"app.vault_dismissed",
+			dismissed.name,
+			`The owner dismissed the request to store ${handle(dismissed.name)}. Do not ask for it again unless the owner asks.`,
+		);
+		await this.#broadcast(this.#setupsFrame());
+		return true;
+	}
+
+	async #setupFollowUp(setup: SetupRow, kind: string, name: string, content: string): Promise<void> {
+		const conversation =
+			setup.conversationId === this.#main.id
+				? this.#main
+				: await this.#harness.conversation(setup.conversationId, context);
+		if (conversation === undefined) return;
+		const requestId = `vault-setup:${setup.id}`;
+		const entry = { kind, data: { setupId: setup.id, name, channel: setup.channel } };
+		if (setup.channel === "web") {
+			await conversation.submit({ type: "input", content, requestId, entry }, context);
+			return;
+		}
+		await this.#admit(conversation, { requestId, content, chatId: await this.#ownerChat(), entry });
 	}
 
 	async deleteVaultItem(name: string): Promise<boolean> {
@@ -511,6 +568,7 @@ export class UserAgent extends DurableObject<Env> {
 		this.#watches.set(socket, watch);
 		socket.send(serverFrame({ type: "view", view: watch.value }));
 		socket.send(await this.#approvalsFrame());
+		socket.send(await this.#setupsFrame());
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
 			try {
