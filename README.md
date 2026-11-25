@@ -4,7 +4,9 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S5 of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. No production tool is risky yet. Email, calendar, browser, and sandbox tools that need approval arrive in S6 to S9.
+Steps S0 to S6 of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. No production tool is risky yet.
+
+The vault keeps your logins, cards and notes encrypted. When the agent needs one, it shows a form in web chat, or sends a link from Telegram, and you type the value there. The agent sees only a handle such as `{{vault:github}}`, and a stored value that shows up in chat or tool output is replaced with its handle. Nothing uses a vault value yet. The browser and sandbox tools that fill them in arrive in S8 and S9, and email and calendar in S7.
 
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
@@ -159,6 +161,7 @@ To deploy your own copy, follow these steps:
    | `OWNER_EMAIL` | The one address that can sign in. |
    | `TELEGRAM_BOT_TOKEN` | The token from @BotFather. |
    | `TELEGRAM_WEBHOOK_SECRET` | A random value from `openssl rand -hex 32`. |
+   | `VAULT_MASTER_KEY` | A random value from `openssl rand -base64 32`. Losing it makes every vault secret unreadable. |
 
 9. Push to `main`, and wait for the deploy to pass.
 10. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
@@ -170,3 +173,7 @@ To deploy your own copy, follow these steps:
 11. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
 
 Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.
+
+## Limits
+
+- Replacing vault values with handles is a guard, not a proof. It misses a value split across two outputs, a value inside a longer base64 string, and values under 8 characters, such as card security codes and expiry dates.
