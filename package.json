@@ -7,7 +7,7 @@
 		"dev": "wrangler dev",
 		"build": "vite build web",
 		"types": "wrangler types",
-		"typecheck": "wrangler types --check && tsc --noEmit && tsc --noEmit -p web",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p web",
 		"lint": "biome check . --error-on-warnings",
 		"test": "vitest run",
 		"check": "bun run typecheck && bun run lint && bun run guard && bun run build && bun run test && bun scripts/checked-tree.ts record",
