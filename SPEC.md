@@ -61,7 +61,8 @@ Pin every version exactly.
 
 ### Approvals
 
-- The agent asks before it sends an email, writes to the calendar, messages anyone except the user, uses a vault secret, submits a form or a purchase in the browser, or lets the sandbox reach a new host.
+- The agent asks before it sends an email, writes to the calendar, messages anyone except the user, submits a form or a purchase in the browser, or lets the sandbox reach a new host.
+- Using a vault secret needs no tap. The owner approves a secret's origins once, in the web app, when they add it. Each use writes an audit row.
 - The user taps **Approve** or **Deny** in the web app or on the bot's Telegram message.
 - An approval covers the exact action the user saw. If the arguments change, the agent must ask again.
 - An unanswered request expires after 30 minutes.
@@ -71,24 +72,28 @@ Pin every version exactly.
 
 ### Vault
 
-- The user stores logins, cards, and notes in an encrypted vault.
-- The model sees only handles such as `{{vault:github}}`, never the values.
-- Secret values are removed from tool output, history, and logs.
-- The user can add or delete a secret but can never read one back in the UI.
+- The user stores logins, cards, and notes in an encrypted vault. A login is a username and a password. A note is one secret string, such as an API key.
+- Every secret has an allowlist of exact origins, such as `https://github.com`. The owner sets it when they add the secret. A secret with an empty allowlist cannot be used.
+- The model sees only handles such as `{{vault:github}}`, never the values. A tool lists each handle with its kind, label, account hint, and origins.
+- A handle turns into its value in two places only: a browser autofill, and a request header leaving the sandbox. In both, the destination origin must be on the secret's allowlist. A handle in any other tool argument stays plain text.
+- Secret values are replaced with their handles in inbound messages, tool output, history, outgoing messages, approval requests, audit rows, and logs. The replacement runs when the text is written. Adding a secret does not clean older history.
+- The agent never takes a secret in chat. It sends a link to the vault page with the form prefilled, and the owner types the secret there.
+- The user can add or delete a secret but can never read one back in the UI. To change a secret, delete it and add it again.
 
 ### Browser
 
 - The agent does tasks on real websites in a Kernel browser.
 - Logins persist between tasks in a browser profile for each user.
 - The user can open a live view and take over.
-- The server fills vault secrets into a page only when the page origin is on that secret's allowlist.
-- Screenshots sent to the model have secret fields masked.
+- The server fills vault secrets into a page only when the origin of the frame that receives them is on that secret's allowlist.
+- Screenshots sent to the model have secret fields masked. Page snapshots leave out the values of filled fields and password fields.
 
 ### Linux sandbox
 
 - The agent runs commands, reads files, writes files, and exposes ports in a sandbox for each user.
 - Files survive a sandbox stop and restart.
 - Model keys never enter the sandbox.
+- Vault values never enter the sandbox. Sandbox code sends a handle in a request header. If the response to that request repeats the value, the value is replaced with the handle before the sandbox sees it.
 
 ### Tools
 
@@ -119,7 +124,7 @@ Pin every version exactly.
 
 ## Out of scope
 
-Linq and iMessage until access exists, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
+Linq and iMessage until access exists, password import from a browser, logins that use only a one-time code, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
 
 ## Done means
 
@@ -132,7 +137,8 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 - A message sent while a request is pending leaves the request pending and gets its reply after the decision.
 - A signal from anyone except the user is refused.
 - A vault secret never appears in model input, history, tool output, screenshots, or the sandbox.
-- Autofill refuses a page whose origin is not on the allowlist.
+- Autofill refuses a page whose origin is not on the allowlist. A handle in any other tool argument reaches its destination as plain text.
+- No route and no tool returns a stored secret value.
 - A routine fires after eviction and follows its missed-run rule.
 - A crash during a send gives `outcome_unknown` with no retry.
 - A sandbox file survives a stop and restart.
