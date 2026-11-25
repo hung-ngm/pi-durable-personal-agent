@@ -53,6 +53,7 @@ type Reply = { status: number; body: unknown; headers?: Record<string, string> }
 export function fakeTelegram() {
 	const calls: Call[] = [];
 	const overrides = new Map<string, Reply[]>();
+	const hangs = new Set<string>();
 	const real = globalThis.fetch;
 	const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const request = new Request(input, init);
@@ -63,6 +64,7 @@ export function fakeTelegram() {
 		}
 		const method = url.pathname.split("/").at(-1) ?? "";
 		calls.push({ method, body: (await request.json()) as Record<string, unknown> });
+		if (hangs.delete(method)) return new Promise<Response>(() => undefined);
 		const override = overrides.get(method)?.shift();
 		if (override !== undefined) {
 			return Response.json(override.body, { status: override.status, headers: override.headers ?? {} });
@@ -72,7 +74,9 @@ export function fakeTelegram() {
 				? { username: "test_bot" }
 				: method === "getFile"
 					? { file_path: "photos/1.jpg" }
-					: true;
+					: method === "sendMessage"
+						? { message_id: calls.length }
+						: true;
 		return Response.json({ ok: true, result });
 	});
 	return {
@@ -80,6 +84,9 @@ export function fakeTelegram() {
 		sent: () => calls.filter((call) => call.method === "sendMessage").map((call) => call.body.text as string),
 		respond(method: string, ...replies: Reply[]) {
 			overrides.set(method, replies);
+		},
+		hang(method: string) {
+			hangs.add(method);
 		},
 		restore: () => spy.mockRestore(),
 	};
@@ -97,6 +104,19 @@ export function update(from: number, message: Record<string, unknown>, chat: Rec
 			from: { id: from, is_bot: false, first_name: "Owner" },
 			chat: { id: from, type: "private", ...chat },
 			...message,
+		},
+	};
+}
+
+export function tap(from: number, data: string) {
+	nextUpdate += 1;
+	return {
+		update_id: nextUpdate,
+		callback_query: {
+			id: `tap-${nextUpdate}`,
+			from: { id: from, is_bot: false, first_name: "Owner" },
+			data,
+			message: { message_id: 1, chat: { id: from, type: "private" } },
 		},
 	};
 }
@@ -119,6 +139,16 @@ export async function until<T>(check: () => T | undefined | false, ms = 10_000):
 	const deadline = Date.now() + ms;
 	for (;;) {
 		const value = check();
+		if (value !== undefined && value !== false) return value;
+		if (Date.now() > deadline) throw new Error("Timed out");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+export async function eventually<T>(check: () => Promise<T | undefined | false>, ms = 10_000): Promise<T> {
+	const deadline = Date.now() + ms;
+	for (;;) {
+		const value = await check();
 		if (value !== undefined && value !== false) return value;
 		if (Date.now() > deadline) throw new Error("Timed out");
 		await new Promise((resolve) => setTimeout(resolve, 50));

@@ -10,13 +10,30 @@ import {
 	type Wake,
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import { telegramClient } from "../channels/telegram";
-import { parseClientFrame, serverFrame } from "../channels/web-socket";
+import { decisionData, telegramClient } from "../channels/telegram";
+import { type ApprovalCard, parseClientFrame, serverFrame } from "../channels/web-socket";
 import { type Actor, signalAs } from "./actor";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
+import {
+	APPROVAL_TTL_MS,
+	type Approval,
+	closeApproval,
+	getApproval,
+	markNotified,
+	pendingApprovals,
+} from "./approvals/approvals";
+import { Decision } from "./approvals/gate";
+import { settleAudit, startAudit } from "./audit";
 import { type Db, openDb } from "./db";
-import { type AgentDeps, buildRegistry, gatewayModels, type ModelAccess, type SendOutcome } from "./harness";
-import { type Inbound, MESSAGE_ENTRY, modelText } from "./intake";
+import {
+	type AgentDeps,
+	buildRegistry,
+	devToolsEnabled,
+	gatewayModels,
+	type ModelAccess,
+	type SendOutcome,
+} from "./harness";
+import { type Inbound, MESSAGE_ENTRY, type MessageInbound, modelText } from "./intake";
 import { type PersonalInfo, updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
 import { type Memory, readMemory } from "./memory/recall";
@@ -47,6 +64,31 @@ import { Answer } from "./tools/owner";
 const context = BACKGROUND_CONTEXT;
 
 const ADMITTED_LIMIT = 2_000;
+
+const CLOSED_LABEL: Record<Approval["status"], string> = {
+	pending: "Waiting for your decision.",
+	approved: "Approved.",
+	denied: "Denied.",
+	expired: "Expired. Nothing ran.",
+	cancelled: "Cancelled. Nothing ran.",
+};
+
+function approvalText(approval: Approval): string {
+	const args =
+		approval.arguments.length > 3000
+			? `${approval.arguments.slice(0, 3000)} (cut short)`
+			: approval.arguments;
+	return `${approval.tool}\n${args}`;
+}
+
+function card(approval: Approval): ApprovalCard {
+	return {
+		id: approval.id,
+		tool: approval.tool,
+		arguments: approval.arguments,
+		expiresAt: approval.expiresAt,
+	};
+}
 
 const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	kind: "app.admitted",
@@ -80,6 +122,10 @@ export class UserAgent extends DurableObject<Env> {
 		return Date.now();
 	}
 
+	protected devTools(): boolean {
+		return devToolsEnabled(this.env);
+	}
+
 	get #ownerId(): string {
 		return this.ctx.id.name ?? "";
 	}
@@ -96,8 +142,13 @@ export class UserAgent extends DurableObject<Env> {
 		this.#access = this.modelAccess();
 		const { models, model, thinkingLevel } = this.#access;
 		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel;
-		this.#reply = replyTask(telegram, (run, succeeded) =>
-			recordOutcome(this.#db, run, succeeded, this.now()),
+		this.#reply = replyTask(
+			telegram,
+			{
+				start: (entry) => startAudit(this.#db, { ...entry, startedAt: this.now() }),
+				settle: (key, status, outcome) => settleAudit(this.#db, key, status, outcome, this.now()),
+			},
+			(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
 		);
 		const deps: AgentDeps = {
 			db: this.#db,
@@ -105,6 +156,9 @@ export class UserAgent extends DurableObject<Env> {
 			reply: this.#reply,
 			sendToOwner: (text) => this.#sendToOwner(text),
 			routinesChanged: () => this.#arm(),
+			approvalOpened: (approval) => this.#approvalOpened(approval),
+			approvalClosed: (approval) => this.#approvalClosed(approval),
+			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(deps);
 		this.#toolsFor = toolsFor;
@@ -113,6 +167,7 @@ export class UserAgent extends DurableObject<Env> {
 			{
 				models,
 				registry,
+				now: () => this.now(),
 				onWake: (wake) => void this.#arm({ wake }).catch(() => this.ctx.abort("Alarm write failed")),
 			},
 			context,
@@ -237,8 +292,102 @@ export class UserAgent extends DurableObject<Env> {
 		}
 	}
 
-	async receive(actor: Actor, inbound: Inbound): Promise<void> {
+	async receive(actor: Actor, inbound: Inbound): Promise<string | undefined> {
 		await this.#arm({ beforeWork: true });
+		if (inbound.kind === "decision") return this.#decide(actor, inbound);
+		await this.#message(actor, inbound);
+		return undefined;
+	}
+
+	async #decide(actor: Actor, decision: Extract<Inbound, { kind: "decision" }>): Promise<string> {
+		const approval = await getApproval(this.#db, decision.approvalId);
+		if (approval === undefined) return "That request no longer exists.";
+		if (approval.status !== "pending") return `Already decided: ${CLOSED_LABEL[approval.status]}`;
+		const result = await signalAs(
+			actor,
+			this.#ownerId,
+			this.#harness,
+			{ taskId: approval.taskId, token: Decision, key: approval.hash, value: { allow: decision.allow } },
+			context,
+		);
+		if (result === "refused") return "Only the owner can decide.";
+		if (result === "closed") return CLOSED_LABEL.expired;
+		if (result !== "delivered") return "Already decided.";
+		const closed = await closeApproval(
+			this.#db,
+			approval.id,
+			approval.hash,
+			decision.allow ? "approved" : "denied",
+			this.now(),
+		);
+		if (closed !== undefined) await this.#approvalClosed(closed);
+		return decision.allow ? CLOSED_LABEL.approved : CLOSED_LABEL.denied;
+	}
+
+	async #approvalOpened(approval: Approval): Promise<void> {
+		const chatId = await this.#ownerChat();
+		let telegram: { chat: string; message: number } | null = null;
+		const key = `approval-message:${approval.id}`;
+		const started =
+			chatId === null
+				? "skipped"
+				: await startAudit(this.#db, {
+						key,
+						action: "telegram_send",
+						detail: `approval request for ${approval.tool}`,
+						approvalId: approval.id,
+						startedAt: this.now(),
+					});
+		if (started === "started")
+			await settleAudit(this.#db, key, "outcome_unknown", "restarted during the send", this.now());
+		if (started === "new" && chatId !== null) {
+			const minutes = Math.round(APPROVAL_TTL_MS / 60_000);
+			const sent = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).sendWithButtons(
+				chatId,
+				`Approve this action?\n\n${approvalText(approval)}\n\nNew messages wait until you decide. The request expires in ${minutes} minutes.`,
+				[
+					{ text: "Approve", data: decisionData(approval.id, true) },
+					{ text: "Deny", data: decisionData(approval.id, false) },
+				],
+			);
+			const status =
+				sent.kind === "sent" ? "succeeded" : sent.kind === "unknown" ? "outcome_unknown" : "failed";
+			await settleAudit(this.#db, key, status, sent.kind === "sent" ? null : sent.kind, this.now());
+			if (sent.kind === "sent" && "messageId" in sent && sent.messageId !== null)
+				telegram = { chat: chatId, message: sent.messageId };
+		}
+		await markNotified(this.#db, approval.id, telegram);
+		await this.#broadcastApprovals();
+	}
+
+	async #approvalClosed(approval: Approval): Promise<void> {
+		await this.#broadcastApprovals();
+		if (approval.telegramChat === null || approval.telegramMessage === null) return;
+		await telegramClient(this.env.TELEGRAM_BOT_TOKEN).replaceText(
+			approval.telegramChat,
+			approval.telegramMessage,
+			`${approvalText(approval)}\n\n${CLOSED_LABEL[approval.status]}`,
+		);
+	}
+
+	async #approvalsFrame(): Promise<string> {
+		const now = this.now();
+		const open = (await pendingApprovals(this.#db)).filter((approval) => approval.expiresAt > now);
+		return serverFrame({ type: "approvals", approvals: open.map(card) });
+	}
+
+	async #broadcastApprovals(): Promise<void> {
+		const frame = await this.#approvalsFrame();
+		for (const socket of this.ctx.getWebSockets()) {
+			try {
+				socket.send(frame);
+			} catch {
+				await this.#unwatch(socket);
+			}
+		}
+	}
+
+	async #message(actor: Actor, inbound: MessageInbound): Promise<void> {
 		if (inbound.channel === "web") {
 			await this.#main.submit(
 				{
@@ -332,6 +481,7 @@ export class UserAgent extends DurableObject<Env> {
 		const watch = await this.#main.watch(context);
 		this.#watches.set(socket, watch);
 		socket.send(serverFrame({ type: "view", view: watch.value }));
+		socket.send(await this.#approvalsFrame());
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
 			try {

@@ -10,7 +10,7 @@ import {
 	useState,
 } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
-import type { ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
 import { MemoryPage } from "./memory";
 
 type Status = "connecting" | "open" | "offline";
@@ -142,6 +142,7 @@ function TelegramLink({ linked, refresh }: { linked: boolean; refresh: () => Pro
 function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [status, setStatus] = useState<Status>("connecting");
 	const [view, setView] = useState<ConversationView>();
+	const [approvals, setApprovals] = useState<ApprovalCard[]>([]);
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
 	const [page, setPage] = useState<"chat" | "memory">("chat");
@@ -167,7 +168,8 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			};
 			ws.onmessage = (event) => {
 				const message = JSON.parse(event.data as string) as ServerFrame;
-				if (message.type === "view") setView(message.view);
+				if (message.type === "approvals") setApprovals(message.approvals);
+				else if (message.type === "view") setView(message.view);
 				else setView((current) => applyImmutable(current, message.ops));
 				scrollToEnd(logRef);
 			};
@@ -206,6 +208,10 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 		setDraft("");
 		scrollToEnd(logRef);
 		if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(frame(message));
+	};
+	const decide = (approvalId: string, allow: boolean) => {
+		const decision: ClientFrame = { type: "decide", approvalId, allow };
+		socket.current?.send(JSON.stringify(decision));
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) send();
@@ -257,6 +263,9 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 						{message.text}
 					</p>
 				))}
+				{approvals.map((approval) => (
+					<Approval key={approval.id} approval={approval} decide={decide} />
+				))}
 			</div>
 			<form onSubmit={send} hidden={page !== "chat"}>
 				<textarea
@@ -271,6 +280,34 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 				</button>
 			</form>
 		</div>
+	);
+}
+
+function Approval({
+	approval,
+	decide,
+}: {
+	approval: ApprovalCard;
+	decide: (approvalId: string, allow: boolean) => void;
+}) {
+	return (
+		<section className="card approval" aria-label="Approval request">
+			<p>
+				Approve <strong>{approval.tool}</strong>?
+			</p>
+			<pre>{approval.arguments}</pre>
+			<p className="muted">
+				New messages wait until you decide. Expires at {new Date(approval.expiresAt).toLocaleTimeString()}.
+			</p>
+			<div className="actions">
+				<button type="button" onClick={() => decide(approval.id, true)}>
+					Approve
+				</button>
+				<button type="button" className="quiet" onClick={() => decide(approval.id, false)}>
+					Deny
+				</button>
+			</div>
+		</section>
 	);
 }
 

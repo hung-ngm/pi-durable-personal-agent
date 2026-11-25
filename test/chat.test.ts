@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ServerFrame } from "../src/channels/web-socket";
+import type { ApprovalCard, ServerFrame } from "../src/channels/web-socket";
 import { type Session, script as scriptFor, signIn } from "./helpers";
 import type { ScriptStep } from "./worker";
 
@@ -17,6 +17,7 @@ const script = (responses: ScriptStep[]) => scriptFor(session.userId, responses)
 
 class Tab {
 	view: ConversationView | undefined;
+	approvals: ApprovalCard[] = [];
 	first: ServerFrame | undefined;
 	readonly #changed = new Set<() => void>();
 	readonly socket: WebSocket;
@@ -26,7 +27,8 @@ class Tab {
 		socket.addEventListener("message", (event) => {
 			const frame = JSON.parse(event.data as string) as ServerFrame;
 			this.first ??= frame;
-			this.view = frame.type === "view" ? frame.view : applyImmutable(this.view, frame.ops);
+			if (frame.type === "approvals") this.approvals = frame.approvals;
+			else this.view = frame.type === "view" ? frame.view : applyImmutable(this.view, frame.ops);
 			for (const notify of this.#changed) notify();
 		});
 		socket.accept();
@@ -42,6 +44,10 @@ class Tab {
 
 	send(id: string, text: string): void {
 		this.socket.send(JSON.stringify({ type: "send", id, text }));
+	}
+
+	decide(approvalId: string, allow: boolean): void {
+		this.socket.send(JSON.stringify({ type: "decide", approvalId, allow }));
 	}
 
 	until(check: (view: ConversationView) => boolean, ms = 10_000): Promise<ConversationView> {
@@ -141,5 +147,27 @@ describe("web chat", () => {
 		expect(texts(view)).toContain("remember me");
 		expect(texts(view)).toContain("still here");
 		again.close();
+	});
+
+	it("shows an approval card, keeps a new message waiting, and runs the tool once after Approve", async () => {
+		await script([
+			{ tool: "dev_risky_echo", args: { text: "from the web" } },
+			"Echoed it.",
+			"Now I see you.",
+		]);
+		const tab = await Tab.open();
+		tab.send("card-1", "echo from the web");
+		await tab.until(() => tab.approvals.length === 1);
+		expect(tab.approvals[0]).toMatchObject({ tool: "dev_risky_echo", arguments: '{"text":"from the web"}' });
+
+		tab.send("card-2", "are you there?");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(texts(tab.view as ConversationView)).not.toContain("Now I see you.");
+
+		tab.decide(tab.approvals[0]?.id ?? "", true);
+		const view = await tab.until((view) => texts(view).includes("Now I see you."));
+		expect(tab.approvals).toEqual([]);
+		expect(texts(view).slice(-3)).toEqual(["Echoed it.", "are you there?", "Now I see you."]);
+		tab.close();
 	});
 });

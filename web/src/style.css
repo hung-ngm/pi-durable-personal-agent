@@ -259,3 +259,12 @@ button.tab.active {
 	border-radius: 8px;
 	padding: 6px 10px;
 }
+.card.approval {
+	border-width: 2px;
+}
+.card.approval pre {
+	margin: 6px 0 0;
+	font-size: 13px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

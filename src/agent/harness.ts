@@ -9,11 +9,14 @@ import {
 	type ModelRef,
 	section,
 } from "@earendil-works/pi-durable";
+import type { Approval } from "./approvals/approvals";
+import { approvalGate } from "./approvals/gate";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
 import { type MemorySection, MODES, type Mode } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
+import { devTools } from "./tools/dev";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
@@ -42,7 +45,14 @@ export type AgentDeps = {
 	reply: ReplyTask;
 	sendToOwner(text: string): Promise<SendOutcome>;
 	routinesChanged(): Promise<void>;
+	approvalOpened(approval: Approval): Promise<void>;
+	approvalClosed(approval: Approval): Promise<void>;
+	devTools: boolean;
 };
+
+export function devToolsEnabled(env: Pick<Env, "BETTER_AUTH_URL">): boolean {
+	return new URL(env.BETTER_AUTH_URL).hostname === "localhost";
+}
 
 function stampSendTime(messages: readonly Message[]): readonly Message[] {
 	const index = messages.findLastIndex((message) => message.role === "user");
@@ -91,11 +101,13 @@ export function buildRegistry(deps: AgentDeps) {
 			],
 		}),
 	);
-	const tools = [...memoryTools(deps), ...routineTools(deps), ...ownerTools(deps)];
+	const dev = deps.devTools ? devTools() : [];
+	const tools = [...memoryTools(deps), ...routineTools(deps), ...ownerTools(deps), ...dev];
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
+	registry.install(approvalGate(deps));
 	const toolsFor = (mode: Mode) =>
-		MODES[mode].tools.map((name) => {
+		[...MODES[mode].tools, ...(mode === "chat" ? dev.map((tool) => tool.name) : [])].map((name) => {
 			const tool = tools.find((candidate) => candidate.name === name);
 			if (tool === undefined) throw new Error(`Mode ${mode} names an unregistered tool ${name}`);
 			return tool;
