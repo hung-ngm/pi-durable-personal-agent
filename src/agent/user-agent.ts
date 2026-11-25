@@ -24,7 +24,6 @@ const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	checkpointWhen: () => false,
 });
 
-/** All state for one user: the Pi harness, its conversations, and the sockets watching them. */
 export class UserAgent extends DurableObject<Env> {
 	#harness!: Harness;
 	#main!: Conversation;
@@ -36,17 +35,18 @@ export class UserAgent extends DurableObject<Env> {
 		void ctx.blockConcurrencyWhile(() => this.#open());
 	}
 
-	/** The models Pi calls. Tests override it with Pi's faux provider. */
 	protected modelAccess(): ModelAccess {
 		return gatewayModels(this.env);
 	}
 
-	async #open(): Promise<void> {
-		// A fallback before anything can throw, so an object whose open fails is started again.
-		const fallback = Date.now() + HEARTBEAT_MS;
+	async #retryOpenOnFailure(): Promise<void> {
+		const retryAt = Date.now() + HEARTBEAT_MS;
 		const current = await this.ctx.storage.getAlarm();
-		if (current === null || current > fallback) await this.ctx.storage.setAlarm(fallback);
+		if (current === null || current > retryAt) await this.ctx.storage.setAlarm(retryAt);
+	}
 
+	async #open(): Promise<void> {
+		await this.#retryOpenOnFailure();
 		const { models, model, thinkingLevel } = this.modelAccess();
 		this.#reply = replyTask(telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel);
 		this.#harness = await Harness.open(
@@ -54,7 +54,7 @@ export class UserAgent extends DurableObject<Env> {
 			{
 				models,
 				registry: buildRegistry({ reply: this.#reply }),
-				onWake: () => void this.#arm(false).catch(() => this.ctx.abort("Alarm write failed")),
+				onWake: () => void this.#arm().catch(() => this.ctx.abort("Alarm write failed")),
 			},
 			context,
 		);
@@ -70,29 +70,25 @@ export class UserAgent extends DurableObject<Env> {
 		) {
 			await this.#main.configure({ model, thinkingLevel }, context);
 		}
-		await this.#arm(false);
+		await this.#arm();
 		this.#harness.resume();
 		for (const socket of this.ctx.getWebSockets()) await this.#watch(socket);
 	}
 
-	/**
-	 * Set the one alarm from current state. `active` forces the heartbeat before a call that can start work, so an
-	 * instance that dies right after the commit is still woken.
-	 */
-	#arm(active: boolean): Promise<void> {
+	#arm({ beforeWork = false } = {}): Promise<void> {
 		const wake = this.#harness.wake();
-		const at = nextAlarm(Date.now(), { ...wake, active: active || wake.active });
+		const at = nextAlarm(Date.now(), { ...wake, active: beforeWork || wake.active });
 		return at === undefined ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
 	}
 
 	override async alarm(): Promise<void> {
-		await this.#arm(true);
+		await this.#arm({ beforeWork: true });
 		this.#harness.resume();
-		await this.#arm(false);
+		await this.#arm();
 	}
 
 	async receive(inbound: Inbound): Promise<void> {
-		await this.#arm(true);
+		await this.#arm({ beforeWork: true });
 		if (inbound.channel === "web") {
 			await this.#main.submit(
 				{
@@ -144,7 +140,6 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#unwatch(socket);
 	}
 
-	/** Send the current view, then each change. Watches live in memory, so `#open` re-watches every socket. */
 	async #watch(socket: WebSocket): Promise<void> {
 		const watch = await this.#main.watch(context);
 		this.#watches.set(socket, watch);

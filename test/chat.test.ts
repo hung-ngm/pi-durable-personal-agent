@@ -14,7 +14,6 @@ beforeAll(async () => {
 const owner = () => env.USER_AGENT.getByName(session.userId);
 const script = (responses: string[]) => scriptFor(session.userId, responses);
 
-/** A browser tab: one socket, the view it has rebuilt from frames, and the first frame it got. */
 class Tab {
 	view: ConversationView | undefined;
 	first: ServerFrame | undefined;

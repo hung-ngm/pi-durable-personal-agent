@@ -161,7 +161,6 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			ws.onopen = () => {
 				retry = 0;
 				setStatus("open");
-				// Resend what the server has not placed yet. The id is the Pi requestId, so a repeat is a no-op.
 				for (const message of outboxRef.current) ws.send(frame(message));
 			};
 			ws.onmessage = (event) => {

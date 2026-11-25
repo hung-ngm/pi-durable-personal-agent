@@ -13,7 +13,6 @@ export type Inbound =
 			images: string[];
 	  };
 
-/** The transcript entry an inbound message is placed as. Its data names the inbound, so a client can match its outbox. */
 export const MESSAGE_ENTRY = "app.message";
 export type MessageEntryData = { inbound: InboundId; channel: ChannelId };
 

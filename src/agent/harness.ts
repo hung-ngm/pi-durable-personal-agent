@@ -5,7 +5,6 @@ import type { ReplyTask } from "./reply";
 
 export type ModelAccess = { models: Models; model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
-/** Model calls go through AI Gateway. Pi's provider reads its credentials from these names. */
 export function gatewayModels(env: Env): ModelAccess {
 	const values: Record<string, string> = {
 		CLOUDFLARE_API_KEY: env.CF_AIG_TOKEN,
@@ -32,7 +31,6 @@ const persona = defineExtension({
 	],
 });
 
-/** Built per Durable Object instance, never at module scope. Pi does not store it, so every open builds the same one. */
 export function buildRegistry(deps: { reply: ReplyTask }) {
 	const registry = createRegistry();
 	registry.install(persona);
