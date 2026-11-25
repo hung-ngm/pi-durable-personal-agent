@@ -12,6 +12,7 @@ import {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { decisionData, telegramClient } from "../channels/telegram";
 import { type ApprovalCard, parseClientFrame, serverFrame } from "../channels/web-socket";
+import { exaClient } from "../integrations/exa";
 import { type Actor, signalAs } from "./actor";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import {
@@ -167,6 +168,7 @@ export class UserAgent extends DurableObject<Env> {
 			vault: this.#vault,
 			setupsChanged: () => this.#broadcast(this.#setupsFrame()),
 			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
+			web: exaClient(this.env),
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(deps);

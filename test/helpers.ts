@@ -199,3 +199,50 @@ export function withDb<T>(userId: string, use: (db: Db) => Promise<T>): Promise<
 		use(await openDb(state.storage)),
 	);
 }
+
+export type ToolResult = { name: string; text: string; isError: boolean };
+
+export async function lastToolResults(userId: string): Promise<ToolResult[]> {
+	const messages = await runInDurableObject(env.USER_AGENT.getByName(userId), (instance: UserAgent) =>
+		instance.lastRequest(),
+	);
+	return (JSON.parse(messages) as Message[]).flatMap((message) =>
+		message.role === "toolResult"
+			? [
+					{
+						name: message.toolName,
+						text: message.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
+						isError: message.isError,
+					},
+				]
+			: [],
+	);
+}
+
+export type FakeCall = { url: URL; method: string; headers: Headers; text: string; json: unknown };
+
+export function fakeHost(hostname: string, respond: (call: FakeCall) => Response | Promise<Response>) {
+	const calls: FakeCall[] = [];
+	const previous = globalThis.fetch;
+	globalThis.fetch = async (input, init) => {
+		const request = new Request(input, init);
+		const url = new URL(request.url);
+		if (url.hostname !== hostname) return previous(input, init);
+		const text = await request.text();
+		let json: unknown;
+		try {
+			json = JSON.parse(text);
+		} catch {
+			json = undefined;
+		}
+		const call = { url, method: request.method, headers: request.headers, text, json };
+		calls.push(call);
+		return respond(call);
+	};
+	return {
+		calls,
+		restore: () => {
+			globalThis.fetch = previous;
+		},
+	};
+}
