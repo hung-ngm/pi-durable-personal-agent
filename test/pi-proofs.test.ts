@@ -25,6 +25,7 @@ import {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { bool, obj } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
+import { inputChannel } from "../src/agent/intake";
 import { modelView, until } from "./helpers";
 
 const context = BACKGROUND_CONTEXT;
@@ -36,7 +37,7 @@ function scripted(calls: string[], seen: Seen[]) {
 	const step: FauxResponseStep = (request: RequestContext) => {
 		seen.push({ tools: modelView(request.messages).tools, messages: request.messages });
 		const name = calls.shift();
-		return name === undefined
+		return name === undefined || name === ""
 			? fauxAssistantMessage("done")
 			: fauxAssistantMessage([fauxToolCall(name, {})], { stopReason: "toolUse" });
 	};
@@ -205,6 +206,67 @@ describe("Pi beforeTool sleep", () => {
 				seen.some((request) => JSON.stringify(request.messages).includes("queued while parked")),
 			);
 			expect(runs).toEqual(["risky"]);
+			await harness.close(context);
+		});
+	});
+});
+
+describe("inputChannel", () => {
+	it("names the channel of the input a run answers, also for a follow-up from the other channel queued behind a park", async () => {
+		await runInDurableObject(env.USER_AGENT.getByName("proof-channel"), async (_instance, state) => {
+			const seen: Seen[] = [];
+			const { models, model } = scripted(["where", "", "where"], seen);
+			const Release = defineSignal({ name: "proof.release", version: 1, schema: obj({ go: bool() }) });
+			const where = defineTool({
+				name: "where",
+				description: "where",
+				parameters: obj({}),
+				async execute(_args, api, callContext) {
+					return { output: [{ type: "text", text: `channel ${await inputChannel(api, callContext)}` }] };
+				},
+			});
+			const built = registry([where]);
+			built.install(
+				defineExtension({
+					name: "hold",
+					hooks: [
+						hook(ToolTask, {
+							beforeTool: async (_call, api, hookContext) =>
+								(await api.readSignal(Release, "k", hookContext)) === undefined
+									? { sleep: { signals: [Release.key("k")] } }
+									: undefined,
+						}),
+					],
+				}),
+			);
+			const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_channel_" });
+			const harness = await Harness.open(storage, { models, registry: built }, context);
+			harness.resume();
+			const conversation = await harness.root(context, { agent: { model } });
+			const parked = async () => {
+				for (;;) {
+					await new Promise((resolve) => setTimeout(resolve, 20));
+					const live = await harness.snapshot(LiveDoc, conversation.id, context);
+					const slot = live?.tools?.find((candidate) => candidate.status === "sleeping");
+					if (slot?.taskId !== undefined) return slot.taskId;
+				}
+			};
+			const input = (content: string, channel: string) => ({
+				type: "input" as const,
+				content,
+				requestId: content,
+				entry: { kind: "app.message", data: { inbound: `${channel}:${content}`, channel } },
+			});
+
+			await conversation.submit(input("from-web", "web"), context);
+			const first = await parked();
+			await conversation.submit(input("from-telegram", "telegram"), context);
+			await harness.signal(first, Release, "k", { go: true }, context);
+			const second = await parked();
+			await harness.signal(second, Release, "k", { go: true }, context);
+			const latest = () => toolResults(seen.slice(-1));
+			await until(() => latest().length === 2);
+			expect(latest()).toEqual(["channel web", "channel telegram"]);
 			await harness.close(context);
 		});
 	});

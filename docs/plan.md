@@ -127,7 +127,7 @@ Migration 4 adds two tables. `vault_items` is D15. `vault_setups` is:
 |---|---|
 | `id` | UUID from `api.memo`, so a rerun of the tool writes the same row. |
 | `conversation_id` | The conversation that asked. The follow-up goes there. |
-| `channel`, `chat_id` | `web`, or `telegram` with the chat to answer in. |
+| `channel` | `web` or `telegram`. A Telegram follow-up goes to the linked owner chat, the only chat the bot answers. |
 | `kind`, `name`, `label`, `origin` | The tool's arguments. |
 | `status` | `pending`, `saved`, or `dismissed`. |
 | `item_name` | The handle the owner saved under, which can differ from `name`. |
@@ -148,11 +148,11 @@ A setup has three states and two moves, `pending` to `saved` and `pending` to `d
 **Setup flow (D17).**
 
 1. The model calls `request_vault_setup({ kind, name, label, origin })`. The tool fails at once when the name is taken or the origin is not an exact `https` origin. A second request for a name with a pending setup updates that row.
-2. The tool reads the channel of the input its run answers, through a new `AgentDeps.inputChannel(conversationId)`. A routine conversation counts as Telegram.
+2. The tool reads the channel of the input its run answers with `inputChannel(api)` in `src/agent/intake.ts`: the last of `pi.live.run.inputs`, its entry, and the entry's `channel`. An input with no channel, such as a routine run, counts as Telegram. `test/pi-proofs.test.ts` proves it for a Telegram follow-up queued behind a parked web run.
 3. Web: the Durable Object sends `{ type: "setups", setups: VaultSetup[] }` to every socket, with the pending rows whose channel is `web`. It sends the same frame on connect, next to `approvals`. The tool result says a form is on screen and repeats the four fields.
 4. Telegram: the tool result holds the link `/vault?setup=<id>` and the four fields. No `setups` frame goes out. The vault page reads the setup by id and shows the same form.
 5. The form posts `AddVaultItem` with `setupId`. `UserAgent.addVaultItem` encrypts, inserts the item, and closes the setup in one transaction. Then it rebuilds the mask pattern, sends the `setups` frame again, and submits the follow-up.
-6. The follow-up is an input with `requestId` `vault-setup:<id>`, an entry of kind `app.vault_saved` with data `{ setupId, name }`, and the content "The owner saved {{vault:name}} for <origins>." A web setup uses `conversation.submit`. A Telegram setup uses `#admit` with the stored `chat_id`, so the agent's answer goes to Telegram. `ReplyInput.entry` grows from message data to `{ kind, data }` for this.
+6. The follow-up is an input with `requestId` `vault-setup:<id>`, an entry of kind `app.vault_saved` with data `{ setupId, name, channel }`, and the content "The owner saved {{vault:name}} for <origins>." A web setup uses `conversation.submit`. A Telegram setup uses `#admit` with the owner's chat, so the agent's answer goes to Telegram. `ReplyInput.entry` grows from message data to `{ kind, data }` for this.
 7. A POST for a setup that is already `saved` returns the saved `VaultItem` with 200 and submits nothing new. Pi drops a repeated `requestId`, so a crash between the transaction and the submit is repaired by the retry.
 
 **Web.**
@@ -234,5 +234,4 @@ A setup has three states and two moves, `pending` to `saved` and `pending` to `d
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S6 or S10 should retry it.
 - One-click deploy with a container (S10).
-- That a tool can tell which channel its run answers. The main conversation takes web and Telegram messages, and S6 assumes the latest placed `app.message` entry belongs to the running input. Prove it with a queued message from the other channel before building the setup flow on it.
 - That the outbound Worker can mask a streamed response body without buffering it whole. A value can span two chunks (S9).
