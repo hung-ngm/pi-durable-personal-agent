@@ -30,7 +30,9 @@ export type AddVaultItem = {
 	setupId?: string;
 };
 
-export type AddResult = { ok: true; item: VaultItem } | { ok: false; status: 400 | 409 | 503; error: string };
+export type AddResult =
+	| { ok: true; item: VaultItem; created: boolean }
+	| { ok: false; status: 400 | 409 | 503; error: string };
 
 export type Sink = { kind: "browser" | "sandbox" | "dev"; origin: string };
 

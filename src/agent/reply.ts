@@ -41,7 +41,12 @@ function sendOutcome(result: SendResult): string | null {
 	return result.kind === "retry" ? `rate limited, retry after ${result.afterSeconds} s` : result.detail;
 }
 
-export function replyTask(channel: Channel, audit: SendAudit, routineSettled: RoutineSettled) {
+export function replyTask(
+	channel: Channel,
+	audit: SendAudit,
+	routineSettled: RoutineSettled,
+	mask: (text: string) => string,
+) {
 	const gapMs = 1000 / channel.limits.perChatPerSecond;
 	return defineTask<ReplyInput, ReplyState, ReplyResult>({
 		name: `app.reply.${channel.id}`,
@@ -89,7 +94,7 @@ export function replyTask(channel: Channel, audit: SendAudit, routineSettled: Ro
 						: record.answer === undefined
 							? ""
 							: answerText(await runtime.entry(record.answer, context));
-				const chunks = split(text === "" ? "(no answer)" : text, channel.limits.maxTextLength);
+				const chunks = split(text === "" ? "(no answer)" : mask(text), channel.limits.maxTextLength);
 				await runtime.commit(
 					() => ({
 						status: "running",
