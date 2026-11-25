@@ -7,7 +7,6 @@ export type ServerFrame = { type: "view"; view: ConversationView } | { type: "op
 
 const MAX_TEXT = 32_000;
 
-/** A client frame as an Inbound, or null for anything malformed. */
 export function parseClientFrame(data: string | ArrayBuffer): Inbound | null {
 	if (typeof data !== "string") return null;
 	let frame: unknown;

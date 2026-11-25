@@ -5,7 +5,6 @@ export type Actor =
 	| { kind: "owner"; userId: string; via: ChannelId }
 	| { kind: "system"; reason: "alarm" | "cron" };
 
-/** The only caller of `harness.signal()`: Pi checks nothing about who sends a signal, so this checks the actor. */
 export function signalAs<T>(
 	actor: Actor,
 	ownerId: string,

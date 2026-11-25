@@ -39,7 +39,6 @@ function step(storage: DurableObjectStorage): FauxResponseStep {
 }
 
 export class UserAgent extends ProductionUserAgent {
-	// Runs during the base constructor, before this class's fields exist, so it touches only `ctx`.
 	protected override modelAccess(): ModelAccess {
 		const faux = fauxProvider({ tokensPerSecond: 200 });
 		faux.setResponses(Array.from({ length: 256 }, () => step(this.ctx.storage)));
