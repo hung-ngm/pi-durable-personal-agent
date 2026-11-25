@@ -221,13 +221,17 @@ export async function lastToolResults(userId: string): Promise<ToolResult[]> {
 
 export type FakeCall = { url: URL; method: string; headers: Headers; text: string; json: unknown };
 
-export function fakeHost(hostname: string, respond: (call: FakeCall) => Response | Promise<Response>) {
+export function fakeHost(
+	hostnames: string | string[],
+	respond: (call: FakeCall) => Response | Promise<Response>,
+) {
+	const hosts = new Set([hostnames].flat());
 	const calls: FakeCall[] = [];
 	const previous = globalThis.fetch;
 	globalThis.fetch = async (input, init) => {
 		const request = new Request(input, init);
 		const url = new URL(request.url);
-		if (url.hostname !== hostname) return previous(input, init);
+		if (!hosts.has(url.hostname)) return previous(input, init);
 		const text = await request.text();
 		let json: unknown;
 		try {

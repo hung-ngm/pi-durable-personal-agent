@@ -6,7 +6,18 @@ export const AUTH_ROUTES = new Set([
 	"/api/auth/sign-in/email-otp",
 	"/api/auth/get-session",
 	"/api/auth/sign-out",
+	"/api/auth/link-social",
+	"/api/auth/callback/google",
+	"/api/auth/unlink-account",
 ]);
+
+export const GOOGLE_SCOPES = [
+	"https://www.googleapis.com/auth/gmail.readonly",
+	"https://www.googleapis.com/auth/gmail.compose",
+	"https://www.googleapis.com/auth/calendar.events",
+	"https://www.googleapis.com/auth/calendar.freebusy",
+	"https://www.googleapis.com/auth/contacts.readonly",
+];
 
 export function isOwnerEmail(env: Env, email: string): boolean {
 	return env.OWNER_EMAIL !== "" && email.toLowerCase() === env.OWNER_EMAIL.toLowerCase();
@@ -21,6 +32,20 @@ export function authOptions(
 		database,
 		secret: env.BETTER_AUTH_SECRET,
 		baseURL: env.BETTER_AUTH_URL,
+		socialProviders: {
+			google: {
+				clientId: env.GOOGLE_CLIENT_ID,
+				clientSecret: env.GOOGLE_CLIENT_SECRET,
+				accessType: "offline",
+				prompt: "select_account consent",
+				disableSignUp: true,
+				scope: GOOGLE_SCOPES,
+			},
+		},
+		account: {
+			encryptOAuthTokens: true,
+			accountLinking: { allowDifferentEmails: true, allowUnlinkingAll: true },
+		},
 		advanced: {
 			ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
 			backgroundTasks: { handler: background },

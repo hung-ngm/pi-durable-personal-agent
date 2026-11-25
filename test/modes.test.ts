@@ -78,6 +78,11 @@ describe("conversation modes", () => {
 			"request_vault_setup",
 			"web_search",
 			"web_fetch",
+			"gmail_search",
+			"gmail_read_thread",
+			"calendar_list_events",
+			"calendar_check_availability",
+			"contacts_search",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
@@ -117,6 +122,11 @@ describe("conversation modes", () => {
 			"request_vault_setup",
 			"web_search",
 			"web_fetch",
+			"gmail_search",
+			"gmail_read_thread",
+			"calendar_list_events",
+			"calendar_check_availability",
+			"contacts_search",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());

@@ -22,6 +22,11 @@ const SHARED_TOOLS = [
 	"request_vault_setup",
 	"web_search",
 	"web_fetch",
+	"gmail_search",
+	"gmail_read_thread",
+	"calendar_list_events",
+	"calendar_check_availability",
+	"contacts_search",
 ];
 
 export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly MemorySection[] }> = {

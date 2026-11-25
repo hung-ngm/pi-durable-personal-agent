@@ -15,6 +15,7 @@ import {
 	telegramClient,
 	webhookAuthorized,
 } from "./channels/telegram";
+import { googleClient } from "./integrations/google";
 
 export { UserAgent } from "./agent/user-agent";
 export { Sandbox } from "./sandbox/sandbox-do";
@@ -182,6 +183,8 @@ export default {
 		if (url.pathname === "/api/me") {
 			return Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) });
 		}
+		if (url.pathname === "/api/google" && request.method === "GET")
+			return Response.json(await googleClient(env, owner.userId).link());
 		if (url.pathname === "/api/telegram/link-code" && request.method === "POST") {
 			const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
 			const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
