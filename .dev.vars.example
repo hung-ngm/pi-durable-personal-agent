@@ -1,0 +1,47 @@
+# Copy to .dev.vars for `wrangler dev` and tests. .dev.vars is gitignored.
+# In production, set secrets with `wrangler secret put <NAME>` and variables in wrangler.jsonc.
+# The step that first needs each value is noted in brackets.
+
+# ---- Secrets ----
+
+# Kernel browser API key. https://dashboard.onkernel.com  [step 1]
+KERNEL_API_KEY=
+
+# Cloudflare AI Gateway token, sent as cf-aig-authorization.  [step 2]
+CF_AIG_TOKEN=
+
+# Better Auth signing secret. Generate: openssl rand -base64 32  [step 3]
+BETTER_AUTH_SECRET=
+
+# Linq partner API v3 key, sent as Authorization: Bearer.  [step 3]
+LINQ_API_V3_API_KEY=
+
+# Linq webhook signing secret, starts with whsec_.  [step 3]
+LINQ_WEBHOOK_SECRET=
+
+# Vault encryption key, 32 random bytes as base64. Generate: openssl rand -base64 32  [step 6]
+# Losing it makes every stored secret unreadable. Never rotate without re-encrypting.
+VAULT_MASTER_KEY=
+
+# Google OAuth client for Gmail, Calendar, Contacts.  [step 7]
+# Redirect URI: ${BETTER_AUTH_URL}/api/auth/callback/google
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Exa web search and page fetch.  [step 7]
+EXA_API_KEY=
+
+# ---- Variables ----
+
+# Public base URL of the Worker. Local dev default shown.  [step 3]
+BETTER_AUTH_URL=http://localhost:8787
+
+# Cloudflare account id and AI Gateway id that route model calls.  [step 2]
+AI_GATEWAY_ACCOUNT_ID=
+AI_GATEWAY_ID=
+
+# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. anthropic/claude-sonnet-5-5.  [step 2]
+MODEL=
+
+# The Linq phone number the agent texts from, in E.164 form, e.g. +15551234567.  [step 3]
+LINQ_SENDER_NUMBER=
