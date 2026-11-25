@@ -5,4 +5,5 @@ export const TEST_BINDINGS = {
 	BETTER_AUTH_URL: "https://agent.test",
 	TELEGRAM_BOT_TOKEN: "123:test-token",
 	TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+	VAULT_MASTER_KEY: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
 };

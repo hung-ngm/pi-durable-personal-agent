@@ -21,6 +21,7 @@
 		"src/agent/db.ts#1": "d0b9adf2ef3469da",
 		"src/agent/db.ts#2": "e1c1ad932f099af7",
 		"src/agent/db.ts#3": "61e42b1e696fd155",
+		"src/agent/db.ts#4": "8f5b0d2800e229f6",
 		"migrations/0001_better_auth.sql": "d19f12e34b36000a",
 		"migrations/0002_telegram.sql": "b97ccae56c5d244c"
 	}
