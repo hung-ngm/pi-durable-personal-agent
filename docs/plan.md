@@ -43,6 +43,7 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2. | Container snapshots expire after 30 days and never pick up a new image. | Snapshots as the only durable layer. |
 | D14 | On Telegram the approval message carries **Approve** and **Deny** buttons whose `callback_data` is the approval id. The tap arrives as a `callback_query` and becomes a decision `Inbound`. | A tap names one approval. Free text has to guess. | Text replies as the only way to decide. |
 | D17 | A Telegram send is a D6 side effect. A 429 waits for `retry_after` and tries again. A crash mid-send is `outcome_unknown` with no retry. | `sendMessage` takes no idempotency key. | Retrying every failed send. |
+| D18 | A message that arrives while an approval is pending in its conversation is submitted like any other message. Pi queues it as a follow-up and runs it after the gated run answers. The Telegram approval message and the web card both say that new messages wait for the decision. | The request stays until the owner decides, so a stray message cannot remove it. Queueing is Pi's default, so `receive` gets no new routing rule. | Cancelling the request on a new message. Dropping the message. A notice for each queued message, which needs a query and an audited send to repeat one line of the card. |
 
 New types: `ApprovalStatus = "pending" | "approved" | "denied" | "expired" | "cancelled"`, `AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown"`, and a decision variant of `Inbound`, `{ kind: "decision"; approvalId; allow }`.
 
@@ -63,6 +64,8 @@ New DO tables: `approvals`, `audit`, `vault_items`, `browser_sessions`, `sandbox
 - Pi reruns an interrupted tool only when it is `replay: "safe"`, and the rerun gets its first `api.memo` values back. The memory tools are safe because their writes are idempotent.
 - `src/agent/reply.ts` is one durable task per submission whose final text goes to Telegram, both inbound messages and routine runs. It commits an `inFlight` flag before each send, so a crash mid-send ends as `outcome_unknown`. S5 adds the D6 audit row for each send.
 - An inbound id is the Pi `requestId`. Telegram update ids are also deduped in the DO through the `app.admitted` doc, which keeps the last 2,000. There is no `inbound_seen` table. S5 adds one only if decisions need it.
+- A conversation is busy while a run works on an input, and a run parked in `beforeTool` is still working. An input to a busy conversation queues in `pi.inbox` as a follow-up, and Pi places one follow-up each time a run answers (`refs/pi/packages/durable/README.md`, "Busy Conversations"). D18 relies on that default. Never submit an owner message with `whenBusy: "steer"` or `"reject"`.
+- An approval makes only its own conversation busy. A routine that waits for an approval does not delay a message to the main chat.
 - `ask_user` works only in a routine conversation. The owner's next Telegram message within an hour answers it.
 
 **Tests**
@@ -91,11 +94,10 @@ Unit tests run on workerd with `@cloudflare/vitest-plugin` and Pi's faux model. 
 
 ### S5. Approvals and audit log (review-gated)
 
-- [ ] Before this step, the owner decides Open decision 1.
 - [ ] Files: `src/agent/approvals/`, `src/agent/audit.ts`, `src/agent/actor.ts`, `src/agent/intake.ts`, `web/` (approve and deny card).
-- [ ] Change: the gate (D4, D5), the `audit` table (D6), the `signalAs` grep test (D7), the risk table in `policy.ts`, and Telegram decisions (D14). A tap is answered with `answerCallbackQuery`, and the buttons are removed once the approval is decided.
-- [ ] Unit: a risky tool pauses, the DO is evicted, an approval resumes it, and the tool runs once with the original arguments. Denied and expired both block and write an audit row. Changed arguments ask again. A signal from anyone but the owner is refused. A tap on a decided or expired approval changes nothing. A crash during a send gives `outcome_unknown` with no retry. The grep test fails if `harness.signal(` appears outside `actor.ts`.
-- [ ] Live: ask the agent to run `dev_risky_echo`, which `policy.ts` marks risky and which exists only under `wrangler dev`. See the card on the web and the buttons on Telegram, tap Approve on Telegram, and see the tool run once, the approval `approved`, and its audit row `succeeded`.
+- [ ] Change: the gate (D4, D5), the `audit` table (D6), the `signalAs` grep test (D7), the risk table in `policy.ts`, and Telegram decisions (D14). A tap is answered with `answerCallbackQuery`, and the buttons are removed once the approval is decided. `receive` branches on `inbound.kind`. A decision goes to the decide update. A message takes the same path as today (D18).
+- [ ] Unit: a risky tool pauses, the DO is evicted, an approval resumes it, and the tool runs once with the original arguments. Denied and expired both block and write an audit row. Changed arguments ask again. A signal from anyone but the owner is refused. A tap on a decided or expired approval changes nothing. A message sent during a pending approval starts no run and leaves the approval pending. After an approval, a denial, or an expiry, that message gets its own reply, and the tool has run at most once with the original arguments. A crash during a send gives `outcome_unknown` with no retry. The grep test fails if `harness.signal(` appears outside `actor.ts`.
+- [ ] Live: ask the agent to run `dev_risky_echo`, which `policy.ts` marks risky and which exists only under `wrangler dev`. See the card on the web and the buttons on Telegram, send one more Telegram message and get no reply yet, tap Approve on Telegram, and see the tool run once, the waiting message answered after it, the approval `approved`, and its audit row `succeeded`.
 - [ ] Prod: confirm `dev_risky_echo` does not exist, then send one chat message and get a reply, so the gate is shown not to block a safe tool. Measure the Telegram webhook p95 with `wrangler tail`, which no earlier step measured.
 - [ ] Perf: gate overhead on a non-risky tool under 5 ms.
 
@@ -145,12 +147,12 @@ Unit tests run on workerd with `@cloudflare/vitest-plugin` and Pi's faux model. 
 
 ## Open decisions for the owner
 
-1. **A message arrives while an approval is pending in the same conversation.** Pi keeps a parked conversation busy. The agent can queue the message until the decision, or cancel the request and handle the message. The recommendation is to cancel, because "actually, do this instead" is the common case. This is the `Route` function in `intake.ts`, about ten lines, and the owner writes it in S5.
-2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
+1. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 
 ## Unproven
 
 - A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
 - That a `beforeTool` sleep survives `evictDurableObject` in the workerd test pool. Pi proves it on in-memory storage only (S5).
+- That a follow-up queued behind a run parked in `beforeTool` survives `evictDurableObject` and runs after the decision. A test in S5 proves the queueing before the gate is built (S5).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it (S5).
 - One-click deploy with a container (S10).
