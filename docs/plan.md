@@ -178,7 +178,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 - [x] Result: both scripts print the expected value.
 - [x] Unit: none. These are live-only by nature.
 - [x] Live: `bun run spike:kernel` prints `Example Domain`. `bun run spike:sandbox` prints `ok`. Each script starts `wrangler dev` with `test/e2e/wrangler.spike.jsonc` on a free port, calls `SpikeAgent`, and stops the server.
-- [ ] Prod: the `deploy` job builds and pushes the sandbox image, and the production `/health` returns 200. The two spikes then run against the production URL and print the same values. The spikes need a base-URL option in `test/e2e/dev.ts`.
+- [ ] Prod: the `deploy` job builds and pushes the sandbox image, and the production `/health` returns 200. Done in Actions run 45537198570: `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev/health` returned `{"ok":true}`. Still open: the two spikes against the production URL. They need a base-URL option in `test/e2e/dev.ts`.
 - [x] Perf: baselines for S8 and S9, measured under `wrangler dev` 4.168.0 on macOS with Docker 29.9.3:
 
   | Step | Samples | Range (ms) |
@@ -300,7 +300,6 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 ## Unproven until a step proves it
 
 - A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S1 Prod).
-- The first production deploy: the container image push, the D1 database and R2 bucket ids, and the `send_email` binding (S1).
 - That the 1.6.0 `beforeTool` sleep survives `evictDurableObject` in the workerd test pool (S5). The Pi example proves it on in-memory storage only.
 - Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates (S3).
 - The `send_email` binding in the workerd test pool, and a real send from an onboarded domain (S3).
