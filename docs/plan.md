@@ -16,16 +16,16 @@ Each step lands as small commits pushed to `main` and ends in this order:
 A failed Prod check stops all other work. Roll back with `wrangler rollback` only when the step changed no stored data. Otherwise fix forward. A step sets its new secrets with `wrangler secret put` before it deploys.
 
 ```
-S0 to S5                                   done (S5 awaits the owner's review)
+S0 to S6                                   done (S5 and S6 await the owner's review)
  └─ S5 approvals + audit
-     ├─ S6 vault                           review-gated
+     ├─ S6 vault
      │   ├─ S8 browser                     review-gated
      │   └─ S9 sandbox
      └─ S7 Google tools
 S10 activity page, README, deploy button   after S5 to S9
 ```
 
-S7, S8, and S9 touch disjoint files and can run in parallel after S6. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
+S7, S8, and S9 touch disjoint files and can run in parallel. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
 
 ## Decisions for the steps left
 
@@ -41,11 +41,8 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | D12 | A handle becomes a value in two sinks only: browser `fill_from_vault` and the sandbox outbound header swap. `openSecret(name, sink)` in `src/agent/vault/` is the only function that decrypts for use, and `scripts/guard.ts` allows only those two callers plus the localhost dev tool. | OpenInstinct never puts a value in a tool argument or result (`refs/NOTES.md`, surprise 3). A handle substituted into any argument would let an injected `send_email` carry a secret out. | Substituting `{{vault:name}}` in every tool argument. |
 | D13 | The allowlist is the approval. `fill_from_vault` is `"audit"` in `POLICY`, not `"approve"`. The sandbox header swap is no tool call, so the outbound Worker writes its own `audit` row, as the Telegram send does. | The approval hash covers `{tool, args}`, and a browser session id changes each task, so every login would need a tap and routines would stall. The value can only reach an origin the owner chose. | Approving each use. Remembered approvals per secret and origin, a second mechanism. |
 | D14 | One allowlist per secret, a sorted list of exact origins (`https://host[:port]`, no wildcards, `https` only). The browser compares the origin of the frame that receives the value. The sandbox compares the request origin. | One rule for both sinks. An iframe from another origin on an allowlisted page must not receive the value. | Host suffix matching. Separate browser and sandbox lists. |
-| D15 | One `vault_items` row per secret: `id`, `name` (unique slug, the handle), `kind` (`login`, `card`, `note`), `label`, `hint`, `origins` (canonical JSON), `ciphertext`, `created_at`. No update. The ciphertext is `v1.<iv>.<ciphertext and tag>` in base64url, AES-256-GCM through WebCrypto, with associated data `vault\0id\0name\0kind\0origins`. | Binding `name` and `origins` into the associated data makes a row with a widened allowlist or a swapped name fail to decrypt. The `v1` prefix leaves room for key rotation. | OpenInstinct's two tables, which one Durable Object does not need. Origins inside the payload, which the UI could not list without decrypting. |
-| D16 | `mask()` replaces each value with its handle at every edge of the Durable Object: inbound messages, `afterTool`, live tool output, outbound channel text, approval cards, audit rows, and logs. It matches the literal value and its JSON-escaped, URL-encoded, hex, and base64 forms, in one compiled pattern, longest first. The Durable Object builds the pattern on wake and after each add or delete. Only fields of 8 or more characters are matched. | The two sinks keep values out by design. `mask()` covers what comes back: a page that prints a password, a host that echoes a header, an owner who pastes a secret in chat. A 3-digit card code would match unrelated text. | Masking alone, with no sink rule. Masking short fields. |
-| D17 | A setup request is a `vault_setups` row, not a parked tool. `request_vault_setup` writes the row and returns at once. A request from a web turn reaches the web app in a `setups` server frame and renders as a form card. A request from any other turn returns a link, `/vault?setup=<id>`. The form sends `POST /api/vault/items` with the owner's session cookie. The Worker passes the body to `UserAgent.addVaultItem` over RPC. A save with a `setupId` closes the row and submits one follow-up input, `requestId` `vault-setup:<id>`, to the conversation that asked. | The secret travels browser, Worker, Durable Object, ciphertext. It never enters a socket frame, a `receive` input, a signal, a tool argument, or a tool result, so this path needs no `mask()`. A parked tool would keep the conversation busy while the owner looks for a password. The row makes a reload and a retried POST safe. | The secret in a `send` or `decide` frame. A signal that carries the secret into a parked tool. A Telegram Mini App. |
 
-New DO tables: `vault_items` (D15), `vault_setups` (D17), `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
+New DO tables: `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
 
 **Risky tool flow.** A new risky tool needs only a `POLICY` entry in `src/agent/approvals/policy.ts`: `"approve"` gates it on the owner, and `"audit"` only records it. `approvalGate` in `src/agent/approvals/gate.ts` does the rest. It keys the approval and the `Decision` signal on the SHA-256 of canonical `{tool, args}`, memoizes a 30-minute deadline, notifies the owner on the web card and in Telegram, and blocks a denied or expired call. It is installed last in `buildRegistry`, so no later hook can rewrite arguments. A decision reaches `UserAgent.receive` as `{ kind: "decision" }` and goes through `signalAs`, the only caller of `harness.signal()` that `scripts/guard.ts` allows.
 
@@ -55,7 +52,7 @@ New DO tables: `vault_items` (D15), `vault_setups` (D17), `browser_sessions`, `s
 
 **Storage**
 - App tables live in the DO's SQLite beside Pi's `pi_` tables. Write them through chord's `DurableObjectSqliteDatabase` (`openDb` in `src/agent/db.ts`), which shares Pi's queue. A direct `ctx.storage.sql` write can land inside one of Pi's open transactions.
-- `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, tracked by the `app_schema` row. Each runs once in a transaction. A step that changes an app table appends one entry. Production is at version 3, which added `approvals` and `audit`.
+- `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, tracked by the `app_schema` row. Each runs once in a transaction. A step that changes an app table appends one entry. Production is at version 4, which added `vault_items` and `vault_setups`.
 
 **Conversations and tools**
 - `MODES` in `src/agent/modes.ts` maps each conversation mode to its tools and prompt sections. `UserAgent.#applyMode` writes the tool list into Pi's `AgentState.tools`. A new tool reaches the model only once it is in `MODES`. A name in `MODES` that is not registered throws on open.
@@ -63,7 +60,7 @@ New DO tables: `vault_items` (D15), `vault_setups` (D17), `browser_sessions`, `s
 - `src/agent/reply.ts` is one durable task per submission whose final text goes to Telegram, both inbound messages and routine runs. Each chunk writes an `audit` row before the send and commits an `inFlight` flag, so a crash mid-send ends as `outcome_unknown` with no retry.
 - An inbound id is the Pi `requestId`. Telegram update ids are also deduped in the DO through the `app.admitted` doc, which keeps the last 2,000. A decision needs no dedupe, because a second tap on a decided approval changes nothing.
 - The web socket carries an `approvals` server frame with every open approval and a `decide` client frame. S10's activity page can read the same rows.
-- `dev_risky_echo` is registered only when `BETTER_AUTH_URL` is on `localhost`. The test worker turns it on.
+- `dev_risky_echo` and `dev_vault_echo` are registered only when `BETTER_AUTH_URL` is on `localhost`. The test worker turns it on.
 - A conversation is busy while a run works on an input, and a run parked in `beforeTool` is still working. An input to a busy conversation queues in `pi.inbox` as a follow-up, and Pi places one follow-up each time a run answers (`refs/pi/packages/durable/README.md`, "Busy Conversations"). D18 relies on that default. Never submit an owner message with `whenBusy: "steer"` or `"reject"`.
 - A message sent while an approval is pending queues behind the parked run and gets its own reply after the decision or the expiry.
 - An approval makes only its own conversation busy. A routine that waits for an approval does not delay a message to the main chat.
@@ -98,95 +95,13 @@ Unit tests run on workerd with `@cloudflare/vitest-plugin` and Pi's faux model. 
 
 Built and proved in production. The git history holds the evidence. Telegram webhook wall time in production, 7 owner messages measured with `wrangler tail`: 799 to 964 ms, p95 964 ms (nearest rank), with 2 to 6 ms of CPU. The rest is waiting on D1, the Durable Object call and the `sendChatAction` request. That split is inferred, not measured.
 
-### S6. Vault (review-gated)
+### S6. Vault (done, awaiting the owner's review)
 
-S6 ships the store, the masking, the setup flow, and the tools that carry no value. The two sinks land with their consumers in S8 and S9.
+Built and proved in production. The git history holds the evidence. What S8 and S9 build on:
 
-- [ ] Depends on: `VAULT_MASTER_KEY`, 32 random bytes in base64. `UserAgent` reads it and builds the vault, because `scripts/guard.ts` lets only it and `harness.ts` touch a secret binding.
-
-**Data shapes.** Types live in `src/agent/vault/types.ts`. The web app imports them as types only.
-
-```ts
-type VaultKind = "login" | "card" | "note";
-type VaultItem = { id: string; name: string; kind: VaultKind; label: string; hint: string; origins: string[] };
-type VaultPayload =
-	| { kind: "login"; username: string; password: string }
-	| { kind: "card"; number: string; holder: string; expMonth: number; expYear: number; code: string; postalCode: string }
-	| { kind: "note"; value: string };
-type AddVaultItem = { name: string; label: string; origins: string[]; payload: VaultPayload; setupId?: string };
-type AddResult = { ok: true; item: VaultItem } | { ok: false; status: 400 | 409; error: string };
-type Sink = { kind: "browser" | "sandbox" | "dev"; origin: string };
-type VaultSetup = { id: string; kind: VaultKind; name: string; label: string; origin: string };
-```
-
-`VaultItem` is everything code outside `src/agent/vault/` can hold. `hint` is safe to show: the username for a login, the brand and last four digits for a card, and nothing for a note. An `error` names a field and never repeats a value.
-
-Migration 4 adds two tables. `vault_items` is D15. `vault_setups` is:
-
-| Column | Notes |
-|---|---|
-| `id` | UUID from `api.memo`, so a rerun of the tool writes the same row. |
-| `conversation_id` | The conversation that asked. The follow-up goes there. |
-| `channel` | `web` or `telegram`. A Telegram follow-up goes to the linked owner chat, the only chat the bot answers. |
-| `kind`, `name`, `label`, `origin` | The tool's arguments. |
-| `status` | `pending`, `saved`, or `dismissed`. |
-| `item_name` | The handle the owner saved under, which can differ from `name`. |
-| `created_at`, `closed_at` | |
-
-A setup has three states and two moves, `pending` to `saved` and `pending` to `dismissed`. Both moves are one `UPDATE ... WHERE status = 'pending'`, so a second POST changes nothing.
-
-**Routes.** All sit behind `sessionOwner`. Each write also requires `Origin` to equal the app origin, as the memory routes do. `src/worker.ts` parses the body into `AddVaultItem` and calls the Durable Object over RPC. No route logs a body.
-
-| Route | Does | Returns |
-|---|---|---|
-| `GET /api/vault` | Lists items. | `VaultItem[]` |
-| `POST /api/vault/items` | Adds an item. With `setupId`, also closes the setup and submits the follow-up. | 201 `VaultItem`, 400 for a bad field, 409 for a taken name |
-| `DELETE /api/vault/items/:name` | Deletes an item. | 204 or 404 |
-| `GET /api/vault/setups/:id` | Reads one pending setup, for the linked vault page. | `VaultSetup` or 404 |
-| `POST /api/vault/setups/:id/dismiss` | Dismisses a setup and submits a follow-up that says so. | 204 |
-
-**Setup flow (D17).**
-
-1. The model calls `request_vault_setup({ kind, name, label, origin })`. The tool fails at once when the name is taken or the origin is not an exact `https` origin. A second request for a name with a pending setup updates that row.
-2. The tool reads the channel of the input its run answers with `inputChannel(api)` in `src/agent/intake.ts`: the last of `pi.live.run.inputs`, its entry, and the entry's `channel`. An input with no channel, such as a routine run, counts as Telegram. `test/pi-proofs.test.ts` proves it for a Telegram follow-up queued behind a parked web run.
-3. Web: the Durable Object sends `{ type: "setups", setups: VaultSetup[] }` to every socket, with the pending rows whose channel is `web`. It sends the same frame on connect, next to `approvals`. The tool result says a form is on screen and repeats the four fields.
-4. Telegram: the tool result holds the link `/vault?setup=<id>` and the four fields. No `setups` frame goes out. The vault page reads the setup by id and shows the same form.
-5. The form posts `AddVaultItem` with `setupId`. `UserAgent.addVaultItem` encrypts, inserts the item, and closes the setup in one transaction. Then it rebuilds the mask pattern, sends the `setups` frame again, and submits the follow-up.
-6. The follow-up is an input with `requestId` `vault-setup:<id>`, an entry of kind `app.vault_saved` with data `{ setupId, name, channel }`, and the content "The owner saved {{vault:name}} for <origins>." A web setup uses `conversation.submit`. A Telegram setup uses `#admit` with the owner's chat, so the agent's answer goes to Telegram. `ReplyInput.entry` grows from message data to `{ kind, data }` for this.
-7. A POST for a setup that is already `saved` returns the saved `VaultItem` with 200 and submits nothing new. Pi drops a repeated `requestId`, so a crash between the transaction and the submit is repaired by the retry.
-
-**Web.**
-
-- `web/src/vault.tsx` holds `VaultForm`, one component with the fields for each kind, and `VaultPage`, a third tab that lists items, deletes them, and adds one. `/vault?setup=<id>` opens the tab with the form prefilled.
-- `web/src/app.tsx` keeps `setups` in state beside `approvals` and renders each as a card with `VaultForm` under the approval cards. The card shows the origins in plain text above the Save button, because saving is the owner's approval of those origins (D13).
-- Secret inputs are `type="password"` with `autocomplete="off"`. The form state lives in the card and is cleared on a 2xx. The card then shows "Saved as {{vault:name}}" until the next `setups` frame removes it.
-- A 400 or 409 shows the `error` text in the card and keeps the inputs.
-- `Entry` renders an `app.vault_saved` entry as the line "Saved as {{vault:name}}", not as a user message. After a reload the frame holds no pending row for that setup, so the owner sees that line and no form.
-
-**Other changes.**
-
-- [ ] Store: `addItem`, `deleteItem`, `listItems`, and `openSecret(name, sink)`, which refuses an origin off the allowlist. The list query names its columns and never selects `ciphertext`. A password or a note shorter than 8 characters is rejected.
-- [ ] Mask (D16): `mask()` runs before any truncation at each edge D16 lists. The setup flow does not depend on it.
-- [ ] Tools: `vault_list` returns handles with kind, label, hint, and origins. `request_vault_setup` is above. `dev_vault_echo`, registered only on `localhost`, opens a secret through the `dev` sink and returns it in each encoding. `vault_list` and `request_vault_setup` join `SHARED_TOOLS` in `MODES`.
-- [ ] Persona: one sentence. When the owner offers a secret or a task needs one that `vault_list` lacks, call `request_vault_setup` and never ask for the value.
-- [ ] Guard: only `fill_from_vault`, the sandbox outbound Worker, and `dev_vault_echo` may call `openSecret`. Nothing outside `src/agent/vault/` may import `crypto.ts`. `src/channels/web-socket.ts` may not import a type that holds a `VaultPayload`.
-
-**Build order.** Each unit is one or more commits that pass `bun run check`.
-
-1. `src/agent/vault/{types,crypto,store}.ts`, migration 4, the guard rules, and store tests.
-2. `mask.ts` and its wiring in `harness.ts`, `reply.ts`, `user-agent.ts`, and the approval gate. `dev_vault_echo` and the leak tests.
-3. The five routes, `UserAgent` RPC methods, and `VaultPage` with add and delete.
-4. `vault_list`, `request_vault_setup`, `vault_setups`, the `setups` frame, the card, and the follow-up.
-5. Live, deploy, Prod.
-
-**Checks.**
-
-- [ ] Unit, store and mask: after `dev_vault_echo` returns a secret in each encoding, the value appears nowhere in model input, history, tool output, or the Telegram reply. An inbound message that contains a stored value reaches the model as the handle. A handle passed to `send_message` arrives as plain text. No route returns a stored value. `openSecret` refuses an origin off the allowlist and a secret with no origins. Decrypt fails when `origins` or `name` changes in the row.
-- [ ] Unit, setup: the test opens a socket, records every frame, and spies on `console`. After a card save, the value appears nowhere in model input, Pi history, the recorded frames, audit rows, or logs, and the handle appears in the follow-up. The model's next turn sees `{{vault:name}}`. A setup requested from a Telegram message yields a link in the reply and no `setups` frame. `POST /api/vault/items` without the owner's session returns 401, and with a foreign `Origin` returns 403. A taken name returns 409 and the setup stays `pending`. Two identical POSTs store one item and submit one follow-up. After the save, a new socket gets an empty `setups` frame and a view that holds the `app.vault_saved` entry.
-- [ ] Live: in `wrangler dev`, ask "save my GitHub login" in web chat and fill the card. Then ask "what is my github password". The reply and the stored history hold only the handle. Reload and confirm the saved line and no form. Paste the password into chat and confirm the stored history holds the handle.
-- [ ] Prod: the Live check in production, then the same request from Telegram, saved through the link.
-- [ ] Perf: `mask()` on 1 MB of tool output with 50 secrets under 50 ms.
-- [ ] README limit: `mask()` is a guard, not a proof. It misses a value split across two outputs, a value inside a larger base64 string, and card codes and expiry dates.
+- `Vault` in `src/agent/vault/vault.ts` is reached through `deps.vault` in tools. `openSecret(name, { kind: "browser" | "sandbox", origin })` returns the decrypted payload, or refuses an origin off the item's allowlist and an item with no origins. `scripts/guard.ts` allows `openSecret` only in `src/agent/vault/` and `src/agent/tools/dev.ts`. S8 and S9 each add their one caller to that rule.
+- `deps.vault.mask` is the D16 mask. `maskExtension` in `src/agent/vault/hooks.ts` already masks the live output and the result of every registered tool, so new tools need nothing. The sandbox outbound Worker runs outside the Durable Object and must build its own mask from the same `compileMask`.
+- Handles are `{{vault:name}}`. Names match `NAME_PATTERN` in `src/agent/vault/parse.ts`. `canonicalOrigin` there is the D14 origin rule.
 
 ### S7. Google tools
 
@@ -225,13 +140,13 @@ A setup has three states and two moves, `pending` to `saved` and `pending` to `d
 
 ## Open decisions for the owner
 
-1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. S6 is review-gated, so the owner can reverse this before S8 builds on it.
+1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. The owner can reverse this in the S6 review, before S8 builds on it.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 
 ## Unproven
 
 - A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
-- That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S6 or S10 should retry it.
+- That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S10 should retry it.
 - One-click deploy with a container (S10).
 - That the outbound Worker can mask a streamed response body without buffering it whole. A value can span two chunks (S9).

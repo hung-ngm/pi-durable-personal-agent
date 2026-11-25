@@ -36,3 +36,4 @@ Each file starts with an H1 and one paragraph on what the owner sees. Then exact
 - [Memory page](./memory.md) covers Personal Info, profile facts and workstreams.
 - [Reminders and routines](./routines.md) covers scheduling in chat, the Routines list, and a run that fires.
 - [Telegram link](./telegram-link.md) covers linking the bot and chatting through it. Production only.
+- [Vault](./vault.md) covers the setup card, masking, and the Vault tab.
