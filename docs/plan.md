@@ -25,7 +25,7 @@ Landing order and dependencies:
 S0 scaffold                                    done
  └─ S1 platform checks (Kernel CDP, sandbox echo)   done
      └─ S2 DO + Pi + AI Gateway + web chat      done
-         ├─ S3 sign-in + Telegram
+         ├─ S3 sign-in + Telegram               done
          │   └─ S4 memory + routines
          │       └─ S5 approvals + audit        review-gated
          │           ├─ S6 vault                review-gated
@@ -156,13 +156,14 @@ Every step's unit box runs on workerd with `@cloudflare/vitest-plugin` (D18) and
 
 The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs after the deploy. Unless a step has its own Prod line, the Prod check is the Live check repeated against the production URL.
 
-### Done: S0 to S2
+### Done: S0 to S3
 
-Each step passed its unit, live, and production checks. The git history has the details.
+Each step passed its unit, live, and production checks, except that the S3 Telegram live check ran in production only. The git history has the details.
 
 - **S0 scaffold** (`fc27fdf`). Pinned dependencies, bindings, `/health`, and `bun run check`.
 - **S1 platform checks** (`3523e8b`). A Durable Object read a page title from a Kernel browser over CDP and ran `echo ok` in the sandbox. Both `fetch` with an `Upgrade` header and `new WebSocket(url)` open CDP from a DO, and `playwright.execute` works from a DO, so D8 holds. The check code is deleted.
 - **S2 web chat** (`b153f86` to `8c8464e`). `UserAgent` hosts Pi, owns the alarm, and streams `conversation.watch()` ops to a Vite and React page over a hibernating WebSocket. Opus 5.5 answers through AI Gateway, billed to the owner's Anthropic key stored on the `default` gateway.
+- **S3 sign-in and Telegram** (`935ddd1`). The owner signs in with a code emailed from `agent@pidurableagent.app`, links Telegram with `/start <code>`, and texts the agent. In production a real code arrived by email, and "hello" and a photo from the owner's Telegram account each got a reply. `DEV_OWNER_TOKEN` and `/api/dev-session` are deleted.
 
 Facts later steps rely on:
 
@@ -170,7 +171,16 @@ Facts later steps rely on:
 - An inbound id is the Pi `requestId`, and Pi's dedupe is the only dedupe so far. There is no `inbound_seen` table. S5 adds one only if decisions need it.
 - An inbound message is placed as an `app.message` entry whose data names the inbound id and channel. The page resends unplaced messages with the same id after a reconnect.
 - Tests run `test/worker.ts`, set as `main` in `vitest.config.ts`. It re-exports production code and overrides only `UserAgent.modelAccess()` with Pi's faux provider.
-- `DEV_OWNER_TOKEN` stands in for sign-in. `POST /api/dev-session` trades it for an `HttpOnly` cookie that `/api/chat` requires. S3 deletes the route and the secret.
+- The `UserAgent` name is the Better Auth user id. The Worker reads it from the session cookie on the web and from `telegram_links` on Telegram.
+- Telegram replies follow Open decision 2's recommendation. `src/agent/reply.ts` defines one durable task per inbound Telegram message. The task submits the message, sleeps until the submission settles, and sends the final text in chunks of at most 4096 characters. A 429 sleeps until `retry_after`. The task commits an `inFlight` flag before each send, so a crash mid-send ends the task as `outcome_unknown` with no retry. S5 adds the D6 audit row for each send.
+- Telegram update ids are deduped in the DO before the task starts. The `app.admitted` Pi doc keeps the last 2,000 ids. Web messages still rely on Pi's `requestId` dedupe.
+- The model does not see photos yet. The Worker copies each photo to R2 at `telegram/<update_id>`, and the model gets a text note with that key.
+- `src/agent/actor.ts` is not written yet. S5 adds it with `signalAs`.
+- `src/auth/options.ts` has no `cloudflare:workers` import, so `scripts/auth-migration.ts` can import it under Bun. Run that script to regenerate `migrations/0001_better_auth.sql` after a Better Auth upgrade.
+- `BETTER_AUTH_URL` in `wrangler.jsonc` is the production URL. `.dev.vars` overrides it with `http://localhost:8787`.
+- The CI token needs **D1: Edit** for `wrangler d1 migrations apply --remote`. The newer token editor names the same permission **D1 Write**. Without it the step fails with error 7403.
+- A Worker var and a Worker secret cannot share a name. To move `OWNER_EMAIL` from `vars` to a secret, S3 deployed without the var first, then ran `wrangler secret put`. Until then the owner check compares against an empty string and refuses everyone.
+- Telegram cannot reach `wrangler dev` from the development machine, because its network blocks port 7844, which `cloudflared` needs. The Telegram live check ran in production only. Local sign-in reads the code from the `wrangler dev` log, where the local `send_email` binding prints each message instead of sending it.
 
 Baselines, measured under `wrangler dev` unless noted:
 
@@ -184,22 +194,9 @@ Baselines, measured under `wrangler dev` unless noted:
 | Chat, send to first streamed token, through the DO | 3 | 1632 to 1773 |
 | Chat, send to first streamed token, production | 3 | 1490 to 1595 |
 
-### S3. Sign-in and Telegram
-
-- [ ] Depends on: S2, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `OWNER_EMAIL`, `EMAIL_FROM`.
-- [ ] Files: `src/auth/`, `src/channels/{channel,telegram}.ts`, `migrations/` (generated by a Bun script from `compileMigrations()`, plus the two Telegram link tables), `scripts/telegram-webhook.ts`, `wrangler.jsonc` (`send_email`), `web/` (sign-in, link Telegram), `src/agent/actor.ts`.
-- [ ] Change: email and one-time code sign-in through Better Auth on D1 per D15. Delete `/api/dev-session`, the dev cookie check, and the `DEV_OWNER_TOKEN` secret. Telegram linking per D16. The webhook compares the secret header in constant time, copies photos to R2 on receipt, and sends replies under D17. `scripts/telegram-webhook.ts` calls `setWebhook` with `secret_token` and `allowed_updates: ["message", "callback_query"]`.
-- [ ] Result: the owner signs in on the web, links Telegram, and texts the agent.
-- [ ] Unit: a duplicate update creates one task. A missing or wrong secret header returns 401. An update from an unlinked sender or a group chat is dropped. A code request for any address except `OWNER_EMAIL` sends no email and creates no user. A wrong, expired or reused link code links nothing. With Telegram faked at `fetch`, a photo lands in R2 and a 429 is retried after `retry_after`.
-- [ ] Live: sign in with the code printed by `wrangler dev`. Link Telegram, send "hello" from the owner's account and get a reply. Send a photo and see it in R2. Then set `remote: true` on the `EMAIL` binding and receive one real code.
-- [ ] Prod: point the Telegram webhook at the production URL, with no tunnel. Sign in with a code that arrives by real email. Send "hello" and a photo from the owner's account.
-- [ ] Perf: webhook handler p95 under 2 s. The handler acknowledges before the model runs, because Telegram repeats any request that does not get a 2xx.
-- [ ] Known constraint: Telegram needs a public HTTPS URL on port 443, 80, 88 or 8443. For `wrangler dev`, run a `cloudflared` tunnel and point the webhook at it.
-- [ ] Known constraint: a real send needs `EMAIL_FROM` on an onboarded sending domain. On the Workers Free plan `OWNER_EMAIL` must also be a verified destination address.
-
 ### S4. Memory and routines
 
-- [ ] Depends on: S3.
+- [ ] Depends on: S3. The S3 webhook p95 was not measured. Measure it with `wrangler tail` before S4 adds load to the webhook path.
 - [ ] Files: `src/agent/memory/`, `src/agent/routines/`, `src/agent/tools/{memory,reminders,ask-user,send-message}.ts`, `web/` (memory page).
 - [ ] Change: profile loaded every turn as a prompt section labelled data. Up to 100 workstreams, enforced on create. Memory tools create proposals that the owner accepts or rejects. Routines use the `Timing` union. `ask_user` parks the routine's conversation on a signal.
 - [ ] Result: "remind me every weekday at 9" creates a routine that fires with nobody connected.
@@ -275,14 +272,12 @@ Baselines, measured under `wrangler dev` unless noted:
 ## Open decisions for the owner
 
 1. **A message arrives while an approval is pending in the same conversation.** Pi keeps that conversation busy while it is parked. The agent can queue the message until the decision, or it can cancel the request and handle the new message. The recommendation is to cancel, because "actually, do this instead" is the common case and a silent 30-minute block is worse. This is the `Route` function in `intake.ts`, about ten lines, and it is the owner's to write in S5.
-2. **Who delivers replies on Telegram.** The recommendation is that the host sends the turn's final text to the channel the message came from, and `send_message` covers proactive messages. OpenInstinct instead sends only through `send_message`.
+2. **Who delivers replies on Telegram.** Decided in S3. The host sends the turn's final text to the channel the message came from, and `send_message` covers proactive messages.
 3. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. "Messages anyone except the user" then means email through Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for when Linq arrives.
 
 ## Unproven until a step proves it
 
 - A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S8).
 - That the 1.6.0 `beforeTool` sleep survives `evictDurableObject` in the workerd test pool (S5). The Pi example proves it on in-memory storage only.
-- Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates (S3).
-- The `send_email` binding in the workerd test pool, and a real send from an onboarded domain (S3).
-- Better Auth 1.7.28 `emailOTP` on D1. The code-level notes were read from 1.7.18 and cover the phone plugin (S3).
+- Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. The 2,000-id window makes a collision unlikely but not impossible (S4 can key on `update_id` and `message_id`).
 - One-click deploy with a container (S10).

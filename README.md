@@ -4,7 +4,7 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S2 of the [plan](docs/plan.md) are done. You can chat with the agent on the web, and it answers with Claude Opus 5.5. Until S3 adds email sign-in, a temporary owner token, `DEV_OWNER_TOKEN`, unlocks the chat page. Telegram and sign-in arrive in S3.
+Steps S0 to S3 of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. Memory and routines arrive in S4.
 
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the design decisions, the build steps, and the evidence for each step.
@@ -46,9 +46,9 @@ The [plan's Architecture section](docs/plan.md#architecture) has the full decisi
 | Agent runtime | `@earendil-works/pi-durable` | 1.6.0 | In use |
 | Models | Claude Opus 5.5 through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider | | In use |
 | Web app | Vite and React, served as Workers static assets | 8.1.7, 19.2.9 | In use |
-| Auth | `better-auth` with an email one-time code, on D1 | 1.7.28 | Planned, S3 |
-| Messaging | Telegram Bot API over `fetch` | | Planned, S3 |
-| Email | Cloudflare Email Service `send_email` binding | | Planned, S3 |
+| Auth | `better-auth` with an email one-time code, on D1 | 1.7.28 | In use |
+| Messaging | Telegram Bot API over `fetch` | | In use |
+| Email | Cloudflare Email Service `send_email` binding | | In use |
 | Web search | Exa | | Planned, S7 |
 | Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | Planned, S8 |
 | Sandbox files | `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
@@ -78,19 +78,27 @@ You need Bun 1.4.4 and Docker. Docker must be running, because `wrangler dev` an
    cp .dev.vars.example .dev.vars
    ```
 
-3. Start the Worker:
+3. In `.dev.vars`, set `OWNER_EMAIL` to your address and `BETTER_AUTH_SECRET` to a random value. This command prints one:
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+4. Create the sign-in tables in the local D1 database:
+
+   ```bash
+   bunx wrangler d1 migrations apply DB --local
+   ```
+
+5. Start the Worker:
 
    ```bash
    bun run dev
    ```
 
-4. In a second terminal, call the health endpoint:
+6. Open `http://localhost:8787`, enter your `OWNER_EMAIL` address, and click **Send code**. The local `send_email` binding sends nothing. It prints the message in the `wrangler dev` output, and the subject line holds the code.
 
-   ```bash
-   curl http://localhost:8787/health
-   ```
-
-   The response is `{"ok":true}`.
+Telegram cannot reach `localhost`. To test the bot locally, run a `cloudflared` tunnel to port 8787 and point the webhook at it with `bun scripts/telegram-webhook.ts <tunnel URL>`. The tunnel needs outbound port 7844.
 
 To run the typecheck, the linter, and the tests, use this command:
 
@@ -105,7 +113,12 @@ bun run check
 | `src/worker.ts` | The fetch router, the `scheduled()` handler, and the Durable Object exports. |
 | `src/agent/user-agent.ts` | The `UserAgent` Durable Object. It opens the Pi harness, owns the alarm, and serves the chat socket. |
 | `src/agent/harness.ts` | The model access and the Pi registry. |
-| `web/` | The chat page. |
+| `src/agent/reply.ts` | The durable task that answers one Telegram message and sends the reply. |
+| `src/auth/` | The Better Auth options, the owner check, and the Telegram link codes. |
+| `src/channels/` | The `Channel` type and the Telegram client. |
+| `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |
+| `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
+| `web/` | The sign-in and chat page. |
 | `src/sandbox/` | The `Sandbox` Durable Object and its Dockerfile. |
 | `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. |
 | `.github/workflows/ci.yml` | CI and the production deploy. |
@@ -128,18 +141,32 @@ To deploy your own copy, follow these steps:
    bunx wrangler r2 bucket create pi-durable-personal-agent-files
    ```
 
-3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, **D1: Edit**, and **Email Sending: Edit**.
+3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**. CI runs `wrangler d1 migrations apply --remote` before each deploy, and that command fails with error 7403 when the token has no D1 permission.
 4. In AI Gateway, open the `default` gateway and store your Anthropic API key under **Provider Keys**. If the gateway does not exist yet, create it with that name.
-5. Set the Worker secrets that the finished steps need:
+5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain.
+6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL.
+7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+8. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
 
    ```bash
-   bunx wrangler secret put CF_AIG_TOKEN
+   bunx wrangler secret put <NAME>
    ```
 
-   ```bash
-   bunx wrangler secret put DEV_OWNER_TOKEN
-   ```
+   | Name | Value |
+   |---|---|
+   | `CF_AIG_TOKEN` | An AI Gateway token. |
+   | `BETTER_AUTH_SECRET` | A random value from `openssl rand -base64 32`. |
+   | `OWNER_EMAIL` | The one address that can sign in. |
+   | `TELEGRAM_BOT_TOKEN` | The token from @BotFather. |
+   | `TELEGRAM_WEBHOOK_SECRET` | A random value from `openssl rand -hex 32`. |
 
-6. Push to `main`.
+9. Push to `main`, and wait for the deploy to pass.
+10. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
+
+    ```bash
+    bun scripts/telegram-webhook.ts https://<your worker URL>
+    ```
+
+11. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
 
 Containers need the Workers Paid plan. From S2 on, each step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.
