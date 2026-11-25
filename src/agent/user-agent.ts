@@ -17,7 +17,18 @@ import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import { type Db, openDb } from "./db";
 import { type AgentDeps, buildRegistry, gatewayModels, type ModelAccess, type SendOutcome } from "./harness";
 import { type Inbound, MESSAGE_ENTRY, modelText } from "./intake";
-import { type Memory, readMemory } from "./memory/memory";
+import { type PersonalInfo, updatePersonalInfo } from "./memory/personal-info";
+import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
+import { type Memory, readMemory } from "./memory/recall";
+import {
+	type ForgetInput,
+	type ForgetResult,
+	forgetWorkstream,
+	type SaveInput,
+	type SaveResult,
+	saveWorkstream,
+} from "./memory/workstreams";
+import type { Mode } from "./modes";
 import { type ReplyInput, type ReplyTask, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import {
@@ -53,6 +64,7 @@ export class UserAgent extends DurableObject<Env> {
 	#reply!: ReplyTask;
 	#db!: Db;
 	#access!: ModelAccess;
+	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -94,11 +106,13 @@ export class UserAgent extends DurableObject<Env> {
 			sendToOwner: (text) => this.#sendToOwner(text),
 			routinesChanged: () => this.#arm(),
 		};
+		const { registry, toolsFor } = buildRegistry(deps);
+		this.#toolsFor = toolsFor;
 		this.#harness = await Harness.open(
 			await openDurableObjectSqliteStorage(this.ctx.storage, { prefix: "pi_" }),
 			{
 				models,
-				registry: buildRegistry(deps),
+				registry,
 				onWake: (wake) => void this.#arm({ wake }).catch(() => this.ctx.abort("Alarm write failed")),
 			},
 			context,
@@ -107,14 +121,7 @@ export class UserAgent extends DurableObject<Env> {
 			if (end.kind === "failed") this.ctx.abort("Harness failed");
 		});
 		this.#main = await this.#harness.root(context, { agent: { model, thinkingLevel } });
-		const stored = await this.#main.agent(context);
-		if (
-			stored.model?.provider !== model.provider ||
-			stored.model.modelId !== model.modelId ||
-			stored.thinkingLevel !== thinkingLevel
-		) {
-			await this.#main.configure({ model, thinkingLevel }, context);
-		}
+		await this.#applyMode(this.#main, "chat");
 		await this.#arm();
 		this.#harness.resume();
 		for (const socket of this.ctx.getWebSockets()) await this.#watch(socket);
@@ -177,14 +184,31 @@ export class UserAgent extends DurableObject<Env> {
 		}, context);
 	}
 
+	async #applyMode(conversation: Conversation, mode: Mode): Promise<void> {
+		const { model, thinkingLevel } = this.#access;
+		const tools = this.#toolsFor(mode);
+		const stored = await conversation.agent(context);
+		if (
+			stored.model?.provider === model.provider &&
+			stored.model.modelId === model.modelId &&
+			stored.thinkingLevel === thinkingLevel &&
+			stored.tools.map((tool) => tool.name).join() === tools.map((tool) => tool.name).join()
+		)
+			return;
+		await conversation.configure({ model, thinkingLevel, tools }, context);
+	}
+
 	async #routineConversation(run: ClaimedRun): Promise<Conversation> {
 		if (run.conversationId !== null) {
 			const existing = await this.#harness.conversation(run.conversationId, context);
-			if (existing !== undefined) return existing;
+			if (existing !== undefined) {
+				await this.#applyMode(existing, "routine");
+				return existing;
+			}
 		}
 		const { model, thinkingLevel } = this.#access;
 		const created = await this.#harness.createConversation(
-			{ ownership: { kind: "ownerless" }, agent: { model, thinkingLevel } },
+			{ ownership: { kind: "ownerless" }, agent: { model, thinkingLevel, tools: this.#toolsFor("routine") } },
 			context,
 		);
 		await setConversation(this.#db, run.routineId, created.id);
@@ -242,6 +266,28 @@ export class UserAgent extends DurableObject<Env> {
 
 	async memory(): Promise<Memory> {
 		return readMemory(this.#db);
+	}
+
+	async setPersonalInfo(info: PersonalInfo): Promise<PersonalInfo> {
+		return updatePersonalInfo(this.#db, info);
+	}
+
+	async saveFact(id: string | null, text: string): Promise<FactResult> {
+		return id === null
+			? addFact(this.#db, crypto.randomUUID().slice(0, 8), text, this.now())
+			: replaceFact(this.#db, id, text, this.now());
+	}
+
+	async forgetFact(id: string): Promise<boolean> {
+		return forgetFact(this.#db, id);
+	}
+
+	async saveWorkstream(input: SaveInput, operationId: string): Promise<SaveResult> {
+		return saveWorkstream(this.#db, input, `web:${operationId}`, this.now());
+	}
+
+	async forgetWorkstream(input: ForgetInput, operationId: string): Promise<ForgetResult> {
+		return forgetWorkstream(this.#db, input, `web:${operationId}`, this.now());
 	}
 
 	async routines(): Promise<Routine[]> {

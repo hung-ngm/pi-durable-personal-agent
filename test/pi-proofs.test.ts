@@ -20,26 +20,16 @@ import {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { obj } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
-import { until } from "./helpers";
+import { modelView, until } from "./helpers";
 
 const context = BACKGROUND_CONTEXT;
 
 type Seen = { tools: string[]; messages: Message[] };
 
-function offeredTools(request: RequestContext): string[] {
-	const names = new Set((request.tools ?? []).map((tool) => tool.name));
-	for (const message of request.messages) {
-		if (message.role !== "system") continue;
-		for (const tool of message.toolsRemoved ?? []) names.delete(tool.name);
-		for (const tool of message.toolsAdded ?? []) names.add(tool.name);
-	}
-	return [...names];
-}
-
 function scripted(calls: string[], seen: Seen[]) {
 	const faux = fauxProvider({ tokensPerSecond: 1_000 });
 	const step: FauxResponseStep = (request: RequestContext) => {
-		seen.push({ tools: offeredTools(request), messages: request.messages });
+		seen.push({ tools: modelView(request.messages).tools, messages: request.messages });
 		const name = calls.shift();
 		return name === undefined
 			? fauxAssistantMessage("done")

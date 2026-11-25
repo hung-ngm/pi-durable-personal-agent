@@ -2,7 +2,7 @@ import { DurableObjectSqliteDatabase } from "@earendil-works/chord/sqlite/cloudf
 
 export type Db = DurableObjectSqliteDatabase;
 
-const SCHEMA = `
+const S4_SCHEMA = `
 CREATE TABLE IF NOT EXISTS profile (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	text TEXT NOT NULL,
@@ -54,11 +54,69 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 `;
 
-/** App tables share Pi's queue, so an app write never lands inside one of Pi's open transactions. */
+const DIRECT_MEMORY = `
+CREATE TABLE personal_info (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	firstName TEXT,
+	lastName TEXT,
+	email TEXT,
+	phone TEXT,
+	dateOfBirth TEXT,
+	addressLine1 TEXT,
+	addressLine2 TEXT,
+	city TEXT,
+	region TEXT,
+	postalCode TEXT,
+	countryCode TEXT
+);
+CREATE TABLE profile_facts (
+	id TEXT PRIMARY KEY,
+	text TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX profile_facts_updated ON profile_facts (updated_at);
+INSERT INTO profile_facts (id, text, updated_at)
+	SELECT lower(hex(randomblob(4))), text, updated_at FROM profile WHERE trim(text) <> '';
+DROP TABLE profile;
+CREATE TABLE workstreams_v2 (
+	id TEXT PRIMARY KEY,
+	revision INTEGER NOT NULL,
+	content TEXT,
+	last_operation_id TEXT,
+	updated_at INTEGER NOT NULL
+);
+INSERT INTO workstreams_v2 (id, revision, content, last_operation_id, updated_at)
+	SELECT id, 1,
+		json_object('title', title, 'objective', title, 'status', 'active', 'notes', notes, 'nextStep', '', 'sources', json('[]')),
+		NULL, updated_at
+	FROM workstreams;
+DROP TABLE workstreams;
+ALTER TABLE workstreams_v2 RENAME TO workstreams;
+CREATE INDEX workstreams_updated ON workstreams (updated_at);
+DROP TABLE memory_proposals;
+`;
+
+const MIGRATIONS = [S4_SCHEMA, DIRECT_MEMORY];
+
 export async function openDb(
 	storage: ConstructorParameters<typeof DurableObjectSqliteDatabase>[0],
 ): Promise<Db> {
 	const db = new DurableObjectSqliteDatabase(storage);
-	await db.exec(SCHEMA);
+	await db.exec(
+		"CREATE TABLE IF NOT EXISTS app_schema (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)",
+	);
+	const current =
+		(await db.get<{ version: number }>("SELECT version FROM app_schema WHERE id = 1"))?.version ?? 0;
+	for (const [index, sql] of MIGRATIONS.entries()) {
+		const version = index + 1;
+		if (version <= current) continue;
+		await db.transaction(async (tx) => {
+			await tx.exec(sql);
+			await tx.run(
+				"INSERT INTO app_schema (id, version) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET version = excluded.version",
+				version,
+			);
+		});
+	}
 	return db;
 }

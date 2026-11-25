@@ -1,6 +1,8 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { Message } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
+import { type Db, openDb } from "../src/agent/db";
 import { TEST_BINDINGS } from "./bindings";
 import type { ScriptStep, UserAgent } from "./worker";
 
@@ -121,4 +123,49 @@ export async function until<T>(check: () => T | undefined | false, ms = 10_000):
 		if (Date.now() > deadline) throw new Error("Timed out");
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
+}
+
+export type ModelView = { sections: Record<string, string>; tools: string[] };
+
+export function modelView(messages: readonly Message[]): ModelView {
+	const sections: Record<string, string> = {};
+	const tools = new Set<string>();
+	for (const message of messages) {
+		if (message.role !== "system") continue;
+		for (const [key, value] of Object.entries(message.sections ?? {})) {
+			if (value === null) delete sections[key];
+			else sections[key] = value;
+		}
+		for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name);
+		for (const tool of message.toolsAdded ?? []) tools.add(tool.name);
+	}
+	return { sections, tools: [...tools] };
+}
+
+export async function lastModelView(userId: string): Promise<ModelView> {
+	const messages = await runInDurableObject(env.USER_AGENT.getByName(userId), (instance: UserAgent) =>
+		instance.lastRequest(),
+	);
+	return modelView(JSON.parse(messages) as Message[]);
+}
+
+export async function telegramTurn(
+	telegram: ReturnType<typeof fakeTelegram>,
+	session: Session,
+	from: number,
+	text: string,
+	steps: ScriptStep[],
+): Promise<void> {
+	await script(session.userId, steps);
+	const last = steps.at(-1);
+	if (typeof last !== "string") throw new Error("A turn ends with the reply text");
+	const before = telegram.sent().filter((sent) => sent === last).length;
+	await webhook(update(from, { text }));
+	await until(() => telegram.sent().filter((sent) => sent === last).length > before);
+}
+
+export function withDb<T>(userId: string, use: (db: Db) => Promise<T>): Promise<T> {
+	return runInDurableObject(env.USER_AGENT.getByName(userId), async (_instance, state) =>
+		use(await openDb(state.storage)),
+	);
 }
