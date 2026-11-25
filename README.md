@@ -4,9 +4,11 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S6 of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. No production tool is risky yet.
+Steps S0 to S6, S7a and S7b of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. No production tool is risky yet.
 
-The vault keeps your logins, cards and notes encrypted. When the agent needs one, it shows a form in web chat, or sends a link from Telegram, and you type the value there. The agent sees only a handle such as `{{vault:github}}`, and a stored value that shows up in chat or tool output is replaced with its handle. Nothing uses a vault value yet. The browser and sandbox tools that fill them in arrive in S8 and S9, and email and calendar in S7.
+The agent searches the web and reads pages through Exa. Each page it reads is written to the audit log. After you link Google on the Settings tab, it reads Gmail, Google Calendar and Google Contacts. Text that someone else wrote reaches the model inside an `<untrusted>` tag, with codes, keys and card numbers removed.
+
+The vault keeps your logins, cards and notes encrypted. When the agent needs one, it shows a form in web chat, or sends a link from Telegram, and you type the value there. The agent sees only a handle such as `{{vault:github}}`, and a stored value that shows up in chat or tool output is replaced with its handle. Nothing uses a vault value yet. The browser and sandbox tools that fill them in arrive in S8 and S9.
 
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
@@ -51,7 +53,8 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Auth | `better-auth` with an email one-time code, on D1 | 1.7.28 | In use |
 | Messaging | Telegram Bot API over `fetch` | | In use |
 | Email | Cloudflare Email Service `send_email` binding | | In use |
-| Web search | Exa | | Planned, S7 |
+| Web search | Exa over `fetch` | | In use |
+| Google | Gmail, Calendar and People REST APIs over `fetch`, tokens from Better Auth | | In use |
 | Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | Planned, S8 |
 | Sandbox files | `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
 
@@ -118,6 +121,7 @@ bun run check
 | `src/agent/reply.ts` | The durable task that answers one Telegram message and sends the reply. |
 | `src/auth/` | The Better Auth options, the owner check, and the Telegram link codes. |
 | `src/channels/` | The `Channel` type and the Telegram client. |
+| `src/integrations/` | The Exa and Google clients. Only these files read their keys and tokens. |
 | `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |
 | `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
 | `web/` | The sign-in and chat page. |
@@ -148,7 +152,8 @@ To deploy your own copy, follow these steps:
 5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain.
 6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL.
 7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-8. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
+8. In Google Cloud, enable the Gmail, Google Calendar and People APIs. On the OAuth consent screen, add yourself as a test user. Create an OAuth client of type **Web application** with the redirect URI `<your worker URL>/api/auth/callback/google`.
+9. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
 
    ```bash
    bunx wrangler secret put <NAME>
@@ -162,18 +167,23 @@ To deploy your own copy, follow these steps:
    | `TELEGRAM_BOT_TOKEN` | The token from @BotFather. |
    | `TELEGRAM_WEBHOOK_SECRET` | A random value from `openssl rand -hex 32`. |
    | `VAULT_MASTER_KEY` | A random value from `openssl rand -base64 32`. Losing it makes every vault secret unreadable. |
+   | `EXA_API_KEY` | An API key from the Exa dashboard. |
+   | `GOOGLE_CLIENT_ID` | The client ID of the Google OAuth client. |
+   | `GOOGLE_CLIENT_SECRET` | The client secret of the Google OAuth client. |
 
-9. Push to `main`, and wait for the deploy to pass.
-10. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
+10. Push to `main`, and wait for the deploy to pass.
+11. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
 
     ```bash
     bun scripts/telegram-webhook.ts https://<your worker URL>
     ```
 
-11. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
+12. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
+13. On the Settings tab, click **Link Google** and allow every permission. Google warns that it has not verified the app. Click **Continue**, since the app is yours.
 
 Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.
 
 ## Limits
 
 - Replacing vault values with handles is a guard, not a proof. It misses a value split across two outputs, a value inside a longer base64 string, and values under 8 characters, such as card security codes and expiry dates.
+- While the OAuth consent screen is in **Testing** status, Google likely expires the refresh token after 7 days, and the agent then sends you the Settings link to link again. To avoid that, click **Publish app** on the consent screen. A personal app needs no verification, and Google keeps showing the unverified warning when you link.
