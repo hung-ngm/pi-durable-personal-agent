@@ -10,7 +10,7 @@ Development is trunk-based. Steps land as small commits pushed directly to `main
 
 1. `bun run check` passes.
 2. The commits are pushed to `main`.
-3. `bun run deploy` deploys to production. The script applies D1 migrations, runs `wrangler deploy`, and fails unless the production `/health` returns 200. It lands with the first deploy, in S1.
+3. GitHub Actions deploys to production with `.github/workflows/ci.yml`. The `check` job runs `bun install --frozen-lockfile && bun run check` on every push and pull request. On a push to `main`, the `deploy` job runs after `check` passes. It runs `bunx wrangler deploy` with the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets, and fails unless the production `/health` returns 200. From S3 on, the job also applies D1 migrations before the deploy.
 4. The step's **Prod** check passes against the production URL.
 
 The next step starts only after the Prod check passes. The handoff (what changed, how it was verified in production, what comes next) goes in the last commit message of the step.
@@ -178,7 +178,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 - [x] Result: both scripts print the expected value.
 - [x] Unit: none. These are live-only by nature.
 - [x] Live: `bun run spike:kernel` prints `Example Domain`. `bun run spike:sandbox` prints `ok`. Each script starts `wrangler dev` with `test/e2e/wrangler.spike.jsonc` on a free port, calls `SpikeAgent`, and stops the server.
-- [ ] Prod: `bun run deploy` builds and pushes the sandbox image, and the production `/health` returns 200. The two spikes then run against the production URL and print the same values. Needs the `deploy` script and a base-URL option in `test/e2e/dev.ts`.
+- [ ] Prod: the `deploy` job builds and pushes the sandbox image, and the production `/health` returns 200. The two spikes then run against the production URL and print the same values. The spikes need a base-URL option in `test/e2e/dev.ts`.
 - [x] Perf: baselines for S8 and S9, measured under `wrangler dev` 4.168.0 on macOS with Docker 29.9.3:
 
   | Step | Samples | Range (ms) |
@@ -283,7 +283,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 ### S10. Activity page, README, deploy button
 
 - [ ] Depends on: S5 to S9.
-- [ ] Files: `web/` (activity), `README.md`, `package.json` (`cloudflare.bindings` descriptions, `deploy` script that applies D1 migrations).
+- [ ] Files: `web/` (activity), `README.md`, `package.json` (`cloudflare.bindings` descriptions).
 - [ ] Change: one page lists audit rows, pending approvals, routines, browser sessions and sandbox sessions. README covers setup, secrets and limits.
 - [ ] Result: a new owner can deploy from the README.
 - [ ] Unit: the activity endpoint returns each list and never a secret value.
