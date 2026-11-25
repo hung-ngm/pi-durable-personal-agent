@@ -1,4 +1,4 @@
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -13,12 +13,17 @@ import {
 import {
 	createRegistry,
 	defineExtension,
+	defineSignal,
 	defineTool,
 	Harness,
+	hook,
+	LiveDoc,
+	type TaskId,
 	type ToolRegistration,
+	ToolTask,
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import { obj } from "@earendil-works/pi-schema";
+import { bool, obj } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import { modelView, until } from "./helpers";
 
@@ -143,6 +148,64 @@ describe("Pi api.memo", () => {
 			expect(memos[1]).toBe(memos[0]);
 			expect(toolResults(seen)).toEqual([`operation ${memos[0]}`]);
 			await second.close(context);
+		});
+	});
+});
+
+describe("Pi beforeTool sleep", () => {
+	it("survives a reopen, runs the gated call once after the signal, then runs the follow-up queued behind it", async () => {
+		const stub = env.USER_AGENT.getByName("proof-gate");
+		const runs: string[] = [];
+		const seen: Seen[] = [];
+		const Decision = defineSignal({ name: "proof.decision", version: 1, schema: obj({ allow: bool() }) });
+		const gate = defineExtension({
+			name: "gate",
+			hooks: [
+				hook(ToolTask, {
+					beforeTool: async (call, api, hookContext) => {
+						if (call.name !== "risky") return undefined;
+						const state = await api.readSignal(Decision, "k", hookContext);
+						const until = await api.memo("until", api.now() + 60_000, hookContext);
+						if (state === undefined) return { sleep: { signals: [Decision.key("k")], until } };
+						return "value" in state && state.value.allow ? undefined : { block: "no" };
+					},
+				}),
+			],
+		});
+		const open = async (state: DurableObjectState, calls: string[]) => {
+			const { models, model } = scripted(calls, seen);
+			const built = registry([plain("risky", runs)]);
+			built.install(gate);
+			const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_gate_" });
+			const harness = await Harness.open(storage, { models, registry: built }, context);
+			harness.resume();
+			return { harness, conversation: await harness.root(context, { agent: { model } }) };
+		};
+
+		const taskId = await runInDurableObject(stub, async (_instance, state) => {
+			const { harness, conversation } = await open(state, ["risky"]);
+			await conversation.submit({ type: "input", content: "go" }, context);
+			let parked: TaskId | undefined;
+			while (parked === undefined) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				const live = await harness.snapshot(LiveDoc, conversation.id, context);
+				parked = live?.tools?.find((slot) => slot.status === "sleeping")?.taskId;
+			}
+			await conversation.submit({ type: "input", content: "queued while parked" }, context);
+			await harness.close(context);
+			return parked;
+		});
+		expect(runs).toEqual([]);
+		await evictDurableObject(stub);
+
+		await runInDurableObject(stub, async (_instance, state) => {
+			const { harness } = await open(state, []);
+			expect(await harness.signal(taskId, Decision, "k", { allow: true }, context)).toBe("delivered");
+			await until(() =>
+				seen.some((request) => JSON.stringify(request.messages).includes("queued while parked")),
+			);
+			expect(runs).toEqual(["risky"]);
+			await harness.close(context);
 		});
 	});
 });
