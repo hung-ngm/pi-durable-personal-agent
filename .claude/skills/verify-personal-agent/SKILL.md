@@ -118,6 +118,8 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
-2026-11-25, commit `25d7a11`, local: launch, doctor, and [features/memory.md](features/memory.md) `profile-add` and `profile-delete`, then cleanup. The dev log printed a sign-in code, but the code was not used because the browser already held a session. Production: the doctor only.
+2026-11-25, commit `c78812c`. Local: launch, doctor, and [features/vault.md](features/vault.md) `vault-setup` and `vault-mask`, then cleanup. Production: doctor, `vault-setup` from web chat and from a Telegram link, with the owner typing the values, then cleanup.
 
-Not yet run by anyone following this skill: a sign-in from a signed-out browser (local or production), chat, Personal Info, workstreams, reminders, the Telegram link, and every production journey. The first run of each should correct its feature file where the page differs.
+Earlier, commit `25d7a11`, local: [features/memory.md](features/memory.md) `profile-add` and `profile-delete`.
+
+Not yet run by anyone following this skill: a sign-in from a signed-out browser (local or production), chat, Personal Info, workstreams, reminders, and the Telegram link. The first run of each should correct its feature file where the page differs.
