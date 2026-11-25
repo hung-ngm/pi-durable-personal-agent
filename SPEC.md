@@ -65,6 +65,8 @@ Pin every version exactly.
 - Using a vault secret needs no tap. The owner approves a secret's origins once, in the web app, when they add it. Each use writes an audit row.
 - The user taps **Approve** or **Deny** in the web app or on the bot's Telegram message.
 - An approval covers the exact action the user saw. If the arguments change, the agent must ask again.
+- A Telegram message too long to show every argument has no buttons. It links to the web app, where the user reads the whole request and decides.
+- Saving an email draft needs no tap. It writes an audit row.
 - An unanswered request expires after 30 minutes.
 - A pending request stays until the user decides it or it expires. A new message never cancels it or changes it.
 - A message sent while a request is pending in the same conversation waits. The agent reads the message after the decision or the expiry. The request tells the user that new messages wait.

@@ -45,7 +45,7 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | D19 | Google tokens stay in Better Auth's `account` table in D1, encrypted with `account.encryptOAuthTokens`. `src/integrations/google.ts` is the only caller of `auth.api.getAccessToken` and `auth.api.refreshToken`, and it passes `userId` with no headers. Tools receive `deps.google`, which takes a URL and returns parsed JSON. | Better Auth already refreshes and stores tokens. A tool that never holds a token cannot print one. | A token table in the Durable Object. The `googleapis` SDK, which OpenInstinct uses with Vercel Connect. |
 | D20 | Third-party text reaches the model through one function, `untrusted(source, text)` in `src/agent/tools/untrusted.ts`. It runs OpenInstinct's redaction patterns, cuts the text to a limit, and wraps it in `<untrusted source="...">`. One persona paragraph says that such text is data. | OpenInstinct repeats "treat as untrusted" in five tool descriptions and redacts only Gmail. One function covers web pages, email, events, and contacts. | A warning sentence in each tool description. |
 | D21 | `gmail_send` and `calendar_create_event` are `"approve"`. `gmail_create_draft` and `web_fetch` are `"audit"`. Every other S7 tool reads only and has no `POLICY` entry. Chat and routine conversations get the same S7 tools. | OpenInstinct has no gate, so it gives scheduled runs read-only Google tools. Our gate asks the owner, so a routine can ask to send. A draft lets a routine prepare mail overnight without an approval that expires. `web_fetch` can carry model-readable text to any host, so it leaves a trail. | Read-only routines. Approving drafts. |
-| D22 | Each Google write takes its id from `api.memo`. The calendar event id is 32 hex characters, and a 409 on insert means the event exists, so the tool fetches it. The Gmail `Message-ID` is `<pda-{id}@{EMAIL_FROM domain}>`. Both tools keep `replay: "unsafe"`. | OpenInstinct derives the same ids from `session:callId`. `api.memo` is this repository's form of that key. | `replay: "safe"` for the calendar tool. A rerun passes the gate again, and that path is unproven. |
+| D22 | Each Google write takes its id from `api.memo`. The calendar event id is 32 hex characters, and a 409 on insert means the event exists, so the tool fetches it. The Gmail `Message-ID` is `<pda-{id}@{EMAIL_FROM domain}>`, which Gmail replaces on send (S7c). Both tools keep `replay: "unsafe"`. | OpenInstinct derives the same ids from `session:callId`. `api.memo` is this repository's form of that key. | `replay: "safe"` for the calendar tool. A rerun passes the gate again, and that path is unproven. |
 | D23 | A Telegram approval message carries buttons only when it shows every argument. Above the 3,000-character cut it carries a link to the web card and no buttons. | An approval covers the exact action the owner saw. A long email body is cut today, and the buttons still work. | A cap on the email body. |
 
 New DO tables: `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
@@ -164,15 +164,13 @@ Built and proved in production. `src/integrations/google.ts` holds `googleClient
 
 Perf baseline, one `gmail_search` call with 10 results in production, 6 samples: 874, 903, 952, 956, 1022, 1260 ms. A later run fails above 2,520 ms.
 
-#### S7c. Google write tools (review-gated)
+#### S7c. Google write tools (done, awaiting the owner's review)
 
-- [ ] Depends on: S7b.
-- [ ] Files: `src/agent/tools/{gmail,calendar}.ts`, `src/agent/approvals/policy.ts`, `src/agent/modes.ts`, `src/agent/user-agent.ts` (`approvalText`), `test/google.test.ts`.
-- [ ] Change: `gmail_create_draft`, `gmail_send`, and `calendar_create_event` with the ids of D22 and the `POLICY` entries of D21. Header values lose line breaks before they enter the RFC 822 message. A Telegram approval message above the cut links to the web card and has no buttons (D23).
-- [ ] Unit: `gmail_send` pauses, and no request reaches Google before the approval. After an approval the fake receives one send whose recipients, subject, and body equal the arguments on the card. A denied send reaches Google zero times and writes a `blocked` row. `gmail_create_draft` runs with no approval and writes one `audit` row. A second `calendar_create_event` insert that gets a 409 returns the existing event. A subject that holds `\r\nBcc: x@example.com` adds no header. A send with a 5,000-character body produces a Telegram message with a link and no buttons. A routine that calls `gmail_send` pauses and leaves the main chat free.
-- [ ] Live: ask for an email to yourself, approve it on Telegram, and find it in the inbox. Ask for a calendar event tomorrow, approve it on the web card, and find it in Google Calendar. Ask a routine to draft a reply, and find the draft.
-- [ ] Perf: none beyond S7b. The write tools send one request each.
-- [ ] Review: the owner reads one approval card for an email and one for an event before S10 builds on them. The card shows canonical JSON today.
+Built and proved in production. `gmail_create_draft` and `gmail_send` are in `src/agent/tools/gmail.ts`, and `calendar_create_event` is in `calendar.ts`. The Telegram approval of a request past the 3,000-character cut links to the web card and has no buttons (D23). In production, an email to the owner was approved on Telegram and arrived. An event was approved on the web card and appeared in Google Calendar under its memoized id. A routine saved a draft reply in the email's thread without an approval.
+
+Gmail replaces the `Message-ID` header of a message sent through the API with its own, so the memoized `Message-ID` of D22 does not survive a send. Nothing relies on it.
+
+Review: the owner reads one approval card for an email and one for an event before S10 builds on them. The card shows canonical JSON.
 
 ### S8. Browser (review-gated)
 
@@ -209,8 +207,7 @@ Perf baseline, one `gmail_search` call with 10 results in production, 6 samples:
 
 ## Unproven
 
-- That Gmail drops a second message with the same `Message-ID`. Nothing retries a send, so S7 does not rely on it (D22).
-- That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b).
+- That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b). Production is in Testing status today, so the owner relinks every 7 days until the app is published.
 - That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
 - A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
