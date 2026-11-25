@@ -1,14 +1,20 @@
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import path from "node:path";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { OWNER_TOKEN } from "./test/owner-token.ts";
+import { TEST_BINDINGS } from "./test/bindings.ts";
 
-export default defineConfig({
+export default defineConfig(async () => ({
 	plugins: [
 		cloudflareTest({
 			main: "./test/worker.ts",
 			wrangler: { configPath: "./wrangler.jsonc" },
-			miniflare: { bindings: { DEV_OWNER_TOKEN: OWNER_TOKEN } },
+			miniflare: {
+				bindings: {
+					...TEST_BINDINGS,
+					TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")),
+				},
+			},
 		}),
 	],
-	test: { include: ["test/**/*.test.ts"] },
-});
+	test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"] },
+}));

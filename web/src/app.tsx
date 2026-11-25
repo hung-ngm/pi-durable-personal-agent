@@ -1,47 +1,145 @@
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type KeyboardEvent,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ClientFrame, ServerFrame } from "../../src/channels/web-socket";
 
-type Status = "checking" | "locked" | "connecting" | "open" | "offline";
+type Status = "connecting" | "open" | "offline";
 type Outgoing = { id: string; text: string };
+type Me = { email: string; telegramLinked: boolean };
 
 export function App() {
-	const [status, setStatus] = useState<Status>("checking");
-	useEffect(() => {
-		// A plain GET reaches the Worker's owner check: 401 means no session, anything else means the cookie is good.
-		void fetch("/api/chat").then((response) => setStatus(response.status === 401 ? "locked" : "connecting"));
+	const [me, setMe] = useState<Me | null>();
+	const refresh = useCallback(async () => {
+		const response = await fetch("/api/me");
+		setMe(response.ok ? ((await response.json()) as Me) : null);
 	}, []);
-	if (status === "checking") return null;
-	if (status === "locked") return <Gate onUnlocked={() => setStatus("connecting")} />;
-	return <Chat status={status} setStatus={setStatus} />;
+	useEffect(() => {
+		void refresh();
+	}, [refresh]);
+	if (me === undefined) return null;
+	if (me === null) return <SignIn onSignedIn={refresh} />;
+	return <Chat me={me} refresh={refresh} />;
 }
 
-function Gate({ onUnlocked }: { onUnlocked: () => void }) {
-	const [token, setToken] = useState("");
-	const [error, setError] = useState(false);
+async function postJson(path: string, body: unknown): Promise<Response> {
+	return fetch(path, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
+
+function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+	const [email, setEmail] = useState("");
+	const [otp, setOtp] = useState("");
+	const [step, setStep] = useState<"email" | "code">("email");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string>();
+
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
-		const response = await fetch("/api/dev-session", { method: "POST", body: JSON.stringify({ token }) });
-		if (response.ok) onUnlocked();
-		else setError(true);
+		setBusy(true);
+		setError(undefined);
+		if (step === "email") {
+			const response = await postJson("/api/auth/email-otp/send-verification-otp", {
+				email,
+				type: "sign-in",
+			});
+			if (response.ok) setStep("code");
+			else setError("That address did not work. Check it and try again.");
+		} else {
+			const response = await postJson("/api/auth/sign-in/email-otp", { email, otp });
+			if (response.ok) onSignedIn();
+			else setError("That code is wrong or expired.");
+		}
+		setBusy(false);
 	};
+
 	return (
 		<div className="app">
 			<form className="gate" onSubmit={submit}>
-				<p>Enter the owner token. Sign-in by email arrives in the next step.</p>
-				<input type="password" value={token} onChange={(event) => setToken(event.target.value)} />
-				{error && <p className="error">That token is wrong.</p>}
-				<button type="submit" disabled={token === ""} style={{ padding: "10px 18px" }}>
-					Unlock
+				{step === "email" ? (
+					<>
+						<p>Sign in with your email. We send you a code.</p>
+						<input
+							type="email"
+							autoComplete="email"
+							value={email}
+							onChange={(event) => setEmail(event.target.value)}
+						/>
+					</>
+				) : (
+					<>
+						<p>If {email} is the owner's address, a 6-digit code is on its way.</p>
+						<input
+							inputMode="numeric"
+							autoComplete="one-time-code"
+							maxLength={6}
+							value={otp}
+							onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
+						/>
+					</>
+				)}
+				{error && <p className="error">{error}</p>}
+				<button type="submit" disabled={busy || (step === "email" ? email === "" : otp.length !== 6)}>
+					{step === "email" ? "Send code" : "Sign in"}
 				</button>
+				{step === "code" && (
+					<button type="button" className="quiet" onClick={() => setStep("email")}>
+						Use another address
+					</button>
+				)}
 			</form>
 		</div>
 	);
 }
 
-function Chat({ status, setStatus }: { status: Status; setStatus: (status: Status) => void }) {
+type LinkCode = { code: string; url: string; username: string; expiresAt: number };
+
+function TelegramLink({ linked, refresh }: { linked: boolean; refresh: () => Promise<void> }) {
+	const [link, setLink] = useState<LinkCode>();
+	useEffect(() => {
+		if (link === undefined || linked) return;
+		const timer = setInterval(() => {
+			if (Date.now() > link.expiresAt) setLink(undefined);
+			else void refresh();
+		}, 3000);
+		return () => clearInterval(timer);
+	}, [link, linked, refresh]);
+
+	if (linked) return <span className="status">Telegram linked</span>;
+	if (link === undefined) {
+		const start = async () => {
+			const response = await fetch("/api/telegram/link-code", { method: "POST" });
+			if (response.ok) setLink((await response.json()) as LinkCode);
+		};
+		return (
+			<button type="button" className="quiet" onClick={start}>
+				Link Telegram
+			</button>
+		);
+	}
+	return (
+		<span className="status">
+			<a href={link.url} target="_blank" rel="noreferrer">
+				Open @{link.username}
+			</a>
+			or send <code>/start {link.code}</code>
+		</span>
+	);
+}
+
+function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
+	const [status, setStatus] = useState<Status>("connecting");
 	const [view, setView] = useState<ConversationView>();
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
@@ -84,7 +182,7 @@ function Chat({ status, setStatus }: { status: Status; setStatus: (status: Statu
 			clearTimeout(timer);
 			socket.current?.close();
 		};
-	}, [setStatus]);
+	}, []);
 
 	const entries = view?.entries ?? [];
 	const placed = new Set(entries.map(inboundOf).filter((id) => id !== undefined));
@@ -117,6 +215,7 @@ function Chat({ status, setStatus }: { status: Status; setStatus: (status: Statu
 		<div className="app">
 			<header>
 				<h1>Agent</h1>
+				<TelegramLink linked={me.telegramLinked} refresh={refresh} />
 				<span className="status">
 					<span className={`dot ${status === "open" ? "open" : ""}`} />
 					{status === "open" ? "Connected" : status === "connecting" ? "Connecting" : "Offline, retrying"}
@@ -169,7 +268,13 @@ function Entry({ entry }: { entry: EntryRecord }) {
 		)
 		.join("");
 	if (text === "" || messages[0] === undefined) return null;
-	return <p className={`msg ${messages[0].role}`}>{text}</p>;
+	const viaTelegram = (entry.data as MessageEntryData | undefined)?.channel === "telegram";
+	return (
+		<p className={`msg ${messages[0].role}`}>
+			{text}
+			{viaTelegram && <span className="via">via Telegram</span>}
+		</p>
+	);
 }
 
 function inboundOf(entry: EntryRecord): string | undefined {

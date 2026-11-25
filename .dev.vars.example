@@ -10,8 +10,6 @@ KERNEL_API_KEY=
 # Cloudflare AI Gateway token, sent as cf-aig-authorization.  [step 2]
 CF_AIG_TOKEN=
 
-# Owner password for the web chat until S3 adds sign-in. Delete it in S3. Generate: openssl rand -hex 32  [step 2]
-DEV_OWNER_TOKEN=
 
 # Better Auth signing secret. Generate: openssl rand -base64 32  [step 3]
 BETTER_AUTH_SECRET=
@@ -22,6 +20,10 @@ TELEGRAM_BOT_TOKEN=
 # Bot API secret_token, sent back in X-Telegram-Bot-Api-Secret-Token on every webhook request.  [step 3]
 # 1 to 256 characters from A-Z, a-z, 0-9, _ and -. Generate: openssl rand -hex 32
 TELEGRAM_WEBHOOK_SECRET=
+
+# The only email address that can sign up or receive a sign-in code. A secret, so no personal address is committed.
+# On the Workers Free plan it must be a verified destination address in the Cloudflare account.  [step 3]
+OWNER_EMAIL=
 
 # Vault encryption key, 32 random bytes as base64. Generate: openssl rand -base64 32  [step 6]
 # Losing it makes every stored secret unreadable. Never rotate without re-encrypting.
@@ -47,9 +49,6 @@ AI_GATEWAY_ID=
 # Model id passed to Pi's cloudflare-ai-gateway provider, e.g. claude-opus-5-5.  [step 2]
 MODEL=
 
-# The only email address that can sign up or receive a sign-in code.  [step 3]
-# On the Workers Free plan it must be a verified destination address in the Cloudflare account.
-OWNER_EMAIL=
 
 # Sender of the sign-in code. Must be on a sending domain onboarded to Cloudflare Email Service.  [step 3]
 # `wrangler dev` does not send email. It logs the message, and the code, to the console.

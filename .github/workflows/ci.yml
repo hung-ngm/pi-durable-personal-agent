@@ -37,6 +37,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile && bun run build
+      - run: bunx wrangler d1 migrations apply DB --remote
       - id: deploy
         run: |
           bunx wrangler deploy | tee deploy.log

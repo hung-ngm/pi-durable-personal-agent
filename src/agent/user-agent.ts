@@ -1,19 +1,34 @@
 import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { WatchHandle } from "@earendil-works/chord/watch";
-import { type Conversation, type ConversationView, Harness } from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationView, defineDoc, Harness } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import { telegramClient } from "../channels/telegram";
 import { parseClientFrame, serverFrame } from "../channels/web-socket";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import { buildRegistry, gatewayModels, type ModelAccess } from "./harness";
-import { type Inbound, MESSAGE_ENTRY } from "./intake";
+import { type Inbound, MESSAGE_ENTRY, modelText } from "./intake";
+import { type ReplyTask, replyTask } from "./reply";
 
 const context = BACKGROUND_CONTEXT;
+
+const ADMITTED_LIMIT = 2_000;
+
+const AdmittedInbound = defineDoc<{ seen: string[] }>({
+	kind: "app.admitted",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ seen: [] }),
+	checkpointWhen: () => false,
+});
 
 /** All state for one user: the Pi harness, its conversations, and the sockets watching them. */
 export class UserAgent extends DurableObject<Env> {
 	#harness!: Harness;
 	#main!: Conversation;
+	#reply!: ReplyTask;
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -33,11 +48,12 @@ export class UserAgent extends DurableObject<Env> {
 		if (current === null || current > fallback) await this.ctx.storage.setAlarm(fallback);
 
 		const { models, model, thinkingLevel } = this.modelAccess();
+		this.#reply = replyTask(telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel);
 		this.#harness = await Harness.open(
 			await openDurableObjectSqliteStorage(this.ctx.storage, { prefix: "pi_" }),
 			{
 				models,
-				registry: buildRegistry(),
+				registry: buildRegistry({ reply: this.#reply }),
 				onWake: () => void this.#arm(false).catch(() => this.ctx.abort("Alarm write failed")),
 			},
 			context,
@@ -75,18 +91,31 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#arm(false);
 	}
 
-	/** Admit one inbound message. The inbound id is the Pi requestId, so a repeat is the same submission. */
 	async receive(inbound: Inbound): Promise<void> {
 		await this.#arm(true);
-		await this.#main.submit(
-			{
-				type: "input",
-				content: inbound.text,
-				requestId: inbound.id,
-				entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
-			},
-			context,
-		);
+		if (inbound.channel === "web") {
+			await this.#main.submit(
+				{
+					type: "input",
+					content: inbound.text,
+					requestId: inbound.id,
+					entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
+				},
+				context,
+			);
+			return;
+		}
+		await this.#main.commit(async (tx) => {
+			const admitted = await tx.doc(AdmittedInbound, this.#main.id);
+			if (admitted.seen.includes(inbound.id)) return;
+			admitted.seen.push(inbound.id);
+			admitted.seen.splice(0, admitted.seen.length - ADMITTED_LIMIT);
+			await tx.createTask(
+				this.#reply,
+				{ inbound: inbound.id, chatId: inbound.chatId, content: modelText(inbound) },
+				{ ownership: { kind: "conversation" }, background: true },
+			);
+		}, context);
 	}
 
 	override async fetch(request: Request): Promise<Response> {

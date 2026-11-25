@@ -1,0 +1,8 @@
+export const TEST_BINDINGS = {
+	OWNER_EMAIL: "owner@example.com",
+	EMAIL_FROM: "agent@example.com",
+	BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret",
+	BETTER_AUTH_URL: "https://agent.test",
+	TELEGRAM_BOT_TOKEN: "123:test-token",
+	TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+};

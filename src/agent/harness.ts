@@ -1,6 +1,7 @@
 import { createModels, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import { createRegistry, defineExtension, type ModelRef, section } from "@earendil-works/pi-durable";
+import type { ReplyTask } from "./reply";
 
 export type ModelAccess = { models: Models; model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
@@ -32,8 +33,9 @@ const persona = defineExtension({
 });
 
 /** Built per Durable Object instance, never at module scope. Pi does not store it, so every open builds the same one. */
-export function buildRegistry() {
+export function buildRegistry(deps: { reply: ReplyTask }) {
 	const registry = createRegistry();
 	registry.install(persona);
+	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	return registry;
 }

@@ -12,12 +12,11 @@
 		"run_worker_first": ["/api/*", "/health"]
 	},
 	"vars": {
-		"BETTER_AUTH_URL": "http://localhost:8787",
+		"BETTER_AUTH_URL": "https://pi-durable-personal-agent.prohungnguyenminh.workers.dev",
 		"AI_GATEWAY_ACCOUNT_ID": "4dd3eeb8b05f9d857a2dc1f301432671",
 		"AI_GATEWAY_ID": "default",
 		"MODEL": "claude-opus-5-5",
-		"OWNER_EMAIL": "",
-		"EMAIL_FROM": ""
+		"EMAIL_FROM": "agent@pidurableagent.app"
 	},
 	"durable_objects": {
 		"bindings": [

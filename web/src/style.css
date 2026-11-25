@@ -149,3 +149,31 @@ button:disabled {
 .gate .error {
 	color: var(--danger);
 }
+
+header {
+	gap: 12px;
+}
+header h1 {
+	margin-right: auto;
+}
+.status a {
+	color: inherit;
+}
+button.quiet {
+	background: transparent;
+	color: var(--muted);
+	padding: 6px 0;
+	font-size: 13px;
+}
+.via {
+	display: block;
+	font-size: 11px;
+	opacity: 0.6;
+	margin-top: 2px;
+}
+.gate {
+	border-top: 0;
+}
+.gate button {
+	padding: 10px 18px;
+}

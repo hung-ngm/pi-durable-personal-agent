@@ -1,0 +1,119 @@
+import type { Channel, ChannelLimits, SendResult } from "./channel";
+
+const API = "https://api.telegram.org";
+
+const TELEGRAM_LIMITS: ChannelLimits = {
+	perChatPerSecond: 1,
+	perGroupPerMinute: 20,
+	totalPerSecond: 30,
+	maxTextLength: 4096,
+};
+
+export type TelegramMessage = {
+	updateId: number;
+	userId: string;
+	chatId: string;
+	text: string;
+	photoFileId?: string;
+};
+
+export function webhookAuthorized(request: Request, secret: string): boolean {
+	const header = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+	if (header === null || secret === "") return false;
+	const encoder = new TextEncoder();
+	const left = encoder.encode(header);
+	const right = encoder.encode(secret);
+	return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
+}
+
+type Update = {
+	update_id?: unknown;
+	message?: {
+		from?: { id?: unknown; is_bot?: unknown };
+		chat?: { id?: unknown; type?: unknown };
+		text?: unknown;
+		caption?: unknown;
+		photo?: { file_id?: unknown; file_size?: unknown }[];
+	};
+};
+
+export function parsePrivateMessage(body: unknown): TelegramMessage | null {
+	const update = body as Update | null;
+	const message = update?.message;
+	if (typeof update?.update_id !== "number" || message === undefined) return null;
+	const { from, chat } = message;
+	if (typeof from?.id !== "number" || from.is_bot === true) return null;
+	if (chat?.type !== "private" || chat.id !== from.id) return null;
+	const photo = message.photo?.at(-1)?.file_id;
+	const text =
+		typeof message.text === "string"
+			? message.text
+			: typeof message.caption === "string"
+				? message.caption
+				: "";
+	if (text === "" && typeof photo !== "string") return null;
+	return {
+		updateId: update.update_id,
+		userId: String(from.id),
+		chatId: String(chat.id),
+		text,
+		...(typeof photo === "string" ? { photoFileId: photo } : {}),
+	};
+}
+
+export function startCode(text: string): string | null {
+	return /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{1,64})$/.exec(text.trim())?.[1] ?? null;
+}
+
+type ApiResponse<T> =
+	| { ok: true; result: T }
+	| { ok: false; error_code?: number; description?: string; parameters?: { retry_after?: number } };
+
+export function telegramClient(token: string) {
+	const call = async <T>(method: string, body: object): Promise<{ status: number; data: ApiResponse<T> }> => {
+		const response = await fetch(`${API}/bot${token}/${method}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		return { status: response.status, data: (await response.json()) as ApiResponse<T> };
+	};
+
+	const send = async (chatId: string, text: string): Promise<SendResult> => {
+		let reply: Awaited<ReturnType<typeof call>>;
+		try {
+			reply = await call("sendMessage", { chat_id: chatId, text });
+		} catch (error) {
+			return { kind: "unknown", detail: String(error) };
+		}
+		const { status, data } = reply;
+		if (data.ok) return { kind: "sent" };
+		if (status === 429) return { kind: "retry", afterSeconds: data.parameters?.retry_after ?? 1 };
+		const detail = `${status} ${data.description ?? ""}`.trim();
+		return status >= 400 && status < 500 ? { kind: "rejected", detail } : { kind: "unknown", detail };
+	};
+
+	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, send };
+
+	return {
+		channel,
+		async typing(chatId: string): Promise<void> {
+			await call("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
+		},
+		async username(): Promise<string> {
+			const { data } = await call<{ username: string }>("getMe", {});
+			if (!data.ok) throw new Error(`getMe failed: ${data.description ?? data.error_code}`);
+			return data.result.username;
+		},
+		async download(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
+			const { data } = await call<{ file_path?: string }>("getFile", { file_id: fileId });
+			if (!data.ok || data.result.file_path === undefined) throw new Error("getFile failed");
+			const response = await fetch(`${API}/file/bot${token}/${data.result.file_path}`);
+			if (!response.ok) throw new Error(`File download failed: ${response.status}`);
+			return {
+				bytes: await response.arrayBuffer(),
+				contentType: response.headers.get("Content-Type") ?? "application/octet-stream",
+			};
+		},
+	};
+}

@@ -1,53 +1,81 @@
+import type { Inbound } from "./agent/intake";
+import { getAuth, sessionOwner } from "./auth/auth";
+import { AUTH_ROUTES } from "./auth/options";
+import { isLinked, issueLinkCode, linkedUser, redeemLinkCode } from "./auth/telegram-link";
+import { parsePrivateMessage, startCode, telegramClient, webhookAuthorized } from "./channels/telegram";
+
 export { UserAgent } from "./agent/user-agent";
 export { Sandbox } from "./sandbox/sandbox-do";
 
-/** S2 stand-in for sign-in: one owner, proved by a cookie that holds DEV_OWNER_TOKEN. S3 replaces it with Better Auth. */
-const OWNER_ID = "owner";
-const COOKIE = "dev_owner";
+const unauthorized = () => new Response("Unauthorized", { status: 401 });
 
-function sameSecret(a: string, b: string): boolean {
-	const encoder = new TextEncoder();
-	const left = encoder.encode(a);
-	const right = encoder.encode(b);
-	return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
-}
+async function telegramWebhook(request: Request, env: Env): Promise<Response> {
+	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return unauthorized();
+	const message = parsePrivateMessage(await request.json().catch(() => null));
+	if (message === null) return new Response(null, { status: 200 });
+	const telegram = telegramClient(env.TELEGRAM_BOT_TOKEN);
+	const sender = { telegramUserId: message.userId, chatId: message.chatId };
 
-function isOwner(request: Request, env: Env): boolean {
-	if (!env.DEV_OWNER_TOKEN) return false;
-	const cookie = request.headers.get("Cookie") ?? "";
-	const value = cookie
-		.split(";")
-		.map((part) => part.trim())
-		.find((part) => part.startsWith(`${COOKIE}=`))
-		?.slice(COOKIE.length + 1);
-	return value !== undefined && sameSecret(decodeURIComponent(value), env.DEV_OWNER_TOKEN);
-}
-
-async function devSession(request: Request, env: Env): Promise<Response> {
-	const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
-	const token = typeof body?.token === "string" ? body.token : "";
-	if (!env.DEV_OWNER_TOKEN || !sameSecret(token, env.DEV_OWNER_TOKEN)) {
-		return new Response("Unauthorized", { status: 401 });
+	const code = startCode(message.text);
+	if (code !== null) {
+		const userId = await redeemLinkCode(env.DB, code, sender);
+		await telegram.channel.send(
+			message.chatId,
+			userId === null
+				? "That link code is wrong or expired. Make a new one in the web app."
+				: "Linked. Text me here any time.",
+		);
+		return new Response(null, { status: 200 });
 	}
-	const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-	return new Response(null, {
-		status: 204,
-		headers: {
-			"Set-Cookie": `${COOKIE}=${encodeURIComponent(token)}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=2592000${secure}`,
-		},
-	});
+
+	const userId = await linkedUser(env.DB, sender);
+	if (userId === null) return new Response(null, { status: 200 });
+
+	const images: string[] = [];
+	if (message.photoFileId !== undefined) {
+		const key = `telegram/${message.updateId}`;
+		const { bytes, contentType } = await telegram.download(message.photoFileId);
+		await env.FILES.put(key, bytes, { httpMetadata: { contentType } });
+		images.push(key);
+	}
+	const inbound: Inbound = {
+		id: `telegram:${message.updateId}`,
+		channel: "telegram",
+		kind: "message",
+		text: message.text,
+		chatId: message.chatId,
+		images,
+	};
+	await env.USER_AGENT.getByName(userId).receive(inbound);
+	await telegram.typing(message.chatId);
+	return new Response(null, { status: 200 });
 }
 
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
 		if (url.pathname === "/health") return Response.json({ ok: true });
-		if (url.pathname === "/api/dev-session" && request.method === "POST") return devSession(request, env);
+		if (url.pathname.startsWith("/api/auth/")) {
+			if (!AUTH_ROUTES.has(url.pathname)) return new Response("Not found", { status: 404 });
+			return getAuth(env).handler(request);
+		}
+		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
+			return telegramWebhook(request, env);
+
+		const owner = await sessionOwner(env, request);
+		if (owner === null) return unauthorized();
+		if (url.pathname === "/api/me") {
+			return Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) });
+		}
+		if (url.pathname === "/api/telegram/link-code" && request.method === "POST") {
+			const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
+			const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
+			return Response.json({ code, expiresAt, username, url: `https://t.me/${username}?start=${code}` });
+		}
 		if (url.pathname === "/api/chat") {
-			if (!isOwner(request, env)) return new Response("Unauthorized", { status: 401 });
 			const origin = request.headers.get("Origin");
 			if (origin !== null && origin !== url.origin) return new Response("Forbidden", { status: 403 });
-			return env.USER_AGENT.getByName(OWNER_ID).fetch(request);
+			return env.USER_AGENT.getByName(owner.userId).fetch(request);
 		}
 		return new Response("Not found", { status: 404 });
 	},

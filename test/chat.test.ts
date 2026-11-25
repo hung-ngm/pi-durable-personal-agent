@@ -1,17 +1,18 @@
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { ServerFrame } from "../src/channels/web-socket";
-import { OWNER_TOKEN } from "./owner-token";
-import type { UserAgent } from "./worker";
+import { type Session, script as scriptFor, signIn } from "./helpers";
 
-const owner = () => env.USER_AGENT.getByName("owner");
+let session: Session;
+beforeAll(async () => {
+	session = await signIn();
+});
 
-async function script(responses: string[]): Promise<void> {
-	await runInDurableObject(owner(), (instance: UserAgent) => instance.script(responses));
-}
+const owner = () => env.USER_AGENT.getByName(session.userId);
+const script = (responses: string[]) => scriptFor(session.userId, responses);
 
 /** A browser tab: one socket, the view it has rebuilt from frames, and the first frame it got. */
 class Tab {
@@ -31,7 +32,7 @@ class Tab {
 
 	static async open(): Promise<Tab> {
 		const response = await SELF.fetch("https://agent.test/api/chat", {
-			headers: { Upgrade: "websocket", Cookie: `dev_owner=${OWNER_TOKEN}` },
+			headers: { Upgrade: "websocket", Cookie: session.cookie },
 		});
 		if (response.webSocket === null) throw new Error(`No socket: ${response.status}`);
 		return new Tab(response.webSocket);
@@ -78,7 +79,7 @@ const live = (view: ConversationView) => view.docs["pi.live"] as LiveState | und
 const texts = (view: ConversationView) => view.entries.map(text).filter((line) => line !== "");
 
 describe("web chat", () => {
-	it("rejects a socket without the owner cookie", async () => {
+	it("rejects a socket without a session", async () => {
 		const response = await SELF.fetch("https://agent.test/api/chat", { headers: { Upgrade: "websocket" } });
 		expect(response.status).toBe(401);
 	});
