@@ -7,10 +7,12 @@
 		"dev": "wrangler dev",
 		"build": "vite build web",
 		"types": "wrangler types",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p web",
-		"lint": "biome check .",
+		"typecheck": "wrangler types --check && tsc --noEmit && tsc --noEmit -p web",
+		"lint": "biome check . --error-on-warnings",
 		"test": "vitest run",
-		"check": "bun run typecheck && bun run lint && bun run build && bun run test"
+		"check": "bun run typecheck && bun run lint && bun run guard && bun run build && bun run test && bun scripts/checked-tree.ts record",
+		"guard": "bun scripts/guard.ts && bun .claude/skills/verify-routine-lifecycle/sync.ts",
+		"prepare": "git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",

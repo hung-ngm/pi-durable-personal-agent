@@ -1,0 +1,146 @@
+{
+	"syncCommit": "25d7a1116402b03d9b6709539d0df42d809a8391",
+	"units": [
+		{
+			"file": "src/agent/routines/routines.ts",
+			"symbol": null,
+			"model": [
+				"CreateRoutine",
+				"DeleteRoutine",
+				"ClaimRunsToStart",
+				"KeepFirstConversation",
+				"MarkStarted",
+				"RecordOutcome",
+				"NextDueAt",
+				"ScheduledAtToStart"
+			],
+			"sha256": "48a1de5b01ba9e7e8039fef112fbd7b26164510871fc74b832d90621e24b4d48"
+		},
+		{
+			"file": "src/agent/alarm.ts",
+			"symbol": null,
+			"model": [
+				"Alarm",
+				"Arm",
+				"Open",
+				"RoutinesChanged"
+			],
+			"sha256": "7246ce82bd29434627c2bb26cc3b0d9db8bf0de8878191288c22d356d91afbf7"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#open",
+			"model": [
+				"Open",
+				"RoutinesChanged",
+				"RecordOutcome"
+			],
+			"sha256": "67da5dba8fa3c08ed1c7dd133add4db8154819185932382d6b132423a73ce7c9"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#retryOpenOnFailure",
+			"model": [
+				"Open"
+			],
+			"sha256": "3ebf244066e8db7bb510d533ffea99df4bc5cdc82c88f8120eed4f4b4eaee057"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#arm",
+			"model": [
+				"Alarm",
+				"Arm",
+				"Open",
+				"RoutinesChanged"
+			],
+			"sha256": "f01edfab4b028223ff5231a228b5e2a6a9770b759c52a673ba31e925da1e9c40"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "alarm",
+			"model": [
+				"Alarm",
+				"StartDueRuns",
+				"Arm"
+			],
+			"sha256": "e96abdcd3b4a0299a46c0c0b676aa6542d47f4d2a2d7e19411f1308e19d112c5"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "runAlarmIfLost",
+			"model": [
+				"Alarm"
+			],
+			"sha256": "ce7bcf0ca74f6e490912691954a1f3ae3a903f8aa49b4452d4db3cbf648ca50c"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#ownerChat",
+			"model": [
+				"OwnerChat"
+			],
+			"sha256": "4fd19633d00faf539f77ef29f3b1e4527698d6315eb954d5b80e95e908a6792e"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#admit",
+			"model": [
+				"Admit"
+			],
+			"sha256": "2d7291025b77f25b3664402cb4b05a9d20f0c2850b63702dcc281bf300c018c0"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#routineConversation",
+			"model": [
+				"RoutineConversation",
+				"KeepFirstConversation"
+			],
+			"sha256": "ececca4279703f9fd43cdd3decea11cccea9780560dbc3e0c211cc2a2ec155fd"
+		},
+		{
+			"file": "src/agent/user-agent.ts",
+			"symbol": "#startDueRuns",
+			"model": [
+				"StartDueRuns"
+			],
+			"sha256": "facd1dd543a8ed01458b6232181b8b07d857826118c85c20284955ae9ac9383e"
+		},
+		{
+			"file": "src/agent/reply.ts",
+			"symbol": "answer",
+			"model": [
+				"RecordOutcome"
+			],
+			"sha256": "85b6e0e500a2eb8c567d6567fefcb8dd4966d355f019d749f63eaa1728ca8b5f"
+		},
+		{
+			"file": "src/agent/tools/routines.ts",
+			"symbol": "routineTools",
+			"model": [
+				"CreateRoutine",
+				"DeleteRoutine",
+				"RoutinesChanged"
+			],
+			"sha256": "311e2b219fdadab31aac0ca436404e7e5b9e89e33b7f66b4349f83cea7b45be7"
+		},
+		{
+			"file": "src/agent/db.ts",
+			"symbol": "INITIAL_TABLES",
+			"model": [
+				"ClaimRunsToStart",
+				"DeleteRoutine"
+			],
+			"sha256": "703e7895fc14581f64ea9d7cae37fcd9cf816cf85c163d6856e3c8cb2c3f2637"
+		},
+		{
+			"file": "src/worker.ts",
+			"symbol": "scheduled",
+			"model": [
+				"Alarm"
+			],
+			"sha256": "d630961de2847aee7ff98c4349fa2073cfb87016e4ff944787fa8405c21e609d"
+		}
+	]
+}

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -u
+
+dir=$(cd "$(dirname "$0")" && pwd)
+model="$dir/model"
+jar=${TLA2TOOLS_JAR:-$HOME/.local/share/tla/tla2tools.jar}
+out=${VERIFY_ROUTINE_LIFECYCLE_OUT:-${TMPDIR:-/tmp}/verify-routine-lifecycle}
+
+usage() {
+	echo "usage: check [--mutants] [config-name ...]"
+	echo "  no arguments   run every holds-*.cfg and finding-*.cfg"
+	echo "  --mutants      also run every mutant-*.cfg"
+	echo "  config-name    run only these, such as holds-safety or finding-AtMostOneTaskPerRun"
+}
+
+if ! command -v java >/dev/null; then
+	echo "check: java is not on PATH. TLC needs Java 11 or later." >&2
+	exit 3
+fi
+if [ ! -f "$jar" ]; then
+	echo "check: no TLC jar at $jar." >&2
+	echo "Set TLA2TOOLS_JAR to a tla2tools.jar, or put one at ~/.local/share/tla/tla2tools.jar." >&2
+	exit 3
+fi
+
+mutants=0
+names=()
+for arg in "$@"; do
+	case $arg in
+		--mutants) mutants=1 ;;
+		-h | --help) usage; exit 0 ;;
+		*) names+=("${arg%.cfg}") ;;
+	esac
+done
+if [ ${#names[@]} -eq 0 ]; then
+	for cfg in "$model"/holds-*.cfg "$model"/finding-*.cfg; do names+=("$(basename "$cfg" .cfg)"); done
+	if [ $mutants -eq 1 ]; then
+		for cfg in "$model"/mutant-*.cfg; do names+=("$(basename "$cfg" .cfg)"); done
+	fi
+fi
+
+mkdir -p "$out"
+failed=0
+stale=0
+
+for name in "${names[@]}"; do
+	cfg="$model/$name.cfg"
+	if [ ! -f "$cfg" ]; then
+		echo "FAIL  $name: no such config in $model"
+		failed=1
+		continue
+	fi
+	log="$out/$name.out"
+	meta=$(mktemp -d "$out/$name.XXXXXX")
+	(cd "$model" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -noGenerateSpecTE -deadlock -workers auto -metadir "$meta" \
+		-config "$name.cfg" RoutineRuns.tla) >"$log" 2>&1
+	rm -rf "$meta"
+	states=$(sed -n 's/^\([0-9]*\) states generated, \([0-9]*\) distinct states found.*/\2 distinct states/p' "$log" | tail -n 1)
+	clean=0
+	grep -q "Model checking completed. No error has been found." "$log" && clean=1
+	violated=$(sed -n -e 's/^Error: Invariant \(.*\) is violated.*/\1/p' \
+		-e 's/^Error: Action property \(.*\) is violated.*/\1/p' \
+		-e 's/^Error: Temporal property \(.*\) was violated.*/\1/p' -e 's/^Error: Temporal properties were violated.*/temporal/p' "$log" | head -n 1)
+	case $name in
+		holds-*)
+			if [ $clean -eq 1 ]; then
+				echo "PASS  $name: every property holds ($states)"
+			elif [ -n "$violated" ]; then
+				echo "FAIL  $name: $violated is violated. Counterexample: $log"
+				failed=1
+			else
+				echo "FAIL  $name: TLC did not finish. Output: $log"
+				failed=1
+			fi
+			;;
+		finding-* | mutant-*)
+			expected=${name##*-}
+			kind=${name%%-*}
+			if [ "$violated" = "$expected" ] || { [ "$violated" = temporal ] && grep -q "^ *$expected\$" "$cfg"; }; then
+				if [ "$kind" = finding ]; then
+					echo "KNOWN $name: $expected is still violated, as recorded. Counterexample: $log"
+				else
+					echo "PASS  $name: the broken variant violates $expected"
+				fi
+			elif [ $clean -eq 1 ]; then
+				if [ "$kind" = finding ]; then
+					echo "STALE $name: $expected now holds. Move it to holds-safety.cfg and update Known findings in SKILL.md."
+				else
+					echo "STALE $name: the broken variant no longer violates $expected, so that property can no longer fail."
+				fi
+				stale=1
+			else
+				echo "FAIL  $name: expected $expected to be violated, TLC reported '${violated:-an error}'. Output: $log"
+				failed=1
+			fi
+			;;
+		*)
+			echo "FAIL  $name: config names start with holds-, finding- or mutant-"
+			failed=1
+			;;
+	esac
+done
+
+if [ $failed -eq 1 ]; then exit 1; fi
+if [ $stale -eq 1 ]; then exit 2; fi
+exit 0

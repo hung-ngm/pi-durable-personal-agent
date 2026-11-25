@@ -170,7 +170,7 @@ describe("memory routes", () => {
 	});
 });
 
-const S4_MEMORY = `
+const MEMORY_BEFORE_SLOTS = `
 CREATE TABLE profile (id INTEGER PRIMARY KEY CHECK (id = 1), text TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE workstreams (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE memory_proposals (
@@ -189,7 +189,7 @@ describe("migration", () => {
 			const sql = state.storage.sql;
 			for (const table of ["app_schema", "personal_info", "profile_facts", "workstreams"])
 				sql.exec(`DROP TABLE IF EXISTS ${table}`);
-			sql.exec(S4_MEMORY);
+			sql.exec(MEMORY_BEFORE_SLOTS);
 			sql.exec("INSERT INTO profile VALUES (1, 'Drinks tea. Lives in Hanoi.', 10)");
 			sql.exec("INSERT INTO workstreams VALUES ('a1b2c3d4', 'Move house', 'Find a flat.', 20)");
 			sql.exec("INSERT INTO workstreams VALUES ('e5f6a7b8', 'Long notes', ?, 30)", "n".repeat(3_500));

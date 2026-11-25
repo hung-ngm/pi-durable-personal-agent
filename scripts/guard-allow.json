@@ -1,0 +1,26 @@
+{
+	"comments": {
+		"src/agent/harness.ts": [
+			"// Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists \"off\" for it, so never send \"off\"."
+		]
+	},
+	"casts": {
+		"src/agent/memory/personal-info.ts": 7,
+		"src/agent/memory/workstreams.ts": 3,
+		"src/agent/routines/routines.ts": 1,
+		"src/agent/routines/timing.ts": 1,
+		"src/agent/tools/memory.ts": 1,
+		"src/agent/tools/routines.ts": 1,
+		"src/channels/telegram.ts": 2,
+		"src/channels/web-socket.ts": 1,
+		"src/worker.ts": 1,
+		"web/src/app.tsx": 7,
+		"web/src/memory.tsx": 4
+	},
+	"migrations": {
+		"src/agent/db.ts#1": "d0b9adf2ef3469da",
+		"src/agent/db.ts#2": "e1c1ad932f099af7",
+		"migrations/0001_better_auth.sql": "d19f12e34b36000a",
+		"migrations/0002_telegram.sql": "b97ccae56c5d244c"
+	}
+}
