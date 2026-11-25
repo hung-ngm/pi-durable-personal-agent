@@ -4,7 +4,7 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-The project is early. Steps S0 and S1 of the [plan](docs/plan.md) are done. The production Worker answers `/health`. S1 confirmed that a Durable Object can drive a Kernel browser and run a command in a sandbox container. Chat, sign-in, and the agent itself arrive in S2 and S3.
+Steps S0 to S2 of the [plan](docs/plan.md) are done. You can chat with the agent on the web, and it answers with Claude Opus 5.5. Until S3 adds email sign-in, a temporary owner token, `DEV_OWNER_TOKEN`, unlocks the chat page. Telegram and sign-in arrive in S3.
 
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the design decisions, the build steps, and the evidence for each step.
@@ -43,8 +43,9 @@ The [plan's Architecture section](docs/plan.md#architecture) has the full decisi
 | Lint and format | Biome | 2.6.9 | In use |
 | Tests | Vitest with `@cloudflare/vitest-plugin`, on workerd | 4.1.12, 1.9.2 | In use |
 | Sandbox | A container per user, started from the `Sandbox` Durable Object | | In use |
-| Agent runtime | `@earendil-works/pi-durable` | 1.6.0 | Planned, S2 |
-| Models | Cloudflare AI Gateway, through Pi's `cloudflare-ai-gateway` provider | | Planned, S2 |
+| Agent runtime | `@earendil-works/pi-durable` | 1.6.0 | In use |
+| Models | Claude Opus 5.5 through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider | | In use |
+| Web app | Vite and React, served as Workers static assets | 8.1.7, 19.2.9 | In use |
 | Auth | `better-auth` with an email one-time code, on D1 | 1.7.28 | Planned, S3 |
 | Messaging | Telegram Bot API over `fetch` | | Planned, S3 |
 | Email | Cloudflare Email Service `send_email` binding | | Planned, S3 |
@@ -102,9 +103,11 @@ bun run check
 | Path | What it holds |
 |---|---|
 | `src/worker.ts` | The fetch router, the `scheduled()` handler, and the Durable Object exports. |
-| `src/agent/user-agent.ts` | The `UserAgent` Durable Object. It is an empty class until S2. |
+| `src/agent/user-agent.ts` | The `UserAgent` Durable Object. It opens the Pi harness, owns the alarm, and serves the chat socket. |
+| `src/agent/harness.ts` | The model access and the Pi registry. |
+| `web/` | The chat page. |
 | `src/sandbox/` | The `Sandbox` Durable Object and its Dockerfile. |
-| `test/` | Behavior tests that run on workerd. |
+| `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. |
 | `.github/workflows/ci.yml` | CI and the production deploy. |
 
 ## Deploy
@@ -126,6 +129,17 @@ To deploy your own copy, follow these steps:
    ```
 
 3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, **D1: Edit**, and **Email Sending: Edit**.
-4. Push to `main`.
+4. In AI Gateway, open the `default` gateway and store your Anthropic API key under **Provider Keys**. If the gateway does not exist yet, create it with that name.
+5. Set the Worker secrets that the finished steps need:
+
+   ```bash
+   bunx wrangler secret put CF_AIG_TOKEN
+   ```
+
+   ```bash
+   bunx wrangler secret put DEV_OWNER_TOKEN
+   ```
+
+6. Push to `main`.
 
 Containers need the Workers Paid plan. From S2 on, each step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.

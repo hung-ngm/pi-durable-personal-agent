@@ -10,7 +10,7 @@ Development is trunk-based. Steps land as small commits pushed directly to `main
 
 1. `bun run check` passes.
 2. The commits are pushed to `main`.
-3. GitHub Actions deploys to production with `.github/workflows/ci.yml`. The `check` job runs `bun install --frozen-lockfile && bun run check` on every push and pull request. On a push to `main`, the `deploy` job runs after `check` passes. It runs `bunx wrangler deploy` with the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets, and fails unless the production `/health` returns 200. From S3 on, the job also applies D1 migrations before the deploy.
+3. GitHub Actions deploys to production with `.github/workflows/ci.yml`. The `check` job runs `bun run check` on every push. On a push to `main`, the `deploy` job then builds `web/`, runs `bunx wrangler deploy`, and fails unless the production `/health` returns 200. From S3 on, it also applies D1 migrations before the deploy.
 4. The step's **Prod** check passes against the production URL.
 
 The next step starts only after the Prod check passes. The handoff (what changed, how it was verified in production, what comes next) goes in the last commit message of the step.
@@ -22,9 +22,9 @@ Each step sets its new secrets in production with `wrangler secret put` before i
 Landing order and dependencies:
 
 ```
-S0 scaffold
- └─ S1 platform checks (Kernel CDP, sandbox echo)   stop and report if either fails
-     └─ S2 DO + Pi + AI Gateway + web chat
+S0 scaffold                                    done
+ └─ S1 platform checks (Kernel CDP, sandbox echo)   done
+     └─ S2 DO + Pi + AI Gateway + web chat      done
          ├─ S3 sign-in + Telegram
          │   └─ S4 memory + routines
          │       └─ S5 approvals + audit        review-gated
@@ -156,66 +156,39 @@ Every step's unit box runs on workerd with `@cloudflare/vitest-plugin` (D18) and
 
 The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs after the deploy. Unless a step has its own Prod line, the Prod check is the Live check repeated against the production URL.
 
-### S0. Scaffold
+### Done: S0 to S2
 
-Done in `fc27fdf`.
+Each step passed its unit, live, and production checks. The git history has the details.
 
-- [x] Depends on: nothing.
-- [x] Files: `package.json`, `bun.lock`, `wrangler.jsonc`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `worker-configuration.d.ts`, `src/worker.ts`, `src/agent/user-agent.ts` (empty class until S2), `test/health.test.ts`. `src/env.ts` waits until config needs parsing. Until then the `Env` that `wrangler types` generates is enough.
-- [x] Change: exact-pinned dependencies, Worker that answers `/health`, bindings from the spec's Configuration section, CI script `bun run check` (typecheck, lint, test).
-- [x] Result: `bun run check` passes.
-- [x] Unit: one test fetches `/health` on workerd.
-- [x] Live: `wrangler dev` builds the sandbox image, and `curl /health` returns 200.
-- [x] Perf: none. No hot path yet.
+- **S0 scaffold** (`fc27fdf`). Pinned dependencies, bindings, `/health`, and `bun run check`.
+- **S1 platform checks** (`3523e8b`). A Durable Object read a page title from a Kernel browser over CDP and ran `echo ok` in the sandbox. Both `fetch` with an `Upgrade` header and `new WebSocket(url)` open CDP from a DO, and `playwright.execute` works from a DO, so D8 holds. The check code is deleted.
+- **S2 web chat** (`b153f86` to `8c8464e`). `UserAgent` hosts Pi, owns the alarm, and streams `conversation.watch()` ops to a Vite and React page over a hibernating WebSocket. Opus 5.5 answers through AI Gateway, billed to the owner's Anthropic key stored on the `default` gateway.
 
-### S1. Platform checks
+Facts later steps rely on:
 
-Done. The live checks ran in `3523e8b`, and the first production deploy ran in Actions run 45537198570. The throwaway check code was deleted once its results were recorded here, so it is in the git history only.
+- The model is `claude-opus-5-5` with `thinkingLevel: "low"`. Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists `off` for it, and `off` is Pi's default.
+- An inbound id is the Pi `requestId`, and Pi's dedupe is the only dedupe so far. There is no `inbound_seen` table. S5 adds one only if decisions need it.
+- An inbound message is placed as an `app.message` entry whose data names the inbound id and channel. The page resends unplaced messages with the same id after a reconnect.
+- Tests run `test/worker.ts`, set as `main` in `vitest.config.ts`. It re-exports production code and overrides only `UserAgent.modelAccess()` with Pi's faux provider.
+- `DEV_OWNER_TOKEN` stands in for sign-in. `POST /api/dev-session` trades it for an `HttpOnly` cookie that `/api/chat` requires. S3 deletes the route and the secret.
 
-- [x] Depends on: S0, `KERNEL_API_KEY`, Docker running locally.
-- [x] Files: `src/sandbox/{sandbox-do.ts,Dockerfile}`. A throwaway check Worker in `test/e2e/` ran the checks and was then deleted.
-- [x] Change: a DO opens a CDP WebSocket to a Kernel browser and reads a page title. A DO calls `Sandbox.exec(["echo", "ok"])` over RPC, the path a tool call will take.
-- [x] Result: both checks returned the expected value.
-- [x] Unit: none. These are live-only by nature.
-- [x] Live: under `wrangler dev`, the Kernel check read `Example Domain` and the sandbox check printed `ok`.
-- [x] Prod: the `deploy` job built and pushed the sandbox image, and `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev/health` returned `{"ok":true}`. The Kernel and sandbox checks did not run against production. S8 and S9 prove those paths there with real tools.
-- [x] Perf: baselines for S8 and S9, measured under `wrangler dev` 4.168.0 on macOS with Docker 29.9.3:
+Baselines, measured under `wrangler dev` unless noted:
 
-  | Step | Samples | Range (ms) |
-  |---|---|---|
-  | First CDP response (`Browser.getVersion`) | 6 | 230 to 300 |
-  | Open the CDP socket | 6 | 1200 to 1574 |
-  | `playwright.execute`, goto and title | 6 | 1612 to 2499 |
-  | Sandbox cold start and first exec | 3 | 483 to 499 |
-  | Sandbox warm exec | 3 | 55 to 62 |
-
-  `browsers.create` takes 1223 to 2956 ms on the first call of a process and about 270 ms after that, so connection setup dominates it.
-- [x] Settled: `playwright.execute` works from a DO, so D8 holds. Both socket methods open CDP from a DO: `fetch` with an `Upgrade` header, and `new WebSocket(url)`. Vault autofill in S8 can use either a short-lived socket or `playwright.execute`, and picks by API fit. The `docker.io/cloudflare/sandbox:1.0.3` shim tag exists. `@onkernel/sdk` bundles with no error from its optional `@aws-sdk/client-sts` peer. `wrangler dev` accepts a D1 binding with no `database_id`.
-
-### S2. Durable Object, Pi, AI Gateway, web chat
-
-Done. The production check ran in the in-app browser against Actions run 45546629077.
-
-- [x] Depends on: S1, `CF_AIG_TOKEN`, gateway ids, `MODEL`. `MODEL` is `claude-opus-5-5`, Anthropic Claude Opus 5.5 through Pi's `cloudflare-ai-gateway` provider. `AI_GATEWAY_ID` is `default`, which AI Gateway creates on the first authenticated request. Both are plain vars in `wrangler.jsonc`, with `AI_GATEWAY_ACCOUNT_ID`.
-- [x] Files: `src/agent/{user-agent,harness,alarm,intake}.ts`, `src/channels/web-socket.ts`, `src/worker.ts`, `web/` (Vite and React chat page), `test/{worker,chat.test,owner-token}.ts`, `vitest.config.ts`, `wrangler.jsonc` (`assets`), `.github/workflows/ci.yml` (builds `web/` before deploy).
-- [x] Change: `UserAgent` opens the harness in `blockConcurrencyWhile` with tables under the `pi_` prefix, builds the registry inside the DO, owns the alarm through `#arm()` (it reads `harness.wake()` fresh on every call, so a stale wake cannot overwrite a newer deadline), admits an `Inbound` with its id as the Pi `requestId`, and streams `conversation.watch()` ops over a hibernating WebSocket. Every open re-watches the sockets that survived hibernation.
-- [x] Settled: no `inbound_seen` table yet. Pi's `requestId` dedupe is durable and atomic with the submission, which is all S2 needs. S5 adds a host table only if decisions need one.
-- [x] Settled: an inbound message is placed as an `app.message` entry whose data names the inbound id and channel. The page keeps unsent and queued messages in an outbox, resends them with the same id after a reconnect, and drops each one once its entry appears.
-- [x] Settled: tests swap the model through `main: "./test/worker.ts"` in the vitest plugin. That Worker re-exports production code and overrides one method, `UserAgent.modelAccess()`, with Pi's faux provider. `wrangler.jsonc` stays the only config.
-- [x] Added: `DEV_OWNER_TOKEN`, a temporary secret. `POST /api/dev-session` trades it for an `HttpOnly`, `SameSite=Strict` cookie, and `/api/chat` requires the cookie and a same-origin `Origin`. Without it the production chat would be an open Opus endpoint billed to the owner. S3 deletes it.
-- [x] Result: a message typed in the web page gets a streamed reply. The gateway bills through the owner's Anthropic key, stored on the `default` gateway (BYOK). A model failure shows on the page from `pi.live.runFailure` instead of hanging.
-- [x] Settled: the root agent sets `thinkingLevel: "low"`. Opus 5.5 rejects disabled thinking with a 400, but Pi 1.6.0's catalog lists `off` for it, and `off` is Pi's default. `low` keeps chat latency down while thinking stays adaptive.
-- [x] Unit: the same inbound id twice creates one submission. After `evictDurableObject` mid-turn, `runDurableObjectAlarm` finishes the turn. A reconnecting socket receives the current value. A socket without the owner cookie gets 401.
-- [x] Live: in `wrangler dev`, "say hi" got a streamed Opus 5.5 reply. Restarting `wrangler dev` kept the history.
-- [x] Prod: `CF_AIG_TOKEN` and `DEV_OWNER_TOKEN` were set with `wrangler secret put`. On the production URL, `/health` returned 200. `/api/chat` and `/api/dev-session` returned 401 without the cookie or with a wrong token, and a socket with no cookie was refused. After the owner unlocked the page, "say hi" got a streamed Opus 5.5 reply, a reload kept the history, and a second socket's messages appeared live in the open tab. The time from send to first streamed token was 1490 to 1595 ms over 3 samples, measured in the page. A direct gateway call could not be timed from production, so the budget is checked against the local direct baseline of 1442 to 1708 ms, which is inferred and not a like-for-like comparison.
-- [x] Perf: time from send to first streamed token. Fails if the DO adds more than 300 ms over a direct gateway call. Measured under `wrangler dev` from a Bun WebSocket client, 3 samples, same prompt, model, and effort: direct 1442 to 1708 ms, through the DO 1632 to 1773 ms, a gap of 65 to 201 ms. Part of the gap is Pi's 100 ms progress throttle on `pi.live`.
-- [x] Auth is a dev stub here (fixed owner id `owner`, proved by `DEV_OWNER_TOKEN`). S3 replaces it.
+| Path | Samples | Range (ms) |
+|---|---|---|
+| Kernel `playwright.execute`, goto and title (S8) | 6 | 1612 to 2499 |
+| Open a CDP socket to Kernel (S8) | 6 | 1200 to 1574 |
+| Sandbox cold start and first exec (S9) | 3 | 483 to 499 |
+| Sandbox warm exec (S9) | 3 | 55 to 62 |
+| Chat, send to first streamed token, direct gateway call | 3 | 1442 to 1708 |
+| Chat, send to first streamed token, through the DO | 3 | 1632 to 1773 |
+| Chat, send to first streamed token, production | 3 | 1490 to 1595 |
 
 ### S3. Sign-in and Telegram
 
 - [ ] Depends on: S2, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `OWNER_EMAIL`, `EMAIL_FROM`.
 - [ ] Files: `src/auth/`, `src/channels/{channel,telegram}.ts`, `migrations/` (generated by a Bun script from `compileMigrations()`, plus the two Telegram link tables), `scripts/telegram-webhook.ts`, `wrangler.jsonc` (`send_email`), `web/` (sign-in, link Telegram), `src/agent/actor.ts`.
-- [ ] Change: email and one-time code sign-in through Better Auth on D1 per D15. Telegram linking per D16. The webhook compares the secret header in constant time, copies photos to R2 on receipt, and sends replies under D17. `scripts/telegram-webhook.ts` calls `setWebhook` with `secret_token` and `allowed_updates: ["message", "callback_query"]`.
+- [ ] Change: email and one-time code sign-in through Better Auth on D1 per D15. Delete `/api/dev-session`, the dev cookie check, and the `DEV_OWNER_TOKEN` secret. Telegram linking per D16. The webhook compares the secret header in constant time, copies photos to R2 on receipt, and sends replies under D17. `scripts/telegram-webhook.ts` calls `setWebhook` with `secret_token` and `allowed_updates: ["message", "callback_query"]`.
 - [ ] Result: the owner signs in on the web, links Telegram, and texts the agent.
 - [ ] Unit: a duplicate update creates one task. A missing or wrong secret header returns 401. An update from an unlinked sender or a group chat is dropped. A code request for any address except `OWNER_EMAIL` sends no email and creates no user. A wrong, expired or reused link code links nothing. With Telegram faked at `fetch`, a photo lands in R2 and a 429 is retried after `retry_after`.
 - [ ] Live: sign in with the code printed by `wrangler dev`. Link Telegram, send "hello" from the owner's account and get a reply. Send a photo and see it in R2. Then set `remote: true` on the `EMAIL` binding and receive one real code.

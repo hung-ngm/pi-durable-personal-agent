@@ -6,30 +6,22 @@ An open-source personal agent that one person deploys on their own Cloudflare ac
 
 The user texts the agent over Telegram or web chat. The agent remembers the user, runs scheduled work, uses a real browser and a Linux sandbox, and asks before it does anything risky. Secrets never reach the model.
 
-## Before you write code
+## Reference set
 
-These steps were done once, before S0. Repeat them to rebuild the reference set.
+These steps ran once before S0. Repeat them to rebuild `refs/`, which is gitignored and never committed.
 
-1. Create `pi-durable-personal-agent` as a private GitHub repository.
-2. Install the agent skills from the repository root: [pstack](https://github.com/cursor/plugins/tree/main/pstack) with its [Claude Code adapter](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code), [Matt Pocock's skills](https://github.com/mattpocock/skills), and [Cloudflare's skills](https://github.com/cloudflare/skills).
-3. Add `refs/` to `.gitignore`. The `refs/` folder holds the reference codebases and docs. Never commit anything under `refs/`.
-4. Clone the reference repositories into `refs/`:
-   - `https://github.com/Merit-Systems/OpenInstinct`, the feature reference. Port its behavior, not its Vercel APIs.
-   - `https://github.com/earendil-works/pi-durable-cloudflare`, the base structure for the Durable Object and alarms.
-   - The pi-durable source repository. Find it in the `repository` field of `npm view @earendil-works/pi-durable@1.6.0`. Read every file in `packages/durable/test/examples/`.
-   - `https://github.com/CopilotKit/openfuse`, the approval queue design.
-   - `https://github.com/CopilotKit/OpenBot`, the approval and audit data model in `api/openapi/approvals.yaml`.
-   - `https://github.com/Crokily/pi-durable-bot`, secret masking in `src/core/secrets.ts`.
-   - `https://github.com/smixs/pi-durable-telegram`, inbound dedupe in `src/channel/intake.ts`.
-   - `https://github.com/cloudflare/agents`, the Pi harness example.
-5. Save the docs you need as Markdown in `refs/docs/`:
-   - Cloudflare: start from `https://developers.cloudflare.com/llms.txt`, and get the pages for Durable Objects, the Sandbox SDK, AI Gateway, R2, D1, and Cron Triggers.
-   - Cloudflare Pi harness: `https://developers.cloudflare.com/agents/harnesses/pi/`.
-   - Cloudflare Email Service: start from `https://developers.cloudflare.com/email-service/llms.txt`, and get the pages for the Workers API, send bindings, destination addresses, limits, and local testing.
-   - Kernel: start from `https://www.kernel.sh/docs`, and get the pages for profiles, live view, standby, and CDP.
-   - Telegram Bot API: from `https://core.telegram.org/bots/api`, get `setWebhook`, `Update`, `sendMessage`, `getFile`, and `CallbackQuery`. Get the sending limits from `https://core.telegram.org/bots/faq`.
-   - Better Auth: start from `https://www.better-auth.com/docs`, and get the pages for Cloudflare, D1, email OTP, and Google.
-6. Write `refs/NOTES.md` with the patterns you will reuse. Give each pattern a file path.
+1. Install the agent skills from the repository root: [pstack](https://github.com/cursor/plugins/tree/main/pstack) with its [Claude Code adapter](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code), [Matt Pocock's skills](https://github.com/mattpocock/skills), and [Cloudflare's skills](https://github.com/cloudflare/skills).
+2. Clone the reference repositories into `refs/`:
+   - `Merit-Systems/OpenInstinct`, the feature reference. Port its behavior, not its Vercel APIs.
+   - `earendil-works/pi-durable-cloudflare`, the Durable Object and alarm pattern.
+   - The pi-durable source, from the `repository` field of `npm view @earendil-works/pi-durable@1.6.0`, at tag `v1.6.0`. Read every file in `packages/durable/test/examples/`.
+   - `CopilotKit/openfuse`, the approval queue design.
+   - `CopilotKit/OpenBot`, the approval and audit data model in `api/openapi/approvals.yaml`.
+   - `Crokily/pi-durable-bot`, secret masking in `src/core/secrets.ts`.
+   - `smixs/pi-durable-telegram`, inbound dedupe in `src/channel/intake.ts`.
+   - `cloudflare/agents`, the Pi harness example.
+3. Save the docs you need as Markdown in `refs/docs/`. Sources are the Cloudflare and Email Service `llms.txt` files, the Cloudflare Pi harness page, the Kernel docs, the Telegram Bot API and its FAQ, and the Better Auth docs.
+4. Write `refs/NOTES.md` with the patterns you reuse, each with a file path.
 
 ## Stack
 
@@ -40,7 +32,7 @@ Pin every version exactly.
 - Platform: Cloudflare Workers with `nodejs_compat` and `wrangler@4.168.0`.
 - App state: one SQLite-backed Durable Object per user, named `UserAgent`.
 - Auth: [`better-auth@1.7.28`](https://better-auth.com/docs) on D1.
-- Models: Cloudflare AI Gateway, through Pi's `cloudflare-ai-gateway` provider.
+- Models: Claude Opus 5.5 (`claude-opus-5-5`) through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider. The gateway bills the owner's Anthropic key, stored on the gateway (BYOK).
 - Messaging: a Telegram bot. Call the Bot API with `fetch` instead of an SDK. Receive updates on a webhook.
 - Email: the Cloudflare Email Service `send_email` binding, named `EMAIL`. It sends the sign-in code and nothing else.
 - Browser: Kernel, through `@onkernel/sdk@0.154.0`. Do not bundle `@onkernel/browser-loop`, because it needs Node and `sharp`.
@@ -184,6 +176,7 @@ End each step with a handoff in its last commit message. The handoff says what c
 
 - Secrets: `KERNEL_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VAULT_MASTER_KEY`, `CF_AIG_TOKEN`, and `EXA_API_KEY`.
 - Variables: `BETTER_AUTH_URL`, `AI_GATEWAY_ACCOUNT_ID`, `AI_GATEWAY_ID`, `MODEL`, `OWNER_EMAIL`, and `EMAIL_FROM`.
+- `AI_GATEWAY_ID` is `default`. AI Gateway creates that gateway on the first authenticated request.
 - Deploy: GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - Bindings: the `USER_AGENT` Durable Object with a SQLite migration, the `Sandbox` Durable Object with its container image, D1 `DB`, R2 `FILES`, a `send_email` binding named `EMAIL`, and a cron trigger at `*/5 * * * *`.
 - `TELEGRAM_WEBHOOK_SECRET` is the Bot API `secret_token`. It is 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `_`, and `-`.
