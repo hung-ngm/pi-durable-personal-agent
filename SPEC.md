@@ -8,46 +8,38 @@ The user texts the agent over Telegram or web chat. The agent remembers the user
 
 ## Before you write code
 
-Do these steps in order.
+These steps were done once, before S0. Repeat them to rebuild the reference set.
 
-Setup new repo pi-durable-personal-agent as private Github Repo.
-
-1. From the repo root, setup these skills (pstack + matt-pocock skills). Follow the instructions
-
-   (https://github.com/cursor/plugins/tree/main/pstack)
-   (https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code)
-   (https://github.com/mattpocock/skills)
-   (https://github.com/cloudflare/skills)
-
-2. Add `refs/` to `.gitignore`. `refs` folder contains the source reference codebase. Never commit anything under `refs/`.
-3. Clone the reference repos into `refs/:
-   - `https://github.com/Merit-Systems/OpenInstinct`, the feature reference. Port its behaviour, not its Vercel APIs.
+1. Create `pi-durable-personal-agent` as a private GitHub repository.
+2. Install the agent skills from the repository root: [pstack](https://github.com/cursor/plugins/tree/main/pstack) with its [Claude Code adapter](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code), [Matt Pocock's skills](https://github.com/mattpocock/skills), and [Cloudflare's skills](https://github.com/cloudflare/skills).
+3. Add `refs/` to `.gitignore`. The `refs/` folder holds the reference codebases and docs. Never commit anything under `refs/`.
+4. Clone the reference repositories into `refs/`:
+   - `https://github.com/Merit-Systems/OpenInstinct`, the feature reference. Port its behavior, not its Vercel APIs.
    - `https://github.com/earendil-works/pi-durable-cloudflare`, the base structure for the Durable Object and alarms.
-   - The pi-durable source repo. Find it in the `repository` field of `npm view @earendil-works/pi-durable@1.6.0`. Read all files in `packages/durable/test/examples/`.
+   - The pi-durable source repository. Find it in the `repository` field of `npm view @earendil-works/pi-durable@1.6.0`. Read every file in `packages/durable/test/examples/`.
    - `https://github.com/CopilotKit/openfuse`, the approval queue design.
    - `https://github.com/CopilotKit/OpenBot`, the approval and audit data model in `api/openapi/approvals.yaml`.
    - `https://github.com/Crokily/pi-durable-bot`, secret masking in `src/core/secrets.ts`.
    - `https://github.com/smixs/pi-durable-telegram`, inbound dedupe in `src/channel/intake.ts`.
    - `https://github.com/cloudflare/agents`, the Pi harness example.
-4. Save the docs you need as Markdown in `refs/docs/`. Start with these:
-   - Cloudflare: `https://developers.cloudflare.com/llms.txt`. Get the pages for Durable Objects, the Sandbox SDK, AI Gateway, R2, D1, and Cron Triggers.
+5. Save the docs you need as Markdown in `refs/docs/`:
+   - Cloudflare: start from `https://developers.cloudflare.com/llms.txt`, and get the pages for Durable Objects, the Sandbox SDK, AI Gateway, R2, D1, and Cron Triggers.
    - Cloudflare Pi harness: `https://developers.cloudflare.com/agents/harnesses/pi/`.
-   - Cloudflare Email Service: `https://developers.cloudflare.com/email-service/llms.txt`. Get the pages for the Workers API, send bindings, destination addresses, limits, and local testing.
-   - Kernel: `https://www.kernel.sh/docs`. Get the pages for profiles, live view, standby, and CDP.
-   - Telegram Bot API: `https://core.telegram.org/bots/api`. Get `setWebhook`, `Update`, `sendMessage`, `getFile`, and `CallbackQuery`. Get the sending limits from `https://core.telegram.org/bots/faq`.
-   - Better Auth: `https://www.better-auth.com/docs`. Get the pages for Cloudflare, D1, email OTP, and Google.
-5. Write `refs/NOTES.md` with the patterns you will reuse. Give each pattern a file path.
+   - Cloudflare Email Service: start from `https://developers.cloudflare.com/email-service/llms.txt`, and get the pages for the Workers API, send bindings, destination addresses, limits, and local testing.
+   - Kernel: start from `https://www.kernel.sh/docs`, and get the pages for profiles, live view, standby, and CDP.
+   - Telegram Bot API: from `https://core.telegram.org/bots/api`, get `setWebhook`, `Update`, `sendMessage`, `getFile`, and `CallbackQuery`. Get the sending limits from `https://core.telegram.org/bots/faq`.
+   - Better Auth: start from `https://www.better-auth.com/docs`, and get the pages for Cloudflare, D1, email OTP, and Google.
+6. Write `refs/NOTES.md` with the patterns you will reuse. Give each pattern a file path.
 
 ## Stack
 
 Pin every version exactly.
 
-- Package manager: Bun (https://github.com/secondsky/claude-skills/tree/main/plugins/bun)
-  (https://bun.com/docs)
+- Package manager: [Bun](https://bun.com/docs).
 - Agent runtime: `@earendil-works/pi-durable@1.6.0`. Storage written by 1.6 cannot roll back to 1.5.
 - Platform: Cloudflare Workers with `nodejs_compat`, and `wrangler@4.168.0`.
 - App state: one SQLite-backed Durable Object per user, named `UserAgent`.
-- Auth: `better-auth@1.7.28` on D1. (https://better-auth.com/docs) (https://github.com/better-auth/skills) (https://github.com/better-auth/better-auth)
+- Auth: [`better-auth@1.7.28`](https://better-auth.com/docs) on D1.
 - Models: Cloudflare AI Gateway, through Pi's `cloudflare-ai-gateway` provider.
 - Messaging: a Telegram bot. Call the Bot API with `fetch`, with no SDK. Receive updates on a webhook.
 - Email: the Cloudflare Email Service `send_email` binding, named `EMAIL`. It sends the sign-in code and nothing else.
@@ -144,7 +136,7 @@ Pin every version exactly.
 
 ## Out of scope
 
-Linq and iMessage (later, when access exists), Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
+Linq and iMessage until access exists, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
 
 ## Build order
 
@@ -172,7 +164,7 @@ The next step starts only after the production check passes. If the check fails,
 
 ## Done means
 
-Tests run on Workers with `@cloudflare/vitest-pool-workers`. They check behaviour, not internals.
+Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not internals.
 
 - A duplicate Telegram update creates one task. A request with a missing or wrong `X-Telegram-Bot-Api-Secret-Token` header is rejected.
 - A Telegram update from anyone except the linked user is dropped.
@@ -192,6 +184,7 @@ End each step with a handoff in its last commit message. The handoff says what c
 
 - Secrets: `KERNEL_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VAULT_MASTER_KEY`, `CF_AIG_TOKEN`, and `EXA_API_KEY`.
 - Variables: `BETTER_AUTH_URL`, `AI_GATEWAY_ACCOUNT_ID`, `AI_GATEWAY_ID`, `MODEL`, `OWNER_EMAIL`, and `EMAIL_FROM`.
+- Deploy: GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - Bindings: the `USER_AGENT` Durable Object with a SQLite migration, the `Sandbox` Durable Object with its container image, D1 `DB`, R2 `FILES`, a `send_email` binding named `EMAIL`, and a cron trigger at `*/5 * * * *`.
 - `TELEGRAM_WEBHOOK_SECRET` is the Bot API `secret_token`. It is 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `_`, and `-`.
 - `EMAIL_FROM` must be an address on a sending domain that is onboarded to Email Service. The domain's zone must use Cloudflare DNS.
