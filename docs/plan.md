@@ -145,12 +145,12 @@ Two shapes carry the Google state:
 ```ts
 type GoogleLink =
 	| { status: "unlinked" }
-	| { status: "linked"; email: string; missingScopes: string[] };
+	| { status: "linked"; accountId: string; email: string; missingScopes: string[] };
 
 type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 ```
 
-`deps.google.call(url, init)` returns the parsed JSON or throws a `GoogleError`. On a 401 it forces one refresh and repeats the call once. A second 401, a missing refresh token, and a 403 for a missing scope all become `relink`. Each tool turns `unlinked` and `relink` into an error result that holds the settings link, `${appUrl}/settings`. The model passes that link to the owner. Nothing parks, and no card opens.
+`deps.google.call(url, init)` returns `{ ok: true, value }` with the parsed JSON, or `{ ok: false, error: GoogleError, status?, detail }`, the same result shape as the Exa client. The page needs `accountId` for Better Auth's `/unlink-account`. On a 401 it forces one refresh and repeats the call once. A second 401, a missing refresh token, and a 403 for a missing scope all become `relink`. Each tool turns `unlinked` and `relink` into an error result that holds the settings link, `${appUrl}/settings`. The model passes that link to the owner. Nothing parks, and no card opens.
 
 #### S7a. Web tools (done)
 

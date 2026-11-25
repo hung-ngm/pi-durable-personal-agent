@@ -10,6 +10,7 @@ import {
 	section,
 } from "@earendil-works/pi-durable";
 import type { Web } from "../integrations/exa";
+import type { Google } from "../integrations/google";
 import type { Approval } from "./approvals/approvals";
 import { approvalGate } from "./approvals/gate";
 import type { Db } from "./db";
@@ -18,7 +19,10 @@ import { type MemorySection, MODES, type Mode } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
+import { calendarReadTools } from "./tools/calendar";
+import { contactsTools } from "./tools/contacts";
 import { devTools } from "./tools/dev";
+import { gmailReadTools } from "./tools/gmail";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
@@ -58,6 +62,7 @@ export type AgentDeps = {
 	setupsChanged(): Promise<void>;
 	appUrl: string;
 	web: Web;
+	google: Google;
 	devTools: boolean;
 };
 
@@ -121,6 +126,9 @@ export function buildRegistry(deps: AgentDeps) {
 		...ownerTools(deps),
 		...vaultTools(deps),
 		...webTools(deps),
+		...gmailReadTools(deps),
+		...calendarReadTools(deps),
+		...contactsTools(deps),
 		...dev,
 	];
 	registry.install(defineExtension({ name: "assistant", tools }));

@@ -13,6 +13,7 @@ import type { MessageEntryData } from "../../src/agent/intake";
 import type { VaultSetup } from "../../src/agent/vault/types";
 import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
 import { MemoryPage } from "./memory";
+import { SettingsPage } from "./settings";
 import { handleOf, VaultPage, VaultSetupCard } from "./vault";
 
 type Status = "connecting" | "open" | "offline";
@@ -149,7 +150,9 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
 	const setupId = new URLSearchParams(location.search).get("setup");
-	const [page, setPage] = useState<"chat" | "memory" | "vault">(setupId === null ? "chat" : "vault");
+	const [page, setPage] = useState<"chat" | "memory" | "vault" | "settings">(
+		setupId !== null ? "vault" : location.pathname === "/settings" ? "settings" : "chat",
+	);
 	const socket = useRef<WebSocket>(undefined);
 	const outboxRef = useRef(outbox);
 	outboxRef.current = outbox;
@@ -249,6 +252,13 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					>
 						Vault
 					</button>
+					<button
+						type="button"
+						className={page === "settings" ? "tab active" : "tab"}
+						onClick={() => setPage("settings")}
+					>
+						Settings
+					</button>
 				</nav>
 				<TelegramLink linked={me.telegramLinked} refresh={refresh} />
 				<span className="status">
@@ -258,6 +268,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			</header>
 			{page === "memory" && <MemoryPage />}
 			{page === "vault" && <VaultPage setupId={setupId} />}
+			{page === "settings" && <SettingsPage />}
 			<div className="log" ref={logRef} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
 				{entries.map((entry) => (

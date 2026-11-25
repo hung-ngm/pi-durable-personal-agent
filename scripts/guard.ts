@@ -202,6 +202,12 @@ const SITES: Site[] = [
 		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "EXA_API_KEY",
 	},
 	{
+		what: "a Google token call",
+		only: ["src/integrations/google.ts"],
+		why: "Google tokens stay inside the Google client. A tool gets deps.google and never a token (D19).",
+		matches: (node) => calls(node, ["getAccessToken", "refreshToken"]),
+	},
+	{
 		what: "an openSecret() call",
 		only: ["src/agent/vault/", "src/agent/tools/dev.ts"],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
