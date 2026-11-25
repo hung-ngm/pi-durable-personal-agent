@@ -19,8 +19,10 @@ class Tab {
 	view: ConversationView | undefined;
 	first: ServerFrame | undefined;
 	readonly #changed = new Set<() => void>();
+	readonly socket: WebSocket;
 
-	private constructor(readonly socket: WebSocket) {
+	private constructor(socket: WebSocket) {
+		this.socket = socket;
 		socket.addEventListener("message", (event) => {
 			const frame = JSON.parse(event.data as string) as ServerFrame;
 			this.first ??= frame;

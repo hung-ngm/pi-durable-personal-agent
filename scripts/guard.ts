@@ -1,0 +1,369 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import ts from "typescript";
+
+const ROOTS = ["src", "test", "web/src", "scripts"];
+const ALLOW_FILE = "scripts/guard-allow.json";
+const STEP_LABEL = /(^|_)[sS]\d+[a-z]?(_|$)|^[sS]\d+[a-z]?[A-Z]/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
+const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
+const D1_MIGRATIONS = "migrations";
+
+type Allow = {
+	comments: Record<string, string[]>;
+	casts: Record<string, number>;
+	migrations: Record<string, string>;
+};
+type Violation = { file: string; line: number; message: string };
+type Layer = { from: string; mayNotImport: string[]; why: string };
+type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node) => boolean };
+
+const PURE_RULES_MAY_NOT_IMPORT = [
+	"cloudflare:",
+	"src/worker",
+	"src/auth/",
+	"src/channels/",
+	"src/sandbox/",
+	"src/agent/user-agent",
+	"src/agent/harness",
+	"src/agent/reply",
+	"src/agent/tools/",
+];
+
+const LAYERS: Layer[] = [
+	{ from: "src/", mayNotImport: ["test/", "web/"], why: "The Worker never depends on tests or the web app." },
+	{ from: "web/src/", mayNotImport: ["src/"], why: "The web app shares types with the Worker, never code." },
+	{
+		from: "src/agent/memory/",
+		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
+		why: "Memory rules are plain functions over Db.",
+	},
+	{
+		from: "src/agent/routines/",
+		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
+		why: "Routine rules are plain functions over Db.",
+	},
+	{
+		from: "src/agent/",
+		mayNotImport: ["src/worker", "src/sandbox/", "src/agent/user-agent"],
+		why: "Only the Worker entry loads a Durable Object class.",
+	},
+	{
+		from: "src/agent/tools/",
+		mayNotImport: ["cloudflare:", "src/worker", "src/auth/", "src/channels/", "src/agent/user-agent"],
+		why: "A tool reaches the outside only through AgentDeps.",
+	},
+	{
+		from: "src/channels/",
+		mayNotImport: ["src/worker", "src/auth/", "src/agent/"],
+		why: "A channel carries messages and knows nothing about the agent.",
+	},
+	{
+		from: "src/auth/",
+		mayNotImport: ["src/worker", "src/channels/", "src/agent/"],
+		why: "Sign-in knows nothing about the agent.",
+	},
+];
+
+const named = (node: ts.Node, object: string, property: string) =>
+	ts.isPropertyAccessExpression(node) &&
+	ts.isIdentifier(node.expression) &&
+	node.expression.text === object &&
+	node.name.text === property;
+
+const calls = (node: ts.Node, methods: string[]) =>
+	ts.isCallExpression(node) &&
+	ts.isPropertyAccessExpression(node.expression) &&
+	methods.includes(node.expression.name.text);
+
+const SITES: Site[] = [
+	{
+		what: "a signal() call",
+		only: ["src/agent/actor.ts"],
+		why: "Pi does not check who sends a signal. Send it through signalAs.",
+		matches: (node) => calls(node, ["signal"]),
+	},
+	{
+		what: "the D1 binding",
+		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts"],
+		why: "D1 holds only the sign-in tables and the Telegram link. User state lives in the Durable Object.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "DB",
+	},
+	{
+		what: "a fetch() call",
+		only: ["src/channels/"],
+		why: "Outgoing requests leave through a channel or a client module at the edge.",
+		matches: (node) =>
+			ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "fetch",
+	},
+	{
+		what: "Date.now",
+		only: ["src/agent/user-agent.ts", "src/auth/"],
+		why: "Rules take `now` as an argument, so a test can set the clock.",
+		matches: (node) => named(node, "Date", "now"),
+	},
+	{
+		what: "an alarm write",
+		only: ["src/agent/user-agent.ts"],
+		why: "One place computes the next alarm, so one write cannot undo another.",
+		matches: (node) => calls(node, ["setAlarm", "deleteAlarm"]),
+	},
+	{
+		what: "a timer",
+		only: [],
+		why: "A timer dies when the Durable Object is evicted. Wait with the alarm or a Pi sleep.",
+		matches: (node) =>
+			ts.isCallExpression(node) &&
+			ts.isIdentifier(node.expression) &&
+			["setTimeout", "setInterval"].includes(node.expression.text),
+	},
+	{
+		what: "a random value outside api.memo",
+		only: ["src/agent/user-agent.ts", "src/auth/"],
+		why: "A tool or task phase can rerun. Pass the value through api.memo so the rerun gets the same one.",
+		matches: (node) =>
+			(named(node, "crypto", "randomUUID") || named(node, "Math", "random")) &&
+			ts.findAncestor(node, (ancestor) => calls(ancestor, ["memo"])) === undefined,
+	},
+	{
+		what: "a submit() without a requestId",
+		only: [],
+		why: "A retried message with no requestId runs the model twice.",
+		matches: (node) =>
+			calls(node, ["submit"]) &&
+			ts.isCallExpression(node) &&
+			!node.arguments.some(
+				(argument) =>
+					ts.isObjectLiteralExpression(argument) &&
+					argument.properties.some((property) => property.name?.getText() === "requestId"),
+			),
+	},
+	{
+		what: "JSON parsing",
+		only: [
+			"src/worker.ts",
+			"src/channels/",
+			"src/agent/memory/workstreams.ts",
+			"src/agent/routines/routines.ts",
+		],
+		why: "Outside data becomes a typed value once, at the edge or where a module reads its own rows.",
+		matches: (node) => named(node, "JSON", "parse") || calls(node, ["json"]),
+	},
+	{
+		what: "the R2 bucket",
+		only: ["src/worker.ts"],
+		why: "Files are stored where the upload is authorized.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "FILES",
+	},
+	{
+		what: "a secret binding",
+		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts", "src/agent/harness.ts"],
+		why: "A secret is read where a client is built. It never reaches a tool, a task or the model.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && /(TOKEN|SECRET|KEY)$/.test(node.name.text),
+	},
+	{
+		what: "schema DDL",
+		only: ["src/agent/db.ts"],
+		why: "The Durable Object schema changes only through a numbered migration.",
+		matches: (node) =>
+			(ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) &&
+			/\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX)\b/.test(node.getText()),
+	},
+	{
+		what: "deleteAll()",
+		only: [],
+		why: "It erases everything the owner's Durable Object holds.",
+		matches: (node) => calls(node, ["deleteAll"]),
+	},
+	{
+		what: "an error stack",
+		only: [],
+		why: "A stack trace sent to a caller or a model leaks internals.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "stack",
+	},
+	{
+		what: "a dynamic import()",
+		only: [],
+		why: "Import at the top of the file, so the layer rules see every dependency.",
+		matches: (node) => ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword,
+	},
+];
+
+const allow = JSON.parse(readFileSync(ALLOW_FILE, "utf8")) as Allow;
+const under = (file: string, prefixes: string[]) => prefixes.some((prefix) => file.startsWith(prefix));
+
+function sourceFiles(dir: string): string[] {
+	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) return entry.name.startsWith(".") ? [] : sourceFiles(path);
+		return /\.tsx?$/.test(entry.name) ? [path] : [];
+	});
+}
+
+function everyNode(source: ts.SourceFile, visit: (node: ts.Node) => void): void {
+	const walk = (node: ts.Node) => {
+		visit(node);
+		for (const child of node.getChildren(source)) walk(child);
+	};
+	walk(source);
+}
+
+function comments(source: ts.SourceFile): Map<number, string> {
+	const text = source.getFullText();
+	const found = new Map<number, string>();
+	const collect = (ranges: ts.CommentRange[] | undefined) => {
+		for (const range of ranges ?? []) found.set(range.pos, text.slice(range.pos, range.end));
+	};
+	everyNode(source, (node) => {
+		if (node.kind === ts.SyntaxKind.JsxText) return;
+		collect(ts.getLeadingCommentRanges(text, node.getFullStart()));
+		collect(ts.getTrailingCommentRanges(text, node.getEnd()));
+	});
+	return found;
+}
+
+function importedPath(file: string, specifier: string): string {
+	return specifier.startsWith(".") ? normalize(join(dirname(file), specifier)) : specifier;
+}
+
+function isCast(node: ts.Node): boolean {
+	if (ts.isTypeAssertionExpression(node)) return true;
+	return ts.isAsExpression(node) && !(ts.isTypeReferenceNode(node.type) && node.type.getText() === "const");
+}
+
+function check(file: string): Violation[] {
+	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+	const violations: Violation[] = [];
+	const report = (pos: number, message: string) =>
+		violations.push({ file, line: source.getLineAndCharacterOfPosition(pos).line + 1, message });
+
+	const kept = new Set(allow.comments[file] ?? []);
+	for (const [pos, comment] of comments(source))
+		if (!kept.has(comment))
+			report(
+				pos,
+				`comment: ${comment.split("\n")[0]} Delete it, or encode the constraint in a type or a test. A comment about something this repo cannot change goes in ${ALLOW_FILE}.`,
+			);
+
+	const layers = LAYERS.filter((layer) => file.startsWith(layer.from));
+	const shipped = under(file, ["src/", "web/src/"]);
+	let casts = 0;
+	everyNode(source, (node) => {
+		if (
+			(ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) &&
+			STEP_LABEL.test(node.text.replace(/^#/, ""))
+		)
+			report(
+				node.getStart(source),
+				`name "${node.text}" carries a plan step id. Name it after what it holds.`,
+			);
+		const specifier =
+			(ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) ||
+			(ts.isExportDeclaration(node) && !node.isTypeOnly)
+				? node.moduleSpecifier
+				: undefined;
+		if (specifier !== undefined && ts.isStringLiteral(specifier)) {
+			const target = importedPath(file, specifier.text);
+			for (const layer of layers)
+				if (under(target, layer.mayNotImport))
+					report(node.getStart(source), `${layer.from} may not import ${target}. ${layer.why}`);
+		}
+		if (file.startsWith("src/"))
+			for (const site of SITES)
+				if (site.matches(node) && !under(file, site.only))
+					report(
+						node.getStart(source),
+						site.only.length === 0
+							? `${site.what} is not allowed in src/. ${site.why}`
+							: `${site.what} belongs in ${site.only.join(", ")}. ${site.why}`,
+					);
+		if (shipped && isCast(node)) casts += 1;
+	});
+
+	const allowedCasts = allow.casts[file] ?? 0;
+	if (shipped && casts > allowedCasts)
+		report(
+			0,
+			`${casts} type casts, ${allowedCasts} allowed. Parse the value at the boundary and return the type.`,
+		);
+	if (shipped && casts < allowedCasts)
+		report(0, `${casts} type casts, ${allowedCasts} allowed. Lower the number in ${ALLOW_FILE} to ${casts}.`);
+
+	const baseName = (file.split("/").pop() ?? "").replace(/\..*$/, "");
+	if (STEP_LABEL.test(baseName)) report(0, "file name carries a plan step id. Name it after what it holds.");
+	return violations;
+}
+
+function inexactVersions(): Violation[] {
+	const manifest = JSON.parse(readFileSync("package.json", "utf8")) as Record<string, Record<string, string>>;
+	return ["dependencies", "devDependencies"].flatMap((group) =>
+		Object.entries(manifest[group] ?? {})
+			.filter(([, version]) => !EXACT_VERSION.test(version))
+			.map(([name, version]) => ({
+				file: "package.json",
+				line: 1,
+				message: `${name} is "${version}". Pin the exact version.`,
+			})),
+	);
+}
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+function durableObjectMigrations(): Record<string, string> {
+	const source = ts.createSourceFile(
+		DURABLE_OBJECT_SCHEMA,
+		readFileSync(DURABLE_OBJECT_SCHEMA, "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+	);
+	const constants = new Map<string, ts.Expression>();
+	for (const statement of source.statements)
+		if (ts.isVariableStatement(statement))
+			for (const declaration of statement.declarationList.declarations)
+				if (ts.isIdentifier(declaration.name) && declaration.initializer !== undefined)
+					constants.set(declaration.name.text, declaration.initializer);
+	const list = constants.get("MIGRATIONS");
+	if (list === undefined || !ts.isArrayLiteralExpression(list)) return {};
+	return Object.fromEntries(
+		list.elements.map((element, index) => [
+			`${DURABLE_OBJECT_SCHEMA}#${index + 1}`,
+			hash((constants.get(element.getText()) ?? element).getText()),
+		]),
+	);
+}
+
+function changedMigrations(): Violation[] {
+	const shipped = {
+		...durableObjectMigrations(),
+		...Object.fromEntries(
+			readdirSync(D1_MIGRATIONS).map((name) => [
+				`${D1_MIGRATIONS}/${name}`,
+				hash(readFileSync(join(D1_MIGRATIONS, name), "utf8")),
+			]),
+		),
+	};
+	const names = new Set([...Object.keys(shipped), ...Object.keys(allow.migrations)]);
+	return [...names].flatMap((name) => {
+		const [recorded, current] = [allow.migrations[name], shipped[name]];
+		if (recorded === current) return [];
+		const message =
+			recorded === undefined
+				? `${name} is new. Record "${current}" for it in ${ALLOW_FILE} in the commit that adds it.`
+				: `${name} changed or was removed after it shipped. A deployed database has already run it. Add a new migration.`;
+		return [{ file: name.split("#")[0] ?? name, line: 1, message }];
+	});
+}
+
+const files = ROOTS.flatMap(sourceFiles);
+const violations = [...files.flatMap(check), ...inexactVersions(), ...changedMigrations()];
+for (const file of [...Object.keys(allow.comments), ...Object.keys(allow.casts)])
+	if (!files.includes(file))
+		violations.push({ file: ALLOW_FILE, line: 1, message: `lists ${file}, which no longer exists.` });
+
+for (const { file, line, message } of violations) console.error(`${file}:${line} ${message}`);
+if (violations.length > 0) {
+	console.error(`guard: ${violations.length} violation(s)`);
+	process.exit(1);
+}
+console.log(`guard: ${files.length} files clean`);

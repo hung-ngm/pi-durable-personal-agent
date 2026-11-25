@@ -14,5 +14,52 @@
 			"!.claude"
 		]
 	},
-	"formatter": { "indentStyle": "tab", "lineWidth": 110 }
+	"formatter": {
+		"indentStyle": "tab",
+		"lineWidth": 110
+	},
+	"linter": {
+		"rules": {
+			"style": {
+				"noParameterAssign": "error"
+			},
+			"suspicious": {
+				"noConsole": "error",
+				"noEvolvingTypes": "error",
+				"noImportCycles": "error",
+				"noFocusedTests": "error",
+				"noSkippedTests": "error",
+				"noExportsInTest": "error",
+				"noDuplicateTestHooks": "error",
+				"noMisplacedAssertion": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error",
+				"useExhaustiveSwitchCases": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["scripts/**", "test/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/**", "web/**"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noNodejsModules": "error"
+					}
+				}
+			}
+		}
+	]
 }

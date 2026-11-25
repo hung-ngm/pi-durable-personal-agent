@@ -1,11 +1,34 @@
 {
   "extraKnownMarketplaces": {
-    "cursor-plugins": { "source": { "source": "github", "repo": "cursor/plugins" } },
-    "cloudflare": { "source": { "source": "github", "repo": "cloudflare/skills" } }
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
+    },
+    "cloudflare": {
+      "source": {
+        "source": "github",
+        "repo": "cloudflare/skills"
+      }
+    }
   },
   "enabledPlugins": {
     "pstack@cursor-plugins": true,
     "mattpocock-skills@claude-plugins-official": true,
     "cloudflare@cloudflare": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|Write|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/pre-tool.ts\""
+          }
+        ]
+      }
+    ]
   }
 }
