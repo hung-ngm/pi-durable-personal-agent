@@ -21,11 +21,11 @@ import { type PersonalInfo, updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
 import { type Memory, readMemory } from "./memory/recall";
 import {
-	type ForgetInput,
-	type ForgetResult,
+	type ForgetWorkstreamInput,
+	type ForgetWorkstreamResult,
 	forgetWorkstream,
-	type SaveInput,
-	type SaveResult,
+	type SaveWorkstreamInput,
+	type SaveWorkstreamResult,
 	saveWorkstream,
 } from "./memory/workstreams";
 import type { Mode } from "./modes";
@@ -272,21 +272,23 @@ export class UserAgent extends DurableObject<Env> {
 		return updatePersonalInfo(this.#db, info);
 	}
 
-	async saveFact(id: string | null, text: string): Promise<FactResult> {
-		return id === null
-			? addFact(this.#db, crypto.randomUUID().slice(0, 8), text, this.now())
-			: replaceFact(this.#db, id, text, this.now());
+	async addFact(text: string): Promise<FactResult> {
+		return addFact(this.#db, crypto.randomUUID().slice(0, 8), text, this.now());
+	}
+
+	async replaceFact(id: string, text: string): Promise<FactResult> {
+		return replaceFact(this.#db, id, text, this.now());
 	}
 
 	async forgetFact(id: string): Promise<boolean> {
 		return forgetFact(this.#db, id);
 	}
 
-	async saveWorkstream(input: SaveInput, operationId: string): Promise<SaveResult> {
+	async saveWorkstream(input: SaveWorkstreamInput, operationId: string): Promise<SaveWorkstreamResult> {
 		return saveWorkstream(this.#db, input, `web:${operationId}`, this.now());
 	}
 
-	async forgetWorkstream(input: ForgetInput, operationId: string): Promise<ForgetResult> {
+	async forgetWorkstream(input: ForgetWorkstreamInput, operationId: string): Promise<ForgetWorkstreamResult> {
 		return forgetWorkstream(this.#db, input, `web:${operationId}`, this.now());
 	}
 

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-	CHANGED,
-	CHANGED_OR_FORGOTTEN,
-	FULL,
+	FORGET_CONFLICT,
 	findWorkstreams,
 	forgetWorkstream,
-	parseSave,
+	MEMORY_FULL,
+	parseWorkstreamSave,
 	readWorkstream,
 	recallWorkstreams,
+	SAVE_CONFLICT,
 	saveWorkstream,
 	type WorkstreamContent,
 } from "../src/agent/memory/workstreams";
@@ -90,7 +90,7 @@ describe("workstream memory", () => {
 		expect(await save("trip", 0, content, "a:1")).toMatchObject({ ok: true, record: { revision: 1 } });
 		const corrected = { ...content, notes: "Aisle seat, not window." };
 		expect(await save("trip", 1, corrected, "a:2")).toMatchObject({ ok: true, record: { revision: 2 } });
-		expect(await save("trip", 1, content, "b:1")).toEqual({ ok: false, error: CHANGED_OR_FORGOTTEN });
+		expect(await save("trip", 1, content, "b:1")).toEqual({ ok: false, error: SAVE_CONFLICT });
 		expect((await db((d) => readWorkstream(d, "trip")))?.content.notes).toBe("Aisle seat, not window.");
 	});
 
@@ -99,7 +99,7 @@ describe("workstream memory", () => {
 		const first = await save("rerun", 0, content, "c:1");
 		expect(await save("rerun", 0, content, "c:1")).toEqual(first);
 		await save("rerun", 1, { ...content, nextStep: "Book it." }, "c:2");
-		expect(await save("rerun", 0, content, "c:1")).toEqual({ ok: false, error: CHANGED_OR_FORGOTTEN });
+		expect(await save("rerun", 0, content, "c:1")).toEqual({ ok: false, error: SAVE_CONFLICT });
 	});
 
 	it("lets one of two updates at the same revision win", async () => {
@@ -110,7 +110,7 @@ describe("workstream memory", () => {
 			save("race", 1, { ...content, notes: "second" }, "d:2"),
 		]);
 		expect(results.filter((result) => result.ok)).toHaveLength(1);
-		expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, error: CHANGED_OR_FORGOTTEN }]);
+		expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, error: SAVE_CONFLICT }]);
 		expect((await db((d) => readWorkstream(d, "race")))?.revision).toBe(2);
 	});
 
@@ -126,18 +126,18 @@ describe("workstream memory", () => {
 	it("forgets only at the current revision, forgets twice, and refuses a save for a forgotten id", async () => {
 		await reset();
 		await save("gone", 0, content, "f:1");
-		expect(await forget("gone", 0, "f:2")).toEqual({ ok: false, error: CHANGED });
+		expect(await forget("gone", 0, "f:2")).toEqual({ ok: false, error: FORGET_CONFLICT });
 		expect(await forget("gone", 1, "f:3")).toEqual({ ok: true, forgotten: true });
 		expect(await forget("gone", 1, "f:4")).toEqual({ ok: true, forgotten: true });
 		expect(await db((d) => readWorkstream(d, "gone"))).toBeNull();
-		expect(await save("gone", 0, content, "f:5")).toEqual({ ok: false, error: CHANGED_OR_FORGOTTEN });
-		expect(await save("gone", 2, content, "f:6")).toEqual({ ok: false, error: CHANGED_OR_FORGOTTEN });
+		expect(await save("gone", 0, content, "f:5")).toEqual({ ok: false, error: SAVE_CONFLICT });
+		expect(await save("gone", 2, content, "f:6")).toEqual({ ok: false, error: SAVE_CONFLICT });
 	});
 
 	it("blocks a delayed create for an id forgotten before it was saved", async () => {
 		await reset();
 		expect(await forget("never-saved", 0, "g:1")).toEqual({ ok: true, forgotten: true });
-		expect(await save("never-saved", 0, content, "g:2")).toEqual({ ok: false, error: CHANGED_OR_FORGOTTEN });
+		expect(await save("never-saved", 0, content, "g:2")).toEqual({ ok: false, error: SAVE_CONFLICT });
 	});
 
 	it("caps memory at 100 records and pages through them", async () => {
@@ -166,20 +166,24 @@ describe("workstream memory", () => {
 		const status = await db((d) => findWorkstreams(d, { query: "status" }));
 		expect(status.items).toEqual([]);
 
-		expect(await save("one-too-many", 0, content, "h:100")).toEqual({ ok: false, error: FULL });
+		expect(await save("one-too-many", 0, content, "h:100")).toEqual({ ok: false, error: MEMORY_FULL });
 		await forget("record-0", 1, "h:101");
 		expect(await save("one-too-many", 0, content, "h:102")).toMatchObject({ ok: true });
 	});
 
 	it("refuses notes of 3,001 characters", () => {
-		const result = parseSave({
+		const result = parseWorkstreamSave({
 			id: "long",
 			expectedRevision: 0,
 			content: { ...content, notes: "x".repeat(3_001) },
 		});
 		expect(result.ok).toBe(false);
 		expect(
-			parseSave({ id: "long", expectedRevision: 0, content: { ...content, notes: "x".repeat(3_000) } }).ok,
+			parseWorkstreamSave({
+				id: "long",
+				expectedRevision: 0,
+				content: { ...content, notes: "x".repeat(3_000) },
+			}).ok,
 		).toBe(true);
 	});
 });

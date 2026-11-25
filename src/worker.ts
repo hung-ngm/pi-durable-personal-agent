@@ -2,7 +2,7 @@ import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
 import { parsePersonalInfo } from "./agent/memory/personal-info";
 import { parseFact } from "./agent/memory/profile";
-import { parseForget, parseSave } from "./agent/memory/workstreams";
+import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/workstreams";
 import type { UserAgent } from "./agent/user-agent";
 import { getAuth, sessionOwner } from "./auth/auth";
 import { AUTH_ROUTES } from "./auth/options";
@@ -14,60 +14,58 @@ export { Sandbox } from "./sandbox/sandbox-do";
 
 const unauthorized = () => new Response("Unauthorized", { status: 401 });
 
-const OPERATION_ID = /^[A-Za-z0-9-]{1,64}$/;
+const OPERATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
-async function body(request: Request): Promise<Record<string, unknown>> {
+async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
 	const value: unknown = await request.json().catch(() => null);
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 		? (value as Record<string, unknown>)
 		: {};
 }
 
-function invalid(result: Parsed<unknown> & { ok: false }): Response {
+function badRequest(result: Parsed<unknown> & { ok: false }): Response {
 	return Response.json({ error: result.error }, { status: 400 });
 }
 
-async function memoryWrite(
+async function writeMemory(
 	request: Request,
 	path: string,
 	agent: DurableObjectStub<UserAgent>,
 ): Promise<Response> {
 	const method = request.method;
 	if (path === "/api/memory/personal-info" && method === "PUT") {
-		const info = parsePersonalInfo(await body(request));
-		return info.ok ? Response.json(await agent.setPersonalInfo(info.value)) : invalid(info);
+		const info = parsePersonalInfo(await readJsonObject(request));
+		return info.ok ? Response.json(await agent.setPersonalInfo(info.value)) : badRequest(info);
 	}
-	const fact = /^\/api\/memory\/profile(?:\/([A-Za-z0-9-]{1,64}))?$/.exec(path);
-	if (fact !== null) {
-		const id = fact[1] ?? null;
-		if (method === "DELETE" && id !== null)
-			return (await agent.forgetFact(id))
-				? Response.json({ forgotten: true })
-				: new Response("Not found", { status: 404 });
-		if ((method === "POST" && id === null) || (method === "PUT" && id !== null)) {
-			const text = parseFact(await body(request));
-			if (!text.ok) return invalid(text);
-			const result = await agent.saveFact(id, text.value);
-			if (result.kind === "saved") return Response.json(result.fact);
-			return Response.json({ error: result.message }, { status: result.kind === "missing" ? 404 : 409 });
-		}
+	const factId = /^\/api\/memory\/profile\/([A-Za-z0-9-]{1,64})$/.exec(path)?.[1];
+	if (factId !== undefined && method === "DELETE")
+		return (await agent.forgetFact(factId))
+			? Response.json({ forgotten: true })
+			: new Response("Not found", { status: 404 });
+	if ((path === "/api/memory/profile" && method === "POST") || (factId !== undefined && method === "PUT")) {
+		const text = parseFact(await readJsonObject(request));
+		if (!text.ok) return badRequest(text);
+		const result =
+			factId === undefined ? await agent.addFact(text.value) : await agent.replaceFact(factId, text.value);
+		if (result.kind === "saved") return Response.json(result.fact);
+		return Response.json({ error: result.message }, { status: result.kind === "missing" ? 404 : 409 });
 	}
 	const workstream = /^\/api\/memory\/workstreams\/([a-z0-9-]{1,80})$/.exec(path)?.[1];
 	if (workstream !== undefined && (method === "PUT" || method === "DELETE")) {
-		const { operationId, ...fields } = await body(request);
-		if (typeof operationId !== "string" || !OPERATION_ID.test(operationId))
+		const { operationId, ...fields } = await readJsonObject(request);
+		if (typeof operationId !== "string" || !OPERATION_ID_PATTERN.test(operationId))
 			return Response.json(
 				{ error: "operationId: expected 1 to 64 letters, digits or dashes" },
 				{ status: 400 },
 			);
 		if (method === "PUT") {
-			const input = parseSave({ ...fields, id: workstream });
-			if (!input.ok) return invalid(input);
+			const input = parseWorkstreamSave({ ...fields, id: workstream });
+			if (!input.ok) return badRequest(input);
 			const saved = await agent.saveWorkstream(input.value, operationId);
 			return saved.ok ? Response.json(saved.record) : Response.json({ error: saved.error }, { status: 409 });
 		}
-		const input = parseForget({ ...fields, id: workstream });
-		if (!input.ok) return invalid(input);
+		const input = parseWorkstreamForget({ ...fields, id: workstream });
+		if (!input.ok) return badRequest(input);
 		const forgotten = await agent.forgetWorkstream(input.value, operationId);
 		return forgotten.ok
 			? Response.json({ forgotten: true })
@@ -146,7 +144,7 @@ export default {
 		}
 		if (url.pathname.startsWith("/api/memory/")) {
 			if (request.headers.get("Origin") !== url.origin) return new Response("Forbidden", { status: 403 });
-			return memoryWrite(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
+			return writeMemory(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
 		}
 		if (url.pathname === "/api/chat") {
 			const origin = request.headers.get("Origin");

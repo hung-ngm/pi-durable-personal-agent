@@ -3,8 +3,8 @@ import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
 export const MAX_WORKSTREAMS = 100;
-const PAGE = 20;
-const INDEX = 8;
+const PAGE_SIZE = 20;
+const INDEX_SIZE = 8;
 
 const STATUSES = ["active", "waiting", "completed", "cancelled"] as const;
 export type WorkstreamStatus = (typeof STATUSES)[number];
@@ -27,20 +27,20 @@ export type WorkstreamRecord = {
 export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
 	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
 
-export const CHANGED_OR_FORGOTTEN =
+export const SAVE_CONFLICT =
 	"Workstream changed or was forgotten. Read it again and reconcile your update; use a new ID for a forgotten workstream.";
-export const FULL =
+export const MEMORY_FULL =
 	"Workstream memory is full (100 records). Ask which obsolete workstream to forget before adding another.";
-export const CHANGED = "Workstream changed. Read the current revision before forgetting it.";
+export const FORGET_CONFLICT = "Workstream changed. Read the current revision before forgetting it.";
 
-const Id = str({ minLength: 1, maxLength: 80, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" });
-const Status = oneOf(STATUSES);
-const Revision = int({ minimum: 0 });
+const IdSchema = str({ minLength: 1, maxLength: 80, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" });
+const StatusSchema = oneOf(STATUSES);
+const RevisionSchema = int({ minimum: 0 });
 
 const ContentSchema = obj({
 	title: str({ maxLength: 100 }),
 	objective: str({ maxLength: 500 }),
-	status: Status,
+	status: StatusSchema,
 	notes: str({ maxLength: 3_000 }),
 	nextStep: str({ maxLength: 300 }),
 	sources: arr(
@@ -53,17 +53,21 @@ const ContentSchema = obj({
 	),
 });
 
-export const SaveSchema = obj({ id: Id, expectedRevision: Revision, content: ContentSchema });
-export const ForgetSchema = obj({ id: Id, expectedRevision: Revision });
-export const ReadSchema = obj({ id: Id });
-export const FindSchema = obj({
+export const SaveWorkstreamSchema = obj({
+	id: IdSchema,
+	expectedRevision: RevisionSchema,
+	content: ContentSchema,
+});
+export const ForgetWorkstreamSchema = obj({ id: IdSchema, expectedRevision: RevisionSchema });
+export const ReadWorkstreamSchema = obj({ id: IdSchema });
+export const FindWorkstreamsSchema = obj({
 	query: opt(str({ maxLength: 200 })),
-	status: opt(Status),
+	status: opt(StatusSchema),
 	offset: opt(int({ minimum: 0 })),
 });
 
-export type SaveInput = { id: string; expectedRevision: number; content: WorkstreamContent };
-export type ForgetInput = { id: string; expectedRevision: number };
+export type SaveWorkstreamInput = { id: string; expectedRevision: number; content: WorkstreamContent };
+export type ForgetWorkstreamInput = { id: string; expectedRevision: number };
 
 function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
 	const fields = [
@@ -92,12 +96,12 @@ function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
 	return { ok: true, value: { ...(out as WorkstreamContent), sources } };
 }
 
-export const parseSave = parser(SaveSchema, (input) => {
+export const parseWorkstreamSave = parser(SaveWorkstreamSchema, (input) => {
 	const content = cleanContent(input.content as WorkstreamContent);
 	return content.ok ? { ok: true, value: { ...input, content: content.value } } : content;
 });
 
-export const parseForget = parser(ForgetSchema, (input) => ({ ok: true, value: input }));
+export const parseWorkstreamForget = parser(ForgetWorkstreamSchema, (input) => ({ ok: true, value: input }));
 
 type Row = {
 	id: string;
@@ -107,15 +111,15 @@ type Row = {
 	updated_at: number;
 };
 
-const record = (row: Row & { content: string }): WorkstreamRecord => ({
+const toRecord = (row: Row & { content: string }): WorkstreamRecord => ({
 	id: row.id,
 	revision: row.revision,
 	content: JSON.parse(row.content) as WorkstreamContent,
 	updatedAt: new Date(row.updated_at).toISOString(),
 });
 
-function summary(row: Row & { content: string }): WorkstreamSummary {
-	const { id, revision, content } = record(row);
+function toSummary(row: Row & { content: string }): WorkstreamSummary {
+	const { id, revision, content } = toRecord(row);
 	return {
 		id,
 		revision,
@@ -126,7 +130,7 @@ function summary(row: Row & { content: string }): WorkstreamSummary {
 	};
 }
 
-const LIVE =
+const SELECT_LIVE =
 	"SELECT id, revision, content, last_operation_id, updated_at FROM workstreams WHERE content IS NOT NULL";
 
 export async function findWorkstreams(
@@ -151,45 +155,48 @@ export async function findWorkstreams(
 		.map((field) => `json_extract(s.value, '$.${field}') ${match}`)
 		.join(" OR ")})`;
 	const rows = await db.all<Row & { content: string }>(
-		`${LIVE}
+		`${SELECT_LIVE}
 		AND (?2 IS NULL OR json_extract(content, '$.status') = ?2)
 		AND (?3 = '' OR id ${match} OR ${fields} OR ${sources})
-		ORDER BY updated_at DESC, id LIMIT ${PAGE + 1} OFFSET ?4`,
+		ORDER BY updated_at DESC, id LIMIT ${PAGE_SIZE + 1} OFFSET ?4`,
 		pattern,
 		status ?? null,
 		text,
 		offset,
 	);
-	return { items: rows.slice(0, PAGE).map(summary), nextOffset: rows.length > PAGE ? offset + PAGE : null };
+	return {
+		items: rows.slice(0, PAGE_SIZE).map(toSummary),
+		nextOffset: rows.length > PAGE_SIZE ? offset + PAGE_SIZE : null,
+	};
 }
 
 export async function recallWorkstreams(
 	db: Pick<Db, "all">,
 ): Promise<{ items: WorkstreamSummary[]; hasMore: boolean }> {
 	const rows = await db.all<Row & { content: string }>(
-		`${LIVE} AND json_extract(content, '$.status') IN ('active', 'waiting') ORDER BY updated_at DESC, id LIMIT ${INDEX + 1}`,
+		`${SELECT_LIVE} AND json_extract(content, '$.status') IN ('active', 'waiting') ORDER BY updated_at DESC, id LIMIT ${INDEX_SIZE + 1}`,
 	);
-	return { items: rows.slice(0, INDEX).map(summary), hasMore: rows.length > INDEX };
+	return { items: rows.slice(0, INDEX_SIZE).map(toSummary), hasMore: rows.length > INDEX_SIZE };
 }
 
 export async function listWorkstreams(db: Pick<Db, "all">): Promise<WorkstreamRecord[]> {
-	const rows = await db.all<Row & { content: string }>(`${LIVE} ORDER BY updated_at DESC, id`);
-	return rows.map(record);
+	const rows = await db.all<Row & { content: string }>(`${SELECT_LIVE} ORDER BY updated_at DESC, id`);
+	return rows.map(toRecord);
 }
 
 export async function readWorkstream(db: Pick<Db, "get">, id: string): Promise<WorkstreamRecord | null> {
-	const row = await db.get<Row & { content: string }>(`${LIVE} AND id = ?`, id);
-	return row === undefined ? null : record(row);
+	const row = await db.get<Row & { content: string }>(`${SELECT_LIVE} AND id = ?`, id);
+	return row === undefined ? null : toRecord(row);
 }
 
-export type SaveResult = { ok: true; record: WorkstreamRecord } | { ok: false; error: string };
+export type SaveWorkstreamResult = { ok: true; record: WorkstreamRecord } | { ok: false; error: string };
 
 export function saveWorkstream(
 	db: Db,
-	input: SaveInput,
+	input: SaveWorkstreamInput,
 	operationId: string,
 	now: number,
-): Promise<SaveResult> {
+): Promise<SaveWorkstreamResult> {
 	return db.transaction(async (tx) => {
 		const current = await tx.get<Row>(
 			"SELECT id, revision, content, last_operation_id, updated_at FROM workstreams WHERE id = ?",
@@ -197,16 +204,16 @@ export function saveWorkstream(
 		);
 		if (current !== undefined && current.last_operation_id === operationId) {
 			return current.content === null
-				? { ok: false, error: CHANGED_OR_FORGOTTEN }
-				: { ok: true, record: record({ ...current, content: current.content }) };
+				? { ok: false, error: SAVE_CONFLICT }
+				: { ok: true, record: toRecord({ ...current, content: current.content }) };
 		}
 		if ((current?.revision ?? 0) !== input.expectedRevision || current?.content === null)
-			return { ok: false, error: CHANGED_OR_FORGOTTEN };
+			return { ok: false, error: SAVE_CONFLICT };
 		if (current === undefined) {
 			const live =
 				(await tx.get<{ n: number }>("SELECT count(*) AS n FROM workstreams WHERE content IS NOT NULL"))?.n ??
 				0;
-			if (live >= MAX_WORKSTREAMS) return { ok: false, error: FULL };
+			if (live >= MAX_WORKSTREAMS) return { ok: false, error: MEMORY_FULL };
 		}
 		const saved: Row & { content: string } = {
 			id: input.id,
@@ -225,23 +232,23 @@ export function saveWorkstream(
 			saved.last_operation_id,
 			saved.updated_at,
 		);
-		return { ok: true, record: record(saved) };
+		return { ok: true, record: toRecord(saved) };
 	});
 }
 
-export type ForgetResult = { ok: true; forgotten: true } | { ok: false; error: string };
+export type ForgetWorkstreamResult = { ok: true; forgotten: true } | { ok: false; error: string };
 
 export function forgetWorkstream(
 	db: Db,
-	input: ForgetInput,
+	input: ForgetWorkstreamInput,
 	operationId: string,
 	now: number,
-): Promise<ForgetResult> {
+): Promise<ForgetWorkstreamResult> {
 	return db.transaction(async (tx) => {
 		const current = await tx.get<Row>("SELECT revision, content FROM workstreams WHERE id = ?", input.id);
 		if (current?.content === null) return { ok: true, forgotten: true };
 		if (current !== undefined && current.revision !== input.expectedRevision)
-			return { ok: false, error: CHANGED };
+			return { ok: false, error: FORGET_CONFLICT };
 		await tx.run(
 			`INSERT INTO workstreams (id, revision, content, last_operation_id, updated_at) VALUES (?, ?, NULL, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, content = NULL,

@@ -31,13 +31,13 @@ type RoutineRow = Omit<Routine, "timing"> & { timing: string };
 const SELECT_ROUTINE =
 	"SELECT id, title, instruction, timing, missed, status, next_run_at AS nextRunAt, failures FROM routines";
 
-function slotToRun(routine: Routine, now: number): number | undefined {
+function scheduledAtToStart(routine: Routine, now: number): number | undefined {
 	const dueAt = routine.nextRunAt ?? now;
 	if (now - dueAt <= MISSED_AFTER_MS) return dueAt;
 	return routine.missed === "run_once" ? latestRun(routine.timing, now) : undefined;
 }
 
-const parse = (row: RoutineRow): Routine => ({ ...row, timing: JSON.parse(row.timing) as Timing });
+const toRoutine = (row: RoutineRow): Routine => ({ ...row, timing: JSON.parse(row.timing) as Timing });
 
 export async function createRoutine(
 	db: Db,
@@ -58,11 +58,11 @@ export async function createRoutine(
 	);
 	const row = await db.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ?`, routine.id);
 	if (row === undefined) throw new Error(`Routine ${routine.id} was not stored`);
-	return parse(row);
+	return toRoutine(row);
 }
 
 export async function listRoutines(db: Db): Promise<Routine[]> {
-	return (await db.all<RoutineRow>(`${SELECT_ROUTINE} ORDER BY created_at`)).map(parse);
+	return (await db.all<RoutineRow>(`${SELECT_ROUTINE} ORDER BY created_at`)).map(toRoutine);
 }
 
 export async function deleteRoutine(db: Db, id: string): Promise<boolean> {
@@ -101,8 +101,8 @@ export function claimRunsToStart(db: Db, now: number): Promise<ClaimedRun[]> {
 			`${SELECT_ROUTINE} WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at`,
 			now,
 		);
-		for (const routine of due.map(parse)) {
-			const scheduledAt = slotToRun(routine, now);
+		for (const routine of due.map(toRoutine)) {
+			const scheduledAt = scheduledAtToStart(routine, now);
 			if (scheduledAt !== undefined) {
 				await tx.run(
 					"INSERT OR IGNORE INTO routine_runs (routine_id, scheduled_at, status) VALUES (?, ?, 'claimed')",

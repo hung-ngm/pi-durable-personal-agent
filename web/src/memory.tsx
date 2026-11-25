@@ -9,7 +9,7 @@ import type {
 } from "../../src/agent/memory/workstreams";
 import type { Routine } from "../../src/agent/routines/routines";
 
-type Data = Memory & { routines: Routine[] };
+type MemoryData = Memory & { routines: Routine[] };
 
 const LABELS: Record<keyof PersonalInfo, string> = {
 	firstName: "First name",
@@ -230,12 +230,12 @@ function WorkstreamCard({
 }
 
 export function MemoryPage() {
-	const [data, setData] = useState<Data>();
+	const [data, setData] = useState<MemoryData>();
 	const [error, setError] = useState<string>();
 
 	const load = useCallback(async () => {
 		const response = await fetch("/api/memory");
-		if (response.ok) setData((await response.json()) as Data);
+		if (response.ok) setData((await response.json()) as MemoryData);
 	}, []);
 
 	useEffect(() => {

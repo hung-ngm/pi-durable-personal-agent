@@ -20,9 +20,9 @@ const FIELDS = {
 type Field = keyof typeof FIELDS;
 export type PersonalInfo = Record<Field, string | null>;
 
-const NAMES = Object.keys(FIELDS) as Field[];
+const FIELD_NAMES = Object.keys(FIELDS) as Field[];
 
-export const EMPTY_PERSONAL_INFO = Object.fromEntries(NAMES.map((name) => [name, null])) as PersonalInfo;
+const EMPTY_PERSONAL_INFO = Object.fromEntries(FIELD_NAMES.map((name) => [name, null])) as PersonalInfo;
 
 const fieldSchema = (name: Field) =>
 	nullable(
@@ -32,14 +32,14 @@ const fieldSchema = (name: Field) =>
 	);
 
 const PersonalInfoSchema = obj(
-	Object.fromEntries(NAMES.map((name) => [name, fieldSchema(name)])) as Record<
+	Object.fromEntries(FIELD_NAMES.map((name) => [name, fieldSchema(name)])) as Record<
 		Field,
 		ReturnType<typeof fieldSchema>
 	>,
 );
 
 export const PersonalInfoPatchSchema = obj(
-	Object.fromEntries(NAMES.map((name) => [name, opt(fieldSchema(name))])) as Record<
+	Object.fromEntries(FIELD_NAMES.map((name) => [name, opt(fieldSchema(name))])) as Record<
 		Field,
 		ReturnType<typeof opt<ReturnType<typeof fieldSchema>>>
 	>,
@@ -57,7 +57,7 @@ function cleanField(name: Field, value: string | null): Parsed<string | null> {
 
 function cleanFields<T extends Partial<PersonalInfo>>(input: T): Parsed<T> {
 	const out: Partial<PersonalInfo> = {};
-	for (const name of NAMES) {
+	for (const name of FIELD_NAMES) {
 		const value = input[name];
 		if (value === undefined) continue;
 		const cleaned = cleanField(name, value);
@@ -75,7 +75,7 @@ export const parsePersonalInfoPatch = parser(PersonalInfoPatchSchema, (value) =>
 	return cleanFields(value as Partial<PersonalInfo>);
 });
 
-const COLUMNS = NAMES.join(", ");
+const COLUMNS = FIELD_NAMES.join(", ");
 
 export async function readPersonalInfo(db: Pick<Db, "get">): Promise<PersonalInfo> {
 	return (
@@ -84,16 +84,16 @@ export async function readPersonalInfo(db: Pick<Db, "get">): Promise<PersonalInf
 }
 
 export function hasPersonalInfo(info: PersonalInfo): boolean {
-	return NAMES.some((name) => info[name] !== null);
+	return FIELD_NAMES.some((name) => info[name] !== null);
 }
 
 export function updatePersonalInfo(db: Db, patch: Partial<PersonalInfo>): Promise<PersonalInfo> {
 	return db.transaction(async (tx) => {
 		const next = { ...(await readPersonalInfo(tx)), ...patch };
 		await tx.run(
-			`INSERT INTO personal_info (id, ${COLUMNS}) VALUES (1, ${NAMES.map(() => "?").join(", ")})
-			ON CONFLICT (id) DO UPDATE SET ${NAMES.map((name) => `${name} = excluded.${name}`).join(", ")}`,
-			...NAMES.map((name) => next[name]),
+			`INSERT INTO personal_info (id, ${COLUMNS}) VALUES (1, ${FIELD_NAMES.map(() => "?").join(", ")})
+			ON CONFLICT (id) DO UPDATE SET ${FIELD_NAMES.map((name) => `${name} = excluded.${name}`).join(", ")}`,
+			...FIELD_NAMES.map((name) => next[name]),
 		);
 		return next;
 	});

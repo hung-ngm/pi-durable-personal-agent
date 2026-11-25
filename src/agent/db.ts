@@ -2,7 +2,7 @@ import { DurableObjectSqliteDatabase } from "@earendil-works/chord/sqlite/cloudf
 
 export type Db = DurableObjectSqliteDatabase;
 
-const S4_SCHEMA = `
+const INITIAL_TABLES = `
 CREATE TABLE IF NOT EXISTS profile (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	text TEXT NOT NULL,
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 `;
 
-const DIRECT_MEMORY = `
+const MEMORY_SLOTS = `
 CREATE TABLE personal_info (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	firstName TEXT,
@@ -96,7 +96,7 @@ CREATE INDEX workstreams_updated ON workstreams (updated_at);
 DROP TABLE memory_proposals;
 `;
 
-const MIGRATIONS = [S4_SCHEMA, DIRECT_MEMORY];
+const MIGRATIONS = [INITIAL_TABLES, MEMORY_SLOTS];
 
 export async function openDb(
 	storage: ConstructorParameters<typeof DurableObjectSqliteDatabase>[0],
