@@ -77,7 +77,10 @@ Pin every version exactly.
 - The model sees only handles such as `{{vault:github}}`, never the values. A tool lists each handle with its kind, label, account hint, and origins.
 - A handle turns into its value in two places only: a browser autofill, and a request header leaving the sandbox. In both, the destination origin must be on the secret's allowlist. A handle in any other tool argument stays plain text.
 - Secret values are replaced with their handles in inbound messages, tool output, history, outgoing messages, approval requests, audit rows, and logs. The replacement runs when the text is written. Adding a secret does not clean older history.
-- The agent never takes a secret in chat. It sends a link to the vault page with the form prefilled, and the owner types the secret there.
+- The agent never takes a secret as a chat message. It asks for one with a setup request that names the kind, the handle, a label, and an origin, and holds no secret.
+- In web chat, a setup request shows a form in the conversation, with the handle and the origin filled in. The owner can change both. The form sends the secret to the server over HTTPS, outside the chat connection. The secret never reaches the model, the WebSocket, or stored history.
+- In Telegram, a setup request is a link to the vault page with the same form.
+- After a save, the conversation gets a message that names the handle and the origins, and the agent continues. The owner can dismiss a request instead.
 - The user can add or delete a secret but can never read one back in the UI. To change a secret, delete it and add it again.
 
 ### Browser
@@ -139,6 +142,9 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 - A vault secret never appears in model input, history, tool output, screenshots, or the sandbox.
 - Autofill refuses a page whose origin is not on the allowlist. A handle in any other tool argument reaches its destination as plain text.
 - No route and no tool returns a stored secret value.
+- After the owner saves a secret from the form in web chat, the value appears nowhere in model input, history, WebSocket frames, audit rows, or logs. The model's next turn sees the handle.
+- A setup request from a Telegram message produces a link and no form in web chat.
+- The route that adds a secret rejects a request without the owner's session.
 - A routine fires after eviction and follows its missed-run rule.
 - A crash during a send gives `outcome_unknown` with no retry.
 - A sandbox file survives a stop and restart.
