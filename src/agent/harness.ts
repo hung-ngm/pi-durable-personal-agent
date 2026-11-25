@@ -20,6 +20,8 @@ import { devTools } from "./tools/dev";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
+import { maskExtension } from "./vault/hooks";
+import type { Vault } from "./vault/vault";
 
 export type ModelAccess = { models: Models; model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
@@ -47,6 +49,7 @@ export type AgentDeps = {
 	routinesChanged(): Promise<void>;
 	approvalOpened(approval: Approval): Promise<void>;
 	approvalClosed(approval: Approval): Promise<void>;
+	vault: Vault;
 	devTools: boolean;
 };
 
@@ -101,11 +104,17 @@ export function buildRegistry(deps: AgentDeps) {
 			],
 		}),
 	);
-	const dev = deps.devTools ? devTools() : [];
+	const dev = deps.devTools ? devTools(deps) : [];
 	const tools = [...memoryTools(deps), ...routineTools(deps), ...ownerTools(deps), ...dev];
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
-	registry.install(approvalGate(deps));
+	registry.install(
+		maskExtension(
+			deps.vault.mask,
+			tools.map((tool) => tool.name),
+		),
+	);
+	registry.install(approvalGate({ ...deps, mask: deps.vault.mask }));
 	const toolsFor = (mode: Mode) =>
 		[...MODES[mode].tools, ...(mode === "chat" ? dev.map((tool) => tool.name) : [])].map((name) => {
 			const tool = tools.find((candidate) => candidate.name === name);

@@ -8,6 +8,7 @@ import {
 import { bool, obj } from "@earendil-works/pi-schema";
 import { recordBlocked, settleAudit, startAudit } from "../audit";
 import type { Db } from "../db";
+import type { Mask } from "../vault/mask";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
 import { actionHash, canonicalJson, riskOf } from "./policy";
 
@@ -18,6 +19,7 @@ export type GateDeps = {
 	now(): number;
 	approvalOpened(approval: Approval): Promise<void>;
 	approvalClosed(approval: Approval): Promise<void>;
+	mask: Mask;
 };
 
 const CUT_OFF = new Set(["interrupted", "restart_limit", "aborted", "abandoned"]);
@@ -46,7 +48,7 @@ export function approvalGate(deps: GateDeps) {
 					const start = {
 						key: auditKey(api.taskId),
 						action: call.name,
-						detail: canonicalJson(call.arguments),
+						detail: deps.mask(canonicalJson(call.arguments)),
 						startedAt: deps.now(),
 					};
 					if (risk === "audit") {
@@ -89,11 +91,11 @@ export function approvalGate(deps: GateDeps) {
 							{
 								key,
 								action: call.name,
-								detail: canonicalJson(call.arguments),
+								detail: deps.mask(canonicalJson(call.arguments)),
 								startedAt: deps.now(),
 								...(approvalId === undefined ? {} : { approvalId }),
 							},
-							outcome(result),
+							deps.mask(outcome(result)),
 						);
 						return undefined;
 					}
@@ -102,7 +104,7 @@ export function approvalGate(deps: GateDeps) {
 						: result.isError
 							? "failed"
 							: "succeeded";
-					await settleAudit(deps.db, key, status, outcome(result), deps.now());
+					await settleAudit(deps.db, key, status, deps.mask(outcome(result)), deps.now());
 					return undefined;
 				},
 			}),

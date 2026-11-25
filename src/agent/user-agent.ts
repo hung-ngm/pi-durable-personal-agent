@@ -60,6 +60,8 @@ import {
 	runRequestId,
 } from "./routines/routines";
 import { Answer } from "./tools/owner";
+import type { AddResult, AddVaultItem, VaultItem } from "./vault/types";
+import { Vault } from "./vault/vault";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -105,6 +107,7 @@ export class UserAgent extends DurableObject<Env> {
 	#main!: Conversation;
 	#reply!: ReplyTask;
 	#db!: Db;
+	#vault!: Vault;
 	#access!: ModelAccess;
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
@@ -139,6 +142,7 @@ export class UserAgent extends DurableObject<Env> {
 	async #open(): Promise<void> {
 		await this.#retryOpenOnFailure();
 		this.#db = await openDb(this.ctx.storage);
+		this.#vault = await Vault.open(this.#db, this.env.VAULT_MASTER_KEY);
 		this.#access = this.modelAccess();
 		const { models, model, thinkingLevel } = this.#access;
 		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel;
@@ -149,6 +153,7 @@ export class UserAgent extends DurableObject<Env> {
 				settle: (key, status, outcome) => settleAudit(this.#db, key, status, outcome, this.now()),
 			},
 			(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
+			this.#vault.mask,
 		);
 		const deps: AgentDeps = {
 			db: this.#db,
@@ -158,6 +163,7 @@ export class UserAgent extends DurableObject<Env> {
 			routinesChanged: () => this.#arm(),
 			approvalOpened: (approval) => this.#approvalOpened(approval),
 			approvalClosed: (approval) => this.#approvalClosed(approval),
+			vault: this.#vault,
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(deps);
@@ -218,7 +224,10 @@ export class UserAgent extends DurableObject<Env> {
 	async #sendToOwner(text: string): Promise<SendOutcome> {
 		const chatId = await this.#ownerChat();
 		if (chatId === null) return "telegram_not_linked";
-		const result = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel.send(chatId, text);
+		const result = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel.send(
+			chatId,
+			this.#vault.mask(text),
+		);
 		switch (result.kind) {
 			case "sent":
 				return "sent";
@@ -344,7 +353,7 @@ export class UserAgent extends DurableObject<Env> {
 			const minutes = Math.round(APPROVAL_TTL_MS / 60_000);
 			const sent = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).sendWithButtons(
 				chatId,
-				`Approve this action?\n\n${approvalText(approval)}\n\nNew messages wait until you decide. The request expires in ${minutes} minutes.`,
+				`Approve this action?\n\n${this.#vault.mask(approvalText(approval))}\n\nNew messages wait until you decide. The request expires in ${minutes} minutes.`,
 				[
 					{ text: "Approve", data: decisionData(approval.id, true) },
 					{ text: "Deny", data: decisionData(approval.id, false) },
@@ -366,7 +375,7 @@ export class UserAgent extends DurableObject<Env> {
 		await telegramClient(this.env.TELEGRAM_BOT_TOKEN).replaceText(
 			approval.telegramChat,
 			approval.telegramMessage,
-			`${approvalText(approval)}\n\n${CLOSED_LABEL[approval.status]}`,
+			`${this.#vault.mask(approvalText(approval))}\n\n${CLOSED_LABEL[approval.status]}`,
 		);
 	}
 
@@ -392,7 +401,7 @@ export class UserAgent extends DurableObject<Env> {
 			await this.#main.submit(
 				{
 					type: "input",
-					content: inbound.text,
+					content: this.#vault.mask(inbound.text),
 					requestId: inbound.id,
 					entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
 				},
@@ -406,14 +415,19 @@ export class UserAgent extends DurableObject<Env> {
 				actor,
 				this.#ownerId,
 				this.#harness,
-				{ taskId: question.taskId, token: Answer, key: question.id, value: { text: modelText(inbound) } },
+				{
+					taskId: question.taskId,
+					token: Answer,
+					key: question.id,
+					value: { text: this.#vault.mask(modelText(inbound)) },
+				},
 				context,
 			);
 			return;
 		}
 		await this.#admit(this.#main, {
 			requestId: inbound.id,
-			content: modelText(inbound),
+			content: this.#vault.mask(modelText(inbound)),
 			chatId: inbound.chatId,
 			entry: { inbound: inbound.id, channel: inbound.channel },
 		});
@@ -449,6 +463,21 @@ export class UserAgent extends DurableObject<Env> {
 
 	async routines(): Promise<Routine[]> {
 		return listRoutines(this.#db);
+	}
+
+	async vaultItems(): Promise<VaultItem[]> {
+		return this.#vault.list();
+	}
+
+	async addVaultItem(input: AddVaultItem): Promise<AddResult> {
+		const added = await this.#vault.add(input, crypto.randomUUID(), this.now());
+		if (!added.ok)
+			return { ok: false, status: added.status === 404 ? 400 : added.status, error: added.error };
+		return { ok: true, item: added.item, created: added.created };
+	}
+
+	async deleteVaultItem(name: string): Promise<boolean> {
+		return this.#vault.remove(name);
 	}
 
 	override async fetch(request: Request): Promise<Response> {
