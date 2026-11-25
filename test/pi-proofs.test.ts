@@ -1,0 +1,158 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+	createModels,
+	type FauxResponseStep,
+	fauxAssistantMessage,
+	fauxProvider,
+	fauxToolCall,
+	type Message,
+	type Context as RequestContext,
+} from "@earendil-works/pi-ai";
+import {
+	createRegistry,
+	defineExtension,
+	defineTool,
+	Harness,
+	type ToolRegistration,
+} from "@earendil-works/pi-durable";
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import { obj } from "@earendil-works/pi-schema";
+import { describe, expect, it } from "vitest";
+import { until } from "./helpers";
+
+const context = BACKGROUND_CONTEXT;
+
+type Seen = { tools: string[]; messages: Message[] };
+
+function offeredTools(request: RequestContext): string[] {
+	const names = new Set((request.tools ?? []).map((tool) => tool.name));
+	for (const message of request.messages) {
+		if (message.role !== "system") continue;
+		for (const tool of message.toolsRemoved ?? []) names.delete(tool.name);
+		for (const tool of message.toolsAdded ?? []) names.add(tool.name);
+	}
+	return [...names];
+}
+
+function scripted(calls: string[], seen: Seen[]) {
+	const faux = fauxProvider({ tokensPerSecond: 1_000 });
+	const step: FauxResponseStep = (request: RequestContext) => {
+		seen.push({ tools: offeredTools(request), messages: request.messages });
+		const name = calls.shift();
+		return name === undefined
+			? fauxAssistantMessage("done")
+			: fauxAssistantMessage([fauxToolCall(name, {})], { stopReason: "toolUse" });
+	};
+	faux.setResponses(Array.from({ length: 32 }, () => step));
+	const models = createModels();
+	models.setProvider(faux.provider);
+	return { models, model: { provider: faux.provider.id, modelId: faux.getModel().id } };
+}
+
+function toolResults(seen: Seen[]): string[] {
+	return seen
+		.flatMap((request) => request.messages)
+		.filter((message) => message.role === "toolResult")
+		.map((message) => message.content.map((part) => (part.type === "text" ? part.text : "")).join(""));
+}
+
+function registry(tools: ToolRegistration[]) {
+	const built = createRegistry();
+	built.install(defineExtension({ name: "proof", tools }));
+	return built;
+}
+
+const plain = (name: string, runs: string[]) =>
+	defineTool({
+		name,
+		description: name,
+		parameters: obj({}),
+		async execute() {
+			runs.push(name);
+			return { output: [{ type: "text", text: `${name} ran` }] };
+		},
+	});
+
+describe("Pi AgentState.tools", () => {
+	it("hides a tool left out of the list, refuses a call to it, and configure() applies the list to an existing conversation", async () => {
+		await runInDurableObject(env.USER_AGENT.getByName("proof-tools"), async (_instance, state) => {
+			const runs: string[] = [];
+			const seen: Seen[] = [];
+			const { models, model } = scripted(["hidden"], seen);
+			const visible = plain("visible", runs);
+			const hidden = plain("hidden", runs);
+			const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_tools_" });
+			const harness = await Harness.open(storage, { models, registry: registry([visible, hidden]) }, context);
+			harness.resume();
+
+			const existing = await harness.createConversation(
+				{ ownership: { kind: "ownerless" }, agent: { model } },
+				context,
+			);
+			const offered = async () => (await existing.agent(context)).tools.map((tool) => tool.name);
+			expect(await offered()).toEqual(["visible", "hidden"]);
+			await existing.configure({ tools: [visible] }, context);
+			expect(await offered()).toEqual(["visible"]);
+
+			await existing.submit({ type: "input", content: "go" }, context);
+			await until(() => seen.length >= 2);
+			expect(seen[0]?.tools).toEqual(["visible"]);
+			expect(runs).toEqual([]);
+			expect(toolResults(seen)).toEqual([expect.stringContaining("[error] Tool hidden is not available")]);
+			await harness.close(context);
+		});
+	});
+});
+
+describe("Pi api.memo", () => {
+	it("returns the first value when Pi reruns a replay-safe tool after a crash", async () => {
+		await runInDurableObject(env.USER_AGENT.getByName("proof-memo"), async (_instance, state) => {
+			const memos: string[] = [];
+			const seen: Seen[] = [];
+			const { models, model } = scripted(["work"], seen);
+			let block = true;
+			let started!: () => void;
+			const blocked = new Promise<void>((resolve) => {
+				started = resolve;
+			});
+			const work = defineTool({
+				name: "work",
+				description: "work",
+				parameters: obj({}),
+				replay: "safe",
+				async execute(_args, api, callContext) {
+					memos.push(await api.memo("operation", crypto.randomUUID(), callContext));
+					if (block) {
+						started();
+						await new Promise((_resolve, reject) =>
+							callContext.abortSignal?.addEventListener("abort", reject, { once: true }),
+						);
+					}
+					return { output: [{ type: "text", text: `operation ${memos.at(-1)}` }] };
+				},
+			});
+			const open = async () => {
+				const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_memo_" });
+				const harness = await Harness.open(storage, { models, registry: registry([work]) }, context);
+				harness.resume();
+				return harness;
+			};
+
+			const first = await open();
+			const conversation = await first.root(context, { agent: { model } });
+			await conversation.submit({ type: "input", content: "go" }, context);
+			await blocked;
+			await first.close(context);
+
+			block = false;
+			const second = await open();
+			await until(() => toolResults(seen).length > 0);
+			expect(memos).toHaveLength(2);
+			expect(memos[1]).toBe(memos[0]);
+			expect(toolResults(seen)).toEqual([`operation ${memos[0]}`]);
+			await second.close(context);
+		});
+	});
+});
