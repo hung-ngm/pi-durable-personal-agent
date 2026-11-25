@@ -194,14 +194,21 @@ Done. The live checks ran in `3523e8b`, and the first production deploy ran in A
 
 ### S2. Durable Object, Pi, AI Gateway, web chat
 
-- [ ] Depends on: S1, `CF_AIG_TOKEN`, gateway ids, `MODEL`.
-- [ ] Files: `src/agent/{user-agent,harness,alarm,intake}.ts`, `src/agent/db/`, `src/channels/web-socket.ts`, `web/` (chat page).
-- [ ] Change: `UserAgent` opens the harness in `blockConcurrencyWhile`, builds the registry inside the DO, owns the alarm through `armAlarm()`, accepts `Inbound` with dedupe, and streams `conversation.watch()` ops over a hibernating WebSocket.
-- [ ] Result: a message typed in the web page gets a streamed reply.
-- [ ] Unit: the same inbound id twice creates one submission. After `evictDurableObject` mid-turn, `runDurableObjectAlarm` finishes the turn. A reconnecting socket receives the current value.
-- [ ] Live: in `wrangler dev`, send "say hi", see streamed text. Restart `wrangler dev`, reload, history is still there.
-- [ ] Perf: time from send to first streamed token, measured in the browser. Fails if the DO adds more than 300 ms over a direct gateway call.
-- [ ] Auth is a dev stub here (fixed owner id). S3 replaces it.
+Code, unit tests and the local check are done. The production check waits on AI Gateway billing (see Result).
+
+- [x] Depends on: S1, `CF_AIG_TOKEN`, gateway ids, `MODEL`. `MODEL` is `claude-opus-5-5`, Anthropic Claude Opus 5.5 through Pi's `cloudflare-ai-gateway` provider. `AI_GATEWAY_ID` is `default`, which AI Gateway creates on the first authenticated request. Both are plain vars in `wrangler.jsonc`, with `AI_GATEWAY_ACCOUNT_ID`.
+- [x] Files: `src/agent/{user-agent,harness,alarm,intake}.ts`, `src/channels/web-socket.ts`, `src/worker.ts`, `web/` (Vite and React chat page), `test/{worker,chat.test,owner-token}.ts`, `vitest.config.ts`, `wrangler.jsonc` (`assets`), `.github/workflows/ci.yml` (builds `web/` before deploy).
+- [x] Change: `UserAgent` opens the harness in `blockConcurrencyWhile` with tables under the `pi_` prefix, builds the registry inside the DO, owns the alarm through `#arm()` (it reads `harness.wake()` fresh on every call, so a stale wake cannot overwrite a newer deadline), admits an `Inbound` with its id as the Pi `requestId`, and streams `conversation.watch()` ops over a hibernating WebSocket. Every open re-watches the sockets that survived hibernation.
+- [x] Settled: no `inbound_seen` table yet. Pi's `requestId` dedupe is durable and atomic with the submission, which is all S2 needs. S5 adds a host table only if decisions need one.
+- [x] Settled: an inbound message is placed as an `app.message` entry whose data names the inbound id and channel. The page keeps unsent and queued messages in an outbox, resends them with the same id after a reconnect, and drops each one once its entry appears.
+- [x] Settled: tests swap the model through `main: "./test/worker.ts"` in the vitest plugin. That Worker re-exports production code and overrides one method, `UserAgent.modelAccess()`, with Pi's faux provider. `wrangler.jsonc` stays the only config.
+- [x] Added: `DEV_OWNER_TOKEN`, a temporary secret. `POST /api/dev-session` trades it for an `HttpOnly`, `SameSite=Strict` cookie, and `/api/chat` requires the cookie and a same-origin `Origin`. Without it the production chat would be an open Opus endpoint billed to the owner. S3 deletes it.
+- [ ] Result: a message typed in the web page gets a streamed reply. Locally the full path runs, from socket to DO to Pi to AI Gateway, and the gateway answers `402 Insufficient unified billing credits`. The page shows that failure from `pi.live.runFailure` instead of hanging. A real reply needs Unified Billing credits, or a stored Anthropic key (BYOK), on the gateway.
+- [x] Unit: the same inbound id twice creates one submission. After `evictDurableObject` mid-turn, `runDurableObjectAlarm` finishes the turn. A reconnecting socket receives the current value. A socket without the owner cookie gets 401.
+- [ ] Live: in `wrangler dev`, send "say hi" and see streamed text. Done except the reply itself, which waits on billing. Restarting `wrangler dev` kept the history.
+- [ ] Prod: set `CF_AIG_TOKEN` and `DEV_OWNER_TOKEN` with `wrangler secret put`, push, then repeat the Live check against the production URL.
+- [ ] Perf: time from send to first streamed token, measured in the browser. Fails if the DO adds more than 300 ms over a direct gateway call. Waits on billing.
+- [x] Auth is a dev stub here (fixed owner id `owner`, proved by `DEV_OWNER_TOKEN`). S3 replaces it.
 
 ### S3. Sign-in and Telegram
 

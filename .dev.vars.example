@@ -10,6 +10,9 @@ KERNEL_API_KEY=
 # Cloudflare AI Gateway token, sent as cf-aig-authorization.  [step 2]
 CF_AIG_TOKEN=
 
+# Owner password for the web chat until S3 adds sign-in. Delete it in S3. Generate: openssl rand -hex 32  [step 2]
+DEV_OWNER_TOKEN=
+
 # Better Auth signing secret. Generate: openssl rand -base64 32  [step 3]
 BETTER_AUTH_SECRET=
 
@@ -41,7 +44,7 @@ BETTER_AUTH_URL=http://localhost:8787
 AI_GATEWAY_ACCOUNT_ID=
 AI_GATEWAY_ID=
 
-# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. anthropic/claude-sonnet-5-5.  [step 2]
+# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. claude-opus-5-5.  [step 2]
 MODEL=
 
 # The only email address that can sign up or receive a sign-in code.  [step 3]

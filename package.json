@@ -5,17 +5,29 @@
 	"type": "module",
 	"scripts": {
 		"dev": "wrangler dev",
+		"build": "vite build web",
 		"types": "wrangler types",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p web",
 		"lint": "biome check .",
 		"test": "vitest run",
-		"check": "bun run typecheck && bun run lint && bun run test"
+		"check": "bun run typecheck && bun run lint && bun run build && bun run test"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@cloudflare/vitest-plugin": "1.9.2",
+		"@types/react": "19.2.18",
+		"@types/react-dom": "19.2.7",
+		"@vitejs/plugin-react": "6.2.1",
 		"typescript": "5.9.3",
+		"vite": "8.1.7",
 		"vitest": "4.1.12",
 		"wrangler": "4.168.0"
+	},
+	"dependencies": {
+		"@earendil-works/chord": "1.6.0",
+		"@earendil-works/pi-ai": "1.6.0",
+		"@earendil-works/pi-durable": "1.6.0",
+		"react": "19.2.9",
+		"react-dom": "19.2.9"
 	}
 }

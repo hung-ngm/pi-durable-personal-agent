@@ -3,6 +3,9 @@
 	"files": {
 		"includes": [
 			"**/*.ts",
+			"**/*.tsx",
+			"**/*.css",
+			"!dist",
 			"**/*.json",
 			"**/*.jsonc",
 			"!worker-configuration.d.ts",
