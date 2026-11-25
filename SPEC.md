@@ -58,9 +58,14 @@ Pin every version exactly.
 
 ### Memory
 
-- The agent keeps a profile of the user and loads it on every turn.
-- The agent keeps up to 100 workstreams, which are notes about ongoing efforts.
-- The agent proposes memory changes. The user accepts or rejects each one.
+- The agent writes memory directly, with no approval step. It saves only reusable facts that the user states about themselves. It never saves third-party claims, secrets, or one-off preferences.
+- Memory has three slots:
+  - Personal Info is 11 optional form fields: first name, last name, email, phone, date of birth, two address lines, city, region, postal code, and country code.
+  - The profile is a list of separate stable facts and preferences.
+  - Workstreams are up to 100 records of ongoing work. Each record has an objective, a status, notes, a next step, sources, and a revision number. A forgotten workstream id cannot be used again.
+- On every chat turn the agent loads Personal Info, the profile, and an index of at most 8 active or waiting workstreams. It reads or searches the other workstreams with tools.
+- A routine run loads Personal Info and the profile. It sees no workstreams and cannot change memory.
+- The user can edit every slot on the Memory page.
 
 ### Scheduled work
 
