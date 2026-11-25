@@ -158,15 +158,11 @@ Built and proved in production. `src/integrations/exa.ts` holds the Exa client, 
 
 Perf baseline, one `web_search` call in production, 6 samples: 845, 1085, 1264, 1356, 1375, 1460 ms. A later run fails above 2,920 ms.
 
-#### S7b. Google link and read tools
+#### S7b. Google link and read tools (done)
 
-- [ ] Depends on: S7a, a Google OAuth client with the redirect URI `${BETTER_AUTH_URL}/api/auth/callback/google`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set.
-- [ ] Files: `src/auth/options.ts`, `src/integrations/google.ts`, `src/agent/tools/{gmail,calendar,contacts}.ts`, `src/agent/harness.ts`, `src/agent/modes.ts`, `src/worker.ts` (`/api/google`), `web/src/settings.tsx`, `scripts/guard.ts`, `test/google.test.ts`. A D1 migration only if `scripts/auth-migration.ts` reports a schema change.
-- [ ] Change: add the `google` provider with `accessType: "offline"`, `prompt: "select_account consent"`, `disableSignUp: true`, and the scopes above. Set `account.encryptOAuthTokens: true` and `account.accountLinking.allowDifferentEmails: true`, because the owner's Gmail address can differ from `OWNER_EMAIL`. Add `/api/auth/link-social`, `/api/auth/callback/google`, and `/api/auth/unlink-account` to `AUTH_ROUTES`. `/api/auth/sign-in/social` stays a 404. Build `deps.google` (D19) and the four read tools and `contacts_search`. The Settings tab shows the `GoogleLink` and has **Link Google** and **Unlink** buttons.
-- [ ] Unit, with Google faked at `fetch`, the token endpoint included: `deps.google` gets a token from a Durable Object with no session. This test runs first, because Better Auth 1.7.28 allows that path in source (`api/routes/account.mjs:313`) and nothing has run it. An expired token refreshes once and the call succeeds. Two 401 responses give a result that holds the settings link. Each read tool runs with no approval and no `audit` row. An email body with a card number reaches the model redacted and inside `<untrusted>`. `/api/google` rejects a request without the owner's session and never returns a token. `/api/auth/sign-in/social` returns 404.
-- [ ] Live: link the account in production, then ask for today's events and the newest email from one sender. Unlink, ask again, and get the settings link.
-- [ ] Perf: wall time of one `gmail_search` tool call with 10 results, measured as in S7a. `gmail_search` sends one list request and one metadata request for each result, so the number grows with `maxResults`.
-- [ ] Risk: with the OAuth consent screen in Testing status, a refresh token likely expires after 7 days. The README must say so and name the fix, which is to publish the app without verification.
+Built and proved in production. `src/integrations/google.ts` holds `googleClient(env, userId)`, the only caller of `getAccessToken` and `refreshToken`; the shared shapes are in `google-types.ts`. `googleFailure` in `src/agent/tools/google-result.ts` turns `unlinked` and `relink` into the settings link. `gmail.ts` and `calendar.ts` hold the read tools that S7c adds to. The Settings tab is `web/src/settings.tsx`, and `/api/google` returns the `GoogleLink`. The Google test fakes the token endpoint and links through the real `link-social` and callback routes, so S7c tests start linked the same way.
+
+Perf baseline, one `gmail_search` call with 10 results in production, 6 samples: 874, 903, 952, 956, 1022, 1260 ms. A later run fails above 2,520 ms.
 
 #### S7c. Google write tools (review-gated)
 
@@ -213,8 +209,6 @@ Perf baseline, one `web_search` call in production, 6 samples: 845, 1085, 1264, 
 
 ## Unproven
 
-- That `auth.api.getAccessToken` with a `userId` and no headers works inside the Durable Object on Better Auth 1.7.28. The source allows it. The first S7b test runs it.
-- That linking through `/api/auth/link-social` works while `/api/auth/sign-in/social` returns 404 (S7b).
 - That Gmail drops a second message with the same `Message-ID`. Nothing retries a send, so S7 does not rely on it (D22).
 - That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b).
 - That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
