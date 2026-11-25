@@ -65,6 +65,8 @@ Pin every version exactly.
 - The user taps **Approve** or **Deny** in the web app or on the bot's Telegram message.
 - An approval covers the exact action the user saw. If the arguments change, the agent must ask again.
 - An unanswered request expires after 30 minutes.
+- A pending request stays until the user decides it or it expires. A new message never cancels it or changes it.
+- A message sent while a request is pending in the same conversation waits. The agent reads the message after the decision or the expiry. The request tells the user that new messages wait.
 - Every risky action writes an audit row before it runs.
 
 ### Vault
@@ -127,6 +129,7 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 - A Telegram update from anyone except the linked user is dropped.
 - A risky tool pauses. The Durable Object is evicted. An approval resumes the tool, and the tool runs once with the original arguments.
 - A denied or expired request blocks the tool and writes an audit row.
+- A message sent while a request is pending leaves the request pending and gets its reply after the decision.
 - A signal from anyone except the user is refused.
 - A vault secret never appears in model input, history, tool output, screenshots, or the sandbox.
 - Autofill refuses a page whose origin is not on the allowlist.
