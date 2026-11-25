@@ -23,7 +23,6 @@ export type ClaimedRun = {
 	scheduledAt: number;
 	title: string;
 	instruction: string;
-	conversationId: ConversationId | null;
 };
 
 type RoutineRow = Omit<Routine, "timing"> & { timing: string };
@@ -83,16 +82,27 @@ export async function routineForConversation(
 	return db.get<{ title: string }>("SELECT title FROM routines WHERE conversation_id = ?", conversationId);
 }
 
-export async function setConversation(
+const SELECT_CONVERSATION = "SELECT conversation_id AS conversationId FROM routines WHERE id = ?";
+
+type ConversationRow = { conversationId: ConversationId | null };
+
+export function conversationOf(db: Db, routineId: string): Promise<ConversationRow | undefined> {
+	return db.get<ConversationRow>(SELECT_CONVERSATION, routineId);
+}
+
+export function keepFirstConversation(
 	db: Db,
 	routineId: string,
-	conversationId: ConversationId,
-): Promise<void> {
-	await db.run(
-		"UPDATE routines SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL",
-		conversationId,
-		routineId,
-	);
+	created: ConversationId,
+): Promise<ConversationId | undefined> {
+	return db.transaction(async (tx) => {
+		await tx.run(
+			"UPDATE routines SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL",
+			created,
+			routineId,
+		);
+		return (await tx.get<ConversationRow>(SELECT_CONVERSATION, routineId))?.conversationId ?? undefined;
+	});
 }
 
 export function claimRunsToStart(db: Db, now: number): Promise<ClaimedRun[]> {
@@ -119,7 +129,7 @@ export function claimRunsToStart(db: Db, now: number): Promise<ClaimedRun[]> {
 			);
 		}
 		return tx.all<ClaimedRun>(
-			`SELECT r.routine_id AS routineId, r.scheduled_at AS scheduledAt, t.title, t.instruction, t.conversation_id AS conversationId
+			`SELECT r.routine_id AS routineId, r.scheduled_at AS scheduledAt, t.title, t.instruction
 			 FROM routine_runs r JOIN routines t ON t.id = r.routine_id
 			 WHERE r.status = 'claimed' ORDER BY r.scheduled_at`,
 		);

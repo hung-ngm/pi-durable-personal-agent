@@ -75,6 +75,22 @@ describe("routines", () => {
 		expect((await routines()).map((r) => r.status)).toEqual(["done"]);
 	});
 
+	it("starts one task when the alarm and the cron watchdog overlap", async () => {
+		const at = new Date((await clock()) + MINUTE).toISOString();
+		await schedule(
+			{ title: "Water", instruction: "Remind the owner to drink water.", timing: { kind: "once", at } },
+			"Drink water.",
+			"Drink water again.",
+		);
+		await travel(MINUTE + 1_000);
+		await runInDurableObject(owner(), async (instance: UserAgent) => {
+			await Promise.all([instance.runAlarmIfLost(), instance.runAlarmIfLost()]);
+		});
+		await until(() => telegram.sent().includes("Drink water."));
+		await pause(500);
+		expect(telegram.sent()).not.toContain("Drink water again.");
+	});
+
 	it("skips runs missed during downtime under the skip rule", async () => {
 		await schedule(hourly("skip"), "should not run");
 		await afterDowntime(3 * HOUR + 10 * MINUTE);

@@ -32,15 +32,15 @@ import type { Mode } from "./modes";
 import { type ReplyInput, type ReplyTask, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import {
-	type ClaimedRun,
 	claimRunsToStart,
+	conversationOf,
+	keepFirstConversation,
 	listRoutines,
 	markStarted,
 	nextDueAt,
 	type Routine,
 	recordOutcome,
 	runRequestId,
-	setConversation,
 } from "./routines/routines";
 import { Answer } from "./tools/owner";
 
@@ -198,21 +198,26 @@ export class UserAgent extends DurableObject<Env> {
 		await conversation.configure({ model, thinkingLevel, tools }, context);
 	}
 
-	async #routineConversation(run: ClaimedRun): Promise<Conversation> {
-		if (run.conversationId !== null) {
-			const existing = await this.#harness.conversation(run.conversationId, context);
-			if (existing !== undefined) {
-				await this.#applyMode(existing, "routine");
-				return existing;
-			}
+	async #routineConversation(routineId: string): Promise<Conversation | undefined> {
+		const routine = await conversationOf(this.#db, routineId);
+		if (routine === undefined) return undefined;
+		const existing =
+			routine.conversationId === null
+				? undefined
+				: await this.#harness.conversation(routine.conversationId, context);
+		if (existing !== undefined) {
+			await this.#applyMode(existing, "routine");
+			return existing;
 		}
 		const { model, thinkingLevel } = this.#access;
 		const created = await this.#harness.createConversation(
 			{ ownership: { kind: "ownerless" }, agent: { model, thinkingLevel, tools: this.#toolsFor("routine") } },
 			context,
 		);
-		await setConversation(this.#db, run.routineId, created.id);
-		return created;
+		const kept = await keepFirstConversation(this.#db, routineId, created.id);
+		if (kept === undefined) return undefined;
+		if (kept === created.id) return created;
+		return (await this.#harness.conversation(kept, context)) ?? created;
 	}
 
 	async #startDueRuns(): Promise<void> {
@@ -220,7 +225,8 @@ export class UserAgent extends DurableObject<Env> {
 		if (runs.length === 0) return;
 		const chatId = await this.#ownerChat();
 		for (const run of runs) {
-			const conversation = await this.#routineConversation(run);
+			const conversation = await this.#routineConversation(run.routineId);
+			if (conversation === undefined) continue;
 			await this.#admit(conversation, {
 				requestId: runRequestId(run),
 				content: `Scheduled run of "${run.title}" for ${new Date(run.scheduledAt).toISOString()}.\n\n${run.instruction}`,
