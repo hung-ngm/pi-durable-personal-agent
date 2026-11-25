@@ -35,11 +35,16 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | --- | --- | --- | --- |
 | D6 | One `audit` table is both the audit log and the side-effect intent log. A row is inserted as `started` before the call. A `started` row found again for the same memo key means a crash mid-call, and it becomes `outcome_unknown`. | The audit row and the intent row are the same fact. | Two tables that must stay in sync. |
 | D8 | The model gets structured browser actions (navigate, snapshot, click, type, submit, fill_from_vault, screenshot), run through Kernel's HTTPS `playwright.execute`. | Arbitrary code cannot be classified as risky. An open CDP socket pins the DO and keeps the browser billing. | `@onkernel/browser-loop`. It needs Node and `sharp`. |
-| D9 | Vault values never enter the sandbox. Sandbox code sends the handle, and the outbound Worker swaps in the value only for a host on that secret's allowlist. | A vault secret must never appear in the sandbox. | Secrets as sandbox environment variables. |
+| D9 | Vault values never enter the sandbox. Sandbox code sends the handle in a request header, and the outbound Worker swaps in the value only for an origin on that secret's allowlist. It runs `mask()` over the headers and body of the response to a swapped request. | A vault secret must never appear in the sandbox. A host that echoes request headers would otherwise put the value in stdout, `/workspace`, and the R2 backup. | Secrets as sandbox environment variables. |
 | D10 | A new sandbox host is approved through a gated tool, `sandbox_allow_host`. Egress to an unknown host fails fast with 403. | One approval mechanism. | Holding the outbound request open until the owner answers. |
 | D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2. | Container snapshots expire after 30 days and never pick up a new image. | Snapshots as the only durable layer. |
+| D12 | A handle becomes a value in two sinks only: browser `fill_from_vault` and the sandbox outbound header swap. `openSecret(name, sink)` in `src/agent/vault/` is the only function that decrypts for use, and `scripts/guard.ts` allows only those two callers plus the localhost dev tool. | OpenInstinct never puts a value in a tool argument or result (`refs/NOTES.md`, surprise 3). A handle substituted into any argument would let an injected `send_email` carry a secret out. | Substituting `{{vault:name}}` in every tool argument. |
+| D13 | The allowlist is the approval. `fill_from_vault` is `"audit"` in `POLICY`, not `"approve"`. The sandbox header swap is no tool call, so the outbound Worker writes its own `audit` row, as the Telegram send does. | The approval hash covers `{tool, args}`, and a browser session id changes each task, so every login would need a tap and routines would stall. The value can only reach an origin the owner chose. | Approving each use. Remembered approvals per secret and origin, a second mechanism. |
+| D14 | One allowlist per secret, a sorted list of exact origins (`https://host[:port]`, no wildcards, `https` only). The browser compares the origin of the frame that receives the value. The sandbox compares the request origin. | One rule for both sinks. An iframe from another origin on an allowlisted page must not receive the value. | Host suffix matching. Separate browser and sandbox lists. |
+| D15 | One `vault_items` row per secret: `id`, `name` (unique slug, the handle), `kind` (`login`, `card`, `note`), `label`, `hint`, `origins` (canonical JSON), `ciphertext`, `created_at`. No update. The ciphertext is `v1.<iv>.<ciphertext and tag>` in base64url, AES-256-GCM through WebCrypto, with associated data `vault\0id\0name\0kind\0origins`. | Binding `name` and `origins` into the associated data makes a row with a widened allowlist or a swapped name fail to decrypt. The `v1` prefix leaves room for key rotation. | OpenInstinct's two tables, which one Durable Object does not need. Origins inside the payload, which the UI could not list without decrypting. |
+| D16 | `mask()` replaces each value with its handle at every edge of the Durable Object: inbound messages, `afterTool`, live tool output, outbound channel text, approval cards, audit rows, and logs. It matches the literal value and its JSON-escaped, URL-encoded, hex, and base64 forms, in one compiled pattern, longest first. The Durable Object builds the pattern on wake and after each add or delete. Only fields of 8 or more characters are matched. | The two sinks keep values out by design. `mask()` covers what comes back: a page that prints a password, a host that echoes a header, an owner who pastes a secret in chat. A 3-digit card code would match unrelated text. | Masking alone, with no sink rule. Masking short fields. |
 
-New DO tables: `vault_items`, `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
+New DO tables: `vault_items` (D15), `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
 
 **Risky tool flow.** A new risky tool needs only a `POLICY` entry in `src/agent/approvals/policy.ts`: `"approve"` gates it on the owner, and `"audit"` only records it. `approvalGate` in `src/agent/approvals/gate.ts` does the rest. It keys the approval and the `Decision` signal on the SHA-256 of canonical `{tool, args}`, memoizes a 30-minute deadline, notifies the owner on the web card and in Telegram, and blocks a denied or expired call. It is installed last in `buildRegistry`, so no later hook can rewrite arguments. A decision reaches `UserAgent.receive` as `{ kind: "decision" }` and goes through `signalAs`, the only caller of `harness.signal()` that `scripts/guard.ts` allows.
 
@@ -94,12 +99,20 @@ Built and proved in production. The git history holds the evidence. Telegram web
 
 ### S6. Vault (review-gated)
 
-- [ ] Depends on: `VAULT_MASTER_KEY`.
-- [ ] Files: `src/agent/vault/`, `web/` (vault page), hook wiring in `harness.ts`.
-- [ ] Change: AES-256-GCM items with per-item associated data. Handles look like `{{vault:name}}`. `mask()` covers the literal value and its JSON-escaped, URL-encoded, hex, and base64 forms, and runs before any truncation. It applies in `afterTool`, live tool output, outbound channel text, approval cards, audit rows, and logs. The UI can add and delete but has no read endpoint.
-- [ ] Unit: after a tool echoes a secret in each encoding, the value appears nowhere in model input, history, or tool output. No route returns a stored value. Using a secret requires approval. Decrypt fails with the wrong associated data.
-- [ ] Live: add a secret in the UI, ask "what is my github password", and confirm the reply and the stored history hold only the handle.
+S6 ships the store, the masking, and the tools that carry no value. The two sinks land with their consumers in S8 and S9.
+
+- [ ] Depends on: `VAULT_MASTER_KEY`, 32 random bytes in base64.
+- [ ] Files: `src/agent/vault/` (`crypto.ts`, `store.ts`, `mask.ts`), `src/agent/tools/vault.ts`, `src/agent/db.ts` (migration 4), `web/` (vault page), hook wiring in `harness.ts`, `scripts/guard.ts`.
+- [ ] Data shape (D15): `VaultItem = { id, name, kind, label, hint, origins }` is everything outside `src/agent/vault/` can hold. Payloads are `login { username, password }`, `card { number, name, expMonth, expYear, code, postalCode }`, and `note { value }`. `Sink = { kind: "browser" | "sandbox" | "dev", origin }`.
+- [ ] Change, store: `addItem`, `deleteItem`, `listItems`, and `openSecret(name, sink)`, which refuses an origin off the allowlist. The list query names its columns and never selects `ciphertext`. A password or a note shorter than 8 characters is rejected.
+- [ ] Change, mask (D16): `mask()` runs before any truncation at each edge D16 lists.
+- [ ] Change, tools: `vault_list` returns handles with kind, label, hint, and origins. `request_vault_setup` returns a link to the vault page with kind, name, and origin prefilled, and takes no secret. `dev_vault_echo`, registered only on `localhost`, opens a secret through the `dev` sink and returns it in each encoding.
+- [ ] Change, web: add and delete, with one form per kind and an origins field. No read endpoint. The mutation routes return `VaultItem`, never a payload.
+- [ ] Change, guard: only `fill_from_vault`, the sandbox outbound Worker, and `dev_vault_echo` may call `openSecret`. Nothing outside `src/agent/vault/` may import `crypto.ts`.
+- [ ] Unit: after `dev_vault_echo` returns a secret in each encoding, the value appears nowhere in model input, history, tool output, or the Telegram reply. An inbound message that contains a stored value reaches the model as the handle. A handle passed to `send_message` arrives as plain text. No route returns a stored value. `openSecret` refuses an origin off the allowlist and a secret with no origins. Decrypt fails when `origins` or `name` changes in the row.
+- [ ] Live: add a secret in the UI, ask "what is my github password", and confirm the reply and the stored history hold only the handle. Paste the password into chat and confirm the stored history holds the handle.
 - [ ] Perf: `mask()` on 1 MB of tool output with 50 secrets under 50 ms.
+- [ ] README limit: `mask()` is a guard, not a proof. It misses a value split across two outputs, a value inside a larger base64 string, and card codes and expiry dates.
 
 ### S7. Google tools
 
@@ -113,8 +126,8 @@ Built and proved in production. The git history holds the evidence. Telegram web
 ### S8. Browser (review-gated)
 
 - [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/tools/browser.ts`, `web/` (live view link).
-- [ ] Change: one Kernel profile per owner and the D8 actions. Submit and purchase are risky. `fill_from_vault` checks the page origin on the server against the secret's allowlist. Filled fields are tagged and masked in every screenshot. A live view link lets the owner take over.
-- [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin off the allowlist. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and a click on a plain link does not.
+- [ ] Change: one Kernel profile per owner and the D8 actions. Submit and purchase are risky. `fill_from_vault` takes a handle and the origin the model expects. The server reads the origin of the focused frame, requires it to equal that argument, and calls `openSecret` with the `browser` sink (D12, D14). The fill script checks `self.origin` again before it writes. Every input in the filled form is tagged, masked in every screenshot, and left out of every snapshot, as are password inputs. A live view link lets the owner take over.
+- [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin off the allowlist and a frame whose origin differs from the page's. A snapshot of a filled form holds no value. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and a click on a plain link does not.
 - [ ] Live: log in to a test site with a vault login, close the session, start a new task, and confirm the login persisted. Open the live view.
 - [ ] Perf: one action round trip, failing above 2x the baseline.
 - [ ] README limit: submit detection classifies the target element on the host. It is a guard, not a proof.
@@ -123,7 +136,7 @@ Built and proved in production. The git history holds the evidence. Telegram web
 
 - [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`, the version the Dockerfile's shim image pins).
 - [ ] Change: one sandbox per owner. Tools for exec, read, write, and expose port. Backup and restore (D11). Egress (D9, D10). No model key in the image, the environment, or the outbound path.
-- [ ] Unit: try the real container in the test pool first, and fall back to faking it behind `exec`. A blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the container environment holds no secret.
+- [ ] Unit: try the real container in the test pool first, and fall back to faking it behind `exec`. A blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an origin on the secret's allowlist, a response that echoes the swapped header reaches the sandbox with the handle, and the container environment holds no secret.
 - [ ] Live, in `wrangler dev` with Docker: write a file, stop and start the sandbox, and read the file back. Run `env` and `curl` to an unlisted host, and confirm no key and a 403.
 - [ ] Perf: cold start and restore of a 100 MB workspace against the baseline.
 
@@ -138,7 +151,8 @@ Built and proved in production. The git history holds the evidence. Telegram web
 
 ## Open decisions for the owner
 
-1. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
+1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. S6 is review-gated, so the owner can reverse this before S8 builds on it.
+2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 
 ## Unproven
 
@@ -146,3 +160,4 @@ Built and proved in production. The git history holds the evidence. Telegram web
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S6 or S10 should retry it.
 - One-click deploy with a container (S10).
+- That the outbound Worker can mask a streamed response body without buffering it whole. A value can span two chunks (S9).
