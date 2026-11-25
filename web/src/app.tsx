@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import { MemoryPage } from "./memory";
 
 type Status = "connecting" | "open" | "offline";
 type Outgoing = { id: string; text: string };
@@ -143,6 +144,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [view, setView] = useState<ConversationView>();
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
+	const [page, setPage] = useState<"chat" | "memory">("chat");
 	const socket = useRef<WebSocket>(undefined);
 	const outboxRef = useRef(outbox);
 	outboxRef.current = outbox;
@@ -214,13 +216,30 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 		<div className="app">
 			<header>
 				<h1>Agent</h1>
+				<nav>
+					<button
+						type="button"
+						className={page === "chat" ? "tab active" : "tab"}
+						onClick={() => setPage("chat")}
+					>
+						Chat
+					</button>
+					<button
+						type="button"
+						className={page === "memory" ? "tab active" : "tab"}
+						onClick={() => setPage("memory")}
+					>
+						Memory
+					</button>
+				</nav>
 				<TelegramLink linked={me.telegramLinked} refresh={refresh} />
 				<span className="status">
 					<span className={`dot ${status === "open" ? "open" : ""}`} />
 					{status === "open" ? "Connected" : status === "connecting" ? "Connecting" : "Offline, retrying"}
 				</span>
 			</header>
-			<div className="log" ref={logRef}>
+			{page === "memory" && <MemoryPage />}
+			<div className="log" ref={logRef} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
 				{entries.map((entry) => (
 					<Entry key={entry.id} entry={entry} />
@@ -239,7 +258,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					</p>
 				))}
 			</div>
-			<form onSubmit={send}>
+			<form onSubmit={send} hidden={page !== "chat"}>
 				<textarea
 					rows={1}
 					value={draft}

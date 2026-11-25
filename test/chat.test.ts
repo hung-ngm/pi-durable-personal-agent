@@ -5,6 +5,7 @@ import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/p
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ServerFrame } from "../src/channels/web-socket";
 import { type Session, script as scriptFor, signIn } from "./helpers";
+import type { ScriptStep } from "./worker";
 
 let session: Session;
 beforeAll(async () => {
@@ -12,7 +13,7 @@ beforeAll(async () => {
 });
 
 const owner = () => env.USER_AGENT.getByName(session.userId);
-const script = (responses: string[]) => scriptFor(session.userId, responses);
+const script = (responses: ScriptStep[]) => scriptFor(session.userId, responses);
 
 class Tab {
 	view: ConversationView | undefined;
@@ -106,7 +107,7 @@ describe("web chat", () => {
 	});
 
 	it("finishes a turn that an eviction cut off, from the alarm", async () => {
-		await script(["hang", "recovered"]);
+		await script([{ hangUntilAborted: true }, "recovered"]);
 		const tab = await Tab.open();
 		tab.send("evict-1", "survive this");
 		await tab.until((view) => live(view)?.run !== undefined && texts(view).includes("survive this"));

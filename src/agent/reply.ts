@@ -1,36 +1,46 @@
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { Channel } from "../channels/channel";
-import { type InboundId, MESSAGE_ENTRY, type MessageEntryData } from "./intake";
+import { MESSAGE_ENTRY, type MessageEntryData } from "./intake";
 
-type ReplyInput = { inbound: InboundId; chatId: string; content: string };
+export type RoutineRun = { routineId: string; scheduledAt: number };
+
+export type ReplyInput = {
+	requestId: string;
+	content: string;
+	chatId: string | null;
+	entry?: MessageEntryData;
+	routine?: RoutineRun;
+};
 
 type ReplyState =
 	| { phase: "submit" }
 	| { phase: "answer" }
-	| { phase: "send"; chunks: string[]; next: number; inFlight: boolean };
+	| { phase: "send"; chatId: string; chunks: string[]; next: number; inFlight: boolean };
 
-type ReplyResult = { delivery: "sent" | "rejected" | "outcome_unknown"; detail?: string };
+type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
 
 const SETTLED = "settled";
 
-export function replyTask(channel: Channel) {
+export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
+
+export function replyTask(channel: Channel, routineSettled: RoutineSettled) {
 	const gapMs = 1000 / channel.limits.perChatPerSecond;
 	return defineTask<ReplyInput, ReplyState, ReplyResult>({
 		name: `app.reply.${channel.id}`,
-		version: 1,
+		version: 2,
 		initial: () => ({ phase: "submit" }),
 		phases: {
 			submit: async (task, runtime, context) => {
 				const conversation = await runtime.conversation(runtime.conversationId, context);
 				if (conversation === undefined) throw new Error("Reply conversation is gone");
-				const data: MessageEntryData = { inbound: task.input.inbound, channel: channel.id };
+				const { requestId, content, entry } = task.input;
 				await runtime.commit(async (tx) => {
 					await conversation.submit(tx, {
 						type: "input",
-						content: task.input.content,
-						requestId: task.input.inbound,
+						content,
+						requestId,
 						notify: { taskId: task.id, key: SETTLED },
-						entry: { kind: MESSAGE_ENTRY, data },
+						...(entry === undefined ? {} : { entry: { kind: MESSAGE_ENTRY, data: entry } }),
 					});
 					return {
 						status: "sleeping",
@@ -39,11 +49,22 @@ export function replyTask(channel: Channel) {
 					};
 				}, context);
 			},
-			answer: async (_task, runtime, context) => {
+			answer: async (task, runtime, context) => {
 				const settled = await runtime.readSignal(SubmissionSettled, SETTLED, context);
 				if (settled === undefined || !("value" in settled))
 					throw new Error("Woke without a settled submission");
 				const record = settled.value;
+				if (task.input.routine !== undefined)
+					await routineSettled(task.input.routine, record.status !== "unanswered");
+				const { chatId } = task.input;
+				if (chatId === null)
+					return runtime.commit(
+						() => ({
+							status: "terminal",
+							outcome: { status: "completed", result: { delivery: "not_sent" } },
+						}),
+						context,
+					);
 				const text =
 					record.status === "unanswered"
 						? `I could not answer that (${record.reason}).`
@@ -52,34 +73,37 @@ export function replyTask(channel: Channel) {
 							: answerText(await runtime.entry(record.answer, context));
 				const chunks = split(text === "" ? "(no answer)" : text, channel.limits.maxTextLength);
 				await runtime.commit(
-					() => ({ status: "running", checkpoint: { phase: "send", chunks, next: 0, inFlight: false } }),
+					() => ({
+						status: "running",
+						checkpoint: { phase: "send", chatId, chunks, next: 0, inFlight: false },
+					}),
 					context,
 				);
 			},
 			send: async (task, runtime, context) => {
-				const { chunks, next, inFlight } = task.state.checkpoint;
+				const { chatId, chunks, next, inFlight } = task.state.checkpoint;
 				const done = (result: ReplyResult) =>
 					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
 				if (inFlight)
 					return done({ delivery: "outcome_unknown", detail: `chunk ${next} of ${chunks.length}` });
 				await runtime.commit(
-					() => ({ status: "running", checkpoint: { phase: "send", chunks, next, inFlight: true } }),
+					() => ({ status: "running", checkpoint: { phase: "send", chatId, chunks, next, inFlight: true } }),
 					context,
 				);
-				const result = await channel.send(task.input.chatId, chunks[next] ?? "");
+				const result = await channel.send(chatId, chunks[next] ?? "");
 				switch (result.kind) {
 					case "sent": {
 						if (next + 1 === chunks.length) return done({ delivery: "sent" });
 						return runtime.sleepUntil(
 							runtime.now() + gapMs,
-							{ phase: "send", chunks, next: next + 1, inFlight: false },
+							{ phase: "send", chatId, chunks, next: next + 1, inFlight: false },
 							context,
 						);
 					}
 					case "retry":
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
-							{ phase: "send", chunks, next, inFlight: false },
+							{ phase: "send", chatId, chunks, next, inFlight: false },
 							context,
 						);
 					case "rejected":

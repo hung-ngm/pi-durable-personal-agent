@@ -46,7 +46,7 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 		chatId: message.chatId,
 		images,
 	};
-	await env.USER_AGENT.getByName(userId).receive(inbound);
+	await env.USER_AGENT.getByName(userId).receive({ kind: "owner", userId, via: "telegram" }, inbound);
 	await telegram.typing(message.chatId);
 	return new Response(null, { status: 200 });
 }
@@ -72,6 +72,21 @@ export default {
 			const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
 			return Response.json({ code, expiresAt, username, url: `https://t.me/${username}?start=${code}` });
 		}
+		if (url.pathname === "/api/memory" && request.method === "GET") {
+			const agent = env.USER_AGENT.getByName(owner.userId);
+			const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
+			return Response.json({ ...memory, routines });
+		}
+		const proposal = /^\/api\/memory\/proposals\/([A-Za-z0-9-]{1,64})$/.exec(url.pathname)?.[1];
+		if (proposal !== undefined && request.method === "POST") {
+			if (request.headers.get("Origin") !== url.origin) return new Response("Forbidden", { status: 403 });
+			const body = (await request.json().catch(() => null)) as { accept?: unknown } | null;
+			if (typeof body?.accept !== "boolean")
+				return new Response("Expected { accept: boolean }", { status: 400 });
+			const decision = await env.USER_AGENT.getByName(owner.userId).decideMemory(proposal, body.accept);
+			const status = decision.status === "not_found" ? 404 : decision.status === "refused" ? 409 : 200;
+			return Response.json(decision, { status });
+		}
 		if (url.pathname === "/api/chat") {
 			const origin = request.headers.get("Origin");
 			if (origin !== null && origin !== url.origin) return new Response("Forbidden", { status: 403 });
@@ -79,5 +94,11 @@ export default {
 		}
 		return new Response("Not found", { status: 404 });
 	},
-	async scheduled() {},
+	async scheduled(_controller, env) {
+		if (env.OWNER_EMAIL === "") return;
+		const owner = await env.DB.prepare("select id from user where lower(email) = lower(?)")
+			.bind(env.OWNER_EMAIL)
+			.first<{ id: string }>();
+		if (owner !== null) await env.USER_AGENT.getByName(owner.id).runAlarmIfLost();
+	},
 } satisfies ExportedHandler<Env>;

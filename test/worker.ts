@@ -1,10 +1,10 @@
-// The production Worker with one change: UserAgent answers from Pi's faux provider, scripted through storage so a
-// new instance continues the script after an eviction. `hang` waits until the request is aborted.
+import type { JsonObject } from "@earendil-works/pi-ai";
 import {
 	createModels,
 	type FauxResponseStep,
 	fauxAssistantMessage,
 	fauxProvider,
+	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import type { ModelAccess } from "../src/agent/harness";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
@@ -12,14 +12,24 @@ import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
 export { Sandbox } from "../src/sandbox/sandbox-do";
 export { default } from "../src/worker";
 
-type Script = { responses: string[]; next: number };
+export type ScriptStep =
+	| string
+	| { tool: string; args: JsonObject }
+	| { hangUntilAborted: true }
+	| { providerError: true };
+type Script = { responses: ScriptStep[]; next: number };
 
 function step(storage: DurableObjectStorage): FauxResponseStep {
-	return (_request, options) => {
+	return (request, options) => {
+		storage.kv.put("last-request", JSON.stringify(request.messages));
 		const script = storage.kv.get<Script>("script") ?? { responses: [], next: 0 };
-		const text = script.responses[script.next] ?? "unscripted";
+		const next = script.responses[script.next] ?? "unscripted";
 		storage.kv.put("script", { ...script, next: script.next + 1 });
-		if (text !== "hang") return fauxAssistantMessage(text);
+		if (typeof next === "string") return fauxAssistantMessage(next);
+		if ("tool" in next)
+			return fauxAssistantMessage([fauxToolCall(next.tool, next.args)], { stopReason: "toolUse" });
+		if ("providerError" in next)
+			return fauxAssistantMessage("", { stopReason: "error", errorMessage: "scripted failure" });
 		return new Promise((_resolve, reject) => {
 			const abort = () => reject(new DOMException("Request interrupted", "AbortError"));
 			if (options?.signal?.aborted) abort();
@@ -32,7 +42,7 @@ export class UserAgent extends ProductionUserAgent {
 	// Runs during the base constructor, before this class's fields exist, so it touches only `ctx`.
 	protected override modelAccess(): ModelAccess {
 		const faux = fauxProvider({ tokensPerSecond: 200 });
-		faux.setResponses(Array.from({ length: 32 }, () => step(this.ctx.storage)));
+		faux.setResponses(Array.from({ length: 256 }, () => step(this.ctx.storage)));
 		const models = createModels();
 		models.setProvider(faux.provider);
 		return {
@@ -42,7 +52,27 @@ export class UserAgent extends ProductionUserAgent {
 		};
 	}
 
-	script(responses: string[]): void {
+	protected override now(): number {
+		return Date.now() + (this.ctx.storage.kv.get<number>("clock-offset") ?? 0);
+	}
+
+	script(responses: ScriptStep[]): void {
 		this.ctx.storage.kv.put("script", { responses, next: 0 } satisfies Script);
+	}
+
+	lastRequest(): string {
+		return this.ctx.storage.kv.get<string>("last-request") ?? "";
+	}
+
+	clock(): number {
+		return this.now();
+	}
+
+	forgetRoutines(): void {
+		this.ctx.storage.sql.exec("DELETE FROM routines");
+	}
+
+	travel(ms: number): void {
+		this.ctx.storage.kv.put("clock-offset", (this.ctx.storage.kv.get<number>("clock-offset") ?? 0) + ms);
 	}
 }

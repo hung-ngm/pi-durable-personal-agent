@@ -26,7 +26,7 @@ S0 scaffold                                    done
  └─ S1 platform checks (Kernel CDP, sandbox echo)   done
      └─ S2 DO + Pi + AI Gateway + web chat      done
          ├─ S3 sign-in + Telegram               done
-         │   └─ S4 memory + routines
+         │   └─ S4 memory + routines            built, prod check pending
          │       └─ S5 approvals + audit        review-gated
          │           ├─ S6 vault                review-gated
          │           │   ├─ S8 browser          review-gated
@@ -196,13 +196,25 @@ Baselines, measured under `wrangler dev` unless noted:
 
 ### S4. Memory and routines
 
-- [ ] Depends on: S3. The S3 webhook p95 was not measured. Measure it with `wrangler tail` before S4 adds load to the webhook path.
+- [ ] Depends on: S3. The S3 webhook p95 is still not measured. It needs real owner traffic from Telegram, so measure it with `wrangler tail` during the S4 Prod check. S4 adds one indexed query (open questions) to the webhook path.
 - [ ] Files: `src/agent/memory/`, `src/agent/routines/`, `src/agent/tools/{memory,reminders,ask-user,send-message}.ts`, `web/` (memory page).
 - [ ] Change: profile loaded every turn as a prompt section labelled data. Up to 100 workstreams, enforced on create. Memory tools create proposals that the owner accepts or rejects. Routines use the `Timing` union. `ask_user` parks the routine's conversation on a signal.
 - [ ] Result: "remind me every weekday at 9" creates a routine that fires with nobody connected.
 - [ ] Unit: `timing.ts` table tests across DST and time zones (ported from OpenInstinct `timing.test.ts`). A routine fires after eviction. After simulated downtime, `skip` runs nothing and `run_once` runs exactly once. Ten failures in a row pause the routine. A parked question resumes with the owner's answer. The 101st workstream is refused. A rejected proposal changes nothing.
 - [ ] Live: create a one-minute reminder, close the tab, receive the Telegram message.
-- [ ] Perf: `alarm()` with 100 routines due stays under 1 s of CPU.
+- [x] Perf: `alarm()` with 100 routines due took 671, 739 and 685 ms of wall time in local workerd. Wall time bounds CPU from above, because the 100 reply tasks interleave with the alarm's awaits. `test/routines-load.test.ts` checks that all 100 runs start and deliver. It does not gate CI on time, because a slower runner would flake.
+- [x] Unit and Live, in `wrangler dev` with Opus. A web request for a one-minute reminder made a `once` routine. It fired on time and ended `done` with 0 failures. A proposed profile change showed on the Memory page, and Accept applied it. Telegram delivery is checked in production only, as in S3.
+
+What S4 built, for later steps:
+
+- App tables live in the DO's SQLite beside Pi's `pi_` tables (`src/agent/db.ts`). They are written through chord's `DurableObjectSqliteDatabase`, which shares Pi's queue, so an app write never lands inside one of Pi's open async transactions. Writing `ctx.storage.sql` directly from app code would. The schema is `CREATE TABLE IF NOT EXISTS`, so a later step that changes a table must migrate it.
+- `src/agent/reply.ts` is now one task for any submission whose final text goes to Telegram: inbound messages and routine runs. Its version is 2. With `routine` set, it records the run's outcome before sending.
+- A routine run is claimed in `routine_runs` as `claimed`, admitted to the routine's own conversation through the `app.admitted` doc, which also creates its reply task, then marked `running`. A crash between the steps leaves a `claimed` row, which the next alarm starts again. `app.admitted` makes that restart a no-op if the task already exists.
+- A run due more than 5 minutes ago was missed. The cron calls `UserAgent.runAlarmIfLost()` every 5 minutes.
+- `ask_user` works only in a routine conversation. Its question goes to Telegram, and the owner's next Telegram message within an hour answers it. A redelivered answer finds the same question through `answered_by`, so it never falls through to chat.
+- `src/agent/actor.ts` has `signalAs`, the only caller of `harness.signal()`. The S5 grep test can start from it.
+- The model sees when each message was sent. A `beforeRequest` hook appends `[Sent at <ISO>]` to the newest user message, from that message's own timestamp, so the stamp is the same on every request and the prompt cache holds.
+- `UserAgent.now()` is the routines clock. `test/worker.ts` overrides it with `travel(ms)`. Test scripts can also return tool calls, `{ providerError: true }` and `{ hangUntilAborted: true }`.
 
 ### S5. Approvals and audit log (review-gated)
 

@@ -1,0 +1,138 @@
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Routine } from "../src/agent/routines/routines";
+import {
+	fakeTelegram,
+	linkTelegram,
+	ORIGIN,
+	type Session,
+	script,
+	signIn,
+	until,
+	update,
+	webhook,
+} from "./helpers";
+import type { ScriptStep, UserAgent } from "./worker";
+
+const OWNER_TG = 6262;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+let telegram: ReturnType<typeof fakeTelegram>;
+let session: Session;
+
+beforeAll(async () => {
+	telegram = fakeTelegram();
+	session = await signIn();
+	await linkTelegram(session, OWNER_TG);
+});
+
+afterEach(() => runInDurableObject(owner(), (instance: UserAgent) => instance.forgetRoutines()));
+
+afterAll(() => telegram.restore());
+
+const owner = () => env.USER_AGENT.getByName(session.userId);
+const clock = () => runInDurableObject(owner(), (instance: UserAgent) => instance.clock());
+const travel = (ms: number) => runInDurableObject(owner(), (instance: UserAgent) => instance.travel(ms));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const count = (text: string) => telegram.sent().filter((sent) => sent === text).length;
+
+async function routines(): Promise<Routine[]> {
+	const response = await SELF.fetch(`${ORIGIN}/api/memory`, { headers: { Cookie: session.cookie } });
+	return ((await response.json()) as { routines: Routine[] }).routines;
+}
+
+async function schedule(args: Record<string, unknown>, ...runs: ScriptStep[]): Promise<void> {
+	const confirmation = `Scheduled ${crypto.randomUUID()}`;
+	await script(session.userId, [{ tool: "create_routine", args: args as never }, confirmation, ...runs]);
+	await webhook(update(OWNER_TG, { text: "please schedule this" }));
+	await until(() => telegram.sent().includes(confirmation));
+}
+
+async function afterDowntime(ms: number): Promise<void> {
+	await travel(ms);
+	await evictDurableObject(owner());
+	await runDurableObjectAlarm(owner());
+}
+
+const hourly = (missed_run: "skip" | "run_once") => ({
+	title: "Hourly check",
+	instruction: "Check in with the owner.",
+	timing: { kind: "interval", every_minutes: 60 },
+	missed_run,
+});
+
+describe("routines", () => {
+	it("fires a reminder after eviction with nobody connected", async () => {
+		const at = new Date((await clock()) + MINUTE).toISOString();
+		await schedule(
+			{ title: "Stretch", instruction: "Remind the owner to stretch.", timing: { kind: "once", at } },
+			"Time to stretch.",
+		);
+		await afterDowntime(MINUTE + 1_000);
+		await until(() => telegram.sent().includes("Time to stretch."));
+		expect((await routines()).map((r) => r.status)).toEqual(["done"]);
+	});
+
+	it("skips runs missed during downtime under the skip rule", async () => {
+		await schedule(hourly("skip"), "should not run");
+		await afterDowntime(3 * HOUR + 10 * MINUTE);
+		await pause(500);
+		expect(telegram.sent()).not.toContain("should not run");
+		const [routine] = await routines();
+		expect(routine?.nextRunAt).toBeGreaterThan(await clock());
+	});
+
+	it("runs once for all runs missed during downtime under the run_once rule", async () => {
+		await schedule(hourly("run_once"), "Ran once.", "Ran twice.");
+		await afterDowntime(3 * HOUR + 10 * MINUTE);
+		await until(() => telegram.sent().includes("Ran once."));
+		await runDurableObjectAlarm(owner());
+		await pause(500);
+		expect(count("Ran once.")).toBe(1);
+		expect(telegram.sent()).not.toContain("Ran twice.");
+	});
+
+	it("pauses a routine after ten failures in a row", async () => {
+		await schedule(
+			{ title: "Flaky", instruction: "Do the flaky thing.", timing: { kind: "interval", every_minutes: 1 } },
+			...Array.from({ length: 11 }, () => ({ providerError: true }) as const),
+		);
+		const failures = () =>
+			telegram.sent().filter((sent) => sent.startsWith("I could not answer that")).length;
+		const before = failures();
+		for (let run = 1; run <= 10; run++) {
+			await travel(MINUTE);
+			await runDurableObjectAlarm(owner());
+			await until(() => failures() === before + run);
+		}
+		expect((await routines()).map((r) => [r.status, r.failures])).toEqual([["paused", 10]]);
+		await travel(MINUTE);
+		await runDurableObjectAlarm(owner());
+		await pause(500);
+		expect(failures()).toBe(before + 10);
+	});
+
+	it("parks a run on a question and resumes it with the owner's answer", async () => {
+		const at = new Date((await clock()) + MINUTE).toISOString();
+		await schedule(
+			{ title: "Drink", instruction: "Ask what the owner wants to drink.", timing: { kind: "once", at } },
+			{ tool: "ask_user", args: { question: "Tea or coffee?" } },
+			"Tea is on its way.",
+		);
+		await afterDowntime(MINUTE + 1_000);
+		await until(() => telegram.sent().some((sent) => sent.startsWith("Tea or coffee?")));
+
+		await evictDurableObject(owner());
+		const answer = update(OWNER_TG, { text: "tea please" });
+		await webhook(answer);
+		await webhook(answer);
+		await until(() => telegram.sent().includes("Tea is on its way."));
+		expect(await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest())).toContain(
+			"The owner answered: tea please",
+		);
+		await pause(500);
+		expect(telegram.sent()).not.toContain("unscripted");
+	});
+});

@@ -2,7 +2,7 @@ import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { vi } from "vitest";
 import { TEST_BINDINGS } from "./bindings";
-import type { UserAgent } from "./worker";
+import type { ScriptStep, UserAgent } from "./worker";
 
 export const ORIGIN = TEST_BINDINGS.BETTER_AUTH_URL;
 
@@ -39,7 +39,7 @@ export async function signIn(email = TEST_BINDINGS.OWNER_EMAIL): Promise<Session
 	return { cookie, userId: user.id };
 }
 
-export async function script(userId: string, responses: string[]): Promise<void> {
+export async function script(userId: string, responses: ScriptStep[]): Promise<void> {
 	await runInDurableObject(env.USER_AGENT.getByName(userId), (instance: UserAgent) =>
 		instance.script(responses),
 	);

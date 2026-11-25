@@ -1,0 +1,166 @@
+import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Db } from "../db";
+import { latestRun, type MissedRunRule, nextRun, type Timing } from "./timing";
+
+export const MISSED_AFTER_MS = 5 * 60_000;
+export const PAUSE_AFTER_FAILURES_IN_A_ROW = 10;
+
+export type RoutineStatus = "active" | "paused" | "done";
+
+export type Routine = {
+	id: string;
+	title: string;
+	instruction: string;
+	timing: Timing;
+	missed: MissedRunRule;
+	status: RoutineStatus;
+	nextRunAt: number | null;
+	failures: number;
+};
+
+export type ClaimedRun = {
+	routineId: string;
+	scheduledAt: number;
+	title: string;
+	instruction: string;
+	conversationId: ConversationId | null;
+};
+
+type RoutineRow = Omit<Routine, "timing"> & { timing: string };
+
+const SELECT_ROUTINE =
+	"SELECT id, title, instruction, timing, missed, status, next_run_at AS nextRunAt, failures FROM routines";
+
+function slotToRun(routine: Routine, now: number): number | undefined {
+	const dueAt = routine.nextRunAt ?? now;
+	if (now - dueAt <= MISSED_AFTER_MS) return dueAt;
+	return routine.missed === "run_once" ? latestRun(routine.timing, now) : undefined;
+}
+
+const parse = (row: RoutineRow): Routine => ({ ...row, timing: JSON.parse(row.timing) as Timing });
+
+export async function createRoutine(
+	db: Db,
+	routine: { id: string; title: string; instruction: string; timing: Timing; missed: MissedRunRule },
+	now: number,
+): Promise<Routine> {
+	const next = nextRun(routine.timing, now) ?? null;
+	await db.run(
+		"INSERT OR IGNORE INTO routines (id, title, instruction, timing, missed, status, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		routine.id,
+		routine.title,
+		routine.instruction,
+		JSON.stringify(routine.timing),
+		routine.missed,
+		next === null ? "done" : "active",
+		next,
+		now,
+	);
+	const row = await db.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ?`, routine.id);
+	if (row === undefined) throw new Error(`Routine ${routine.id} was not stored`);
+	return parse(row);
+}
+
+export async function listRoutines(db: Db): Promise<Routine[]> {
+	return (await db.all<RoutineRow>(`${SELECT_ROUTINE} ORDER BY created_at`)).map(parse);
+}
+
+export async function deleteRoutine(db: Db, id: string): Promise<boolean> {
+	return (await db.runCounted("DELETE FROM routines WHERE id = ?", id)) > 0;
+}
+
+export async function nextDueAt(db: Db): Promise<number | undefined> {
+	const row = await db.get<{ at: number | null }>(
+		"SELECT min(next_run_at) AS at FROM routines WHERE status = 'active'",
+	);
+	return row?.at ?? undefined;
+}
+
+export async function routineForConversation(
+	db: Db,
+	conversationId: ConversationId,
+): Promise<{ title: string } | undefined> {
+	return db.get<{ title: string }>("SELECT title FROM routines WHERE conversation_id = ?", conversationId);
+}
+
+export async function setConversation(
+	db: Db,
+	routineId: string,
+	conversationId: ConversationId,
+): Promise<void> {
+	await db.run(
+		"UPDATE routines SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL",
+		conversationId,
+		routineId,
+	);
+}
+
+export function claimRunsToStart(db: Db, now: number): Promise<ClaimedRun[]> {
+	return db.transaction(async (tx) => {
+		const due = await tx.all<RoutineRow>(
+			`${SELECT_ROUTINE} WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at`,
+			now,
+		);
+		for (const routine of due.map(parse)) {
+			const scheduledAt = slotToRun(routine, now);
+			if (scheduledAt !== undefined) {
+				await tx.run(
+					"INSERT OR IGNORE INTO routine_runs (routine_id, scheduled_at, status) VALUES (?, ?, 'claimed')",
+					routine.id,
+					scheduledAt,
+				);
+			}
+			const next = nextRun(routine.timing, now) ?? null;
+			await tx.run(
+				"UPDATE routines SET next_run_at = ?, status = ? WHERE id = ?",
+				next,
+				next === null ? "done" : "active",
+				routine.id,
+			);
+		}
+		return tx.all<ClaimedRun>(
+			`SELECT r.routine_id AS routineId, r.scheduled_at AS scheduledAt, t.title, t.instruction, t.conversation_id AS conversationId
+			 FROM routine_runs r JOIN routines t ON t.id = r.routine_id
+			 WHERE r.status = 'claimed' ORDER BY r.scheduled_at`,
+		);
+	});
+}
+
+export async function markStarted(db: Db, run: { routineId: string; scheduledAt: number }): Promise<void> {
+	await db.run(
+		"UPDATE routine_runs SET status = 'running' WHERE routine_id = ? AND scheduled_at = ? AND status = 'claimed'",
+		run.routineId,
+		run.scheduledAt,
+	);
+}
+
+export function recordOutcome(
+	db: Db,
+	run: { routineId: string; scheduledAt: number },
+	succeeded: boolean,
+	now: number,
+): Promise<void> {
+	return db.transaction(async (tx) => {
+		const changed = await tx.runCounted(
+			"UPDATE routine_runs SET status = ?, ended_at = ? WHERE routine_id = ? AND scheduled_at = ? AND status IN ('claimed', 'running')",
+			succeeded ? "succeeded" : "failed",
+			now,
+			run.routineId,
+			run.scheduledAt,
+		);
+		if (changed === 0) return;
+		if (succeeded) {
+			await tx.run("UPDATE routines SET failures = 0 WHERE id = ?", run.routineId);
+			return;
+		}
+		await tx.run(
+			"UPDATE routines SET failures = failures + 1, status = CASE WHEN failures + 1 >= ? AND status = 'active' THEN 'paused' ELSE status END WHERE id = ?",
+			PAUSE_AFTER_FAILURES_IN_A_ROW,
+			run.routineId,
+		);
+	});
+}
+
+export function runRequestId(run: { routineId: string; scheduledAt: number }): string {
+	return `routine:${run.routineId}:${run.scheduledAt}`;
+}
