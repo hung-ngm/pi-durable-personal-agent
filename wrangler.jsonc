@@ -1,0 +1,34 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "pi-durable-personal-agent",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-11-20",
+	"compatibility_flags": ["nodejs_compat"],
+	"observability": { "enabled": true },
+	"upload_source_maps": true,
+	"vars": {
+		"BETTER_AUTH_URL": "http://localhost:8787",
+		"AI_GATEWAY_ACCOUNT_ID": "",
+		"AI_GATEWAY_ID": "",
+		"MODEL": "",
+		"LINQ_SENDER_NUMBER": ""
+	},
+	"durable_objects": {
+		"bindings": [
+			{ "name": "USER_AGENT", "class_name": "UserAgent" },
+			{ "name": "SANDBOX", "class_name": "Sandbox" }
+		]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAgent", "Sandbox"] }],
+	"containers": [
+		{
+			"class_name": "Sandbox",
+			"name": "pi-durable-personal-agent-sandbox",
+			"scheduling_policy": "durable_object",
+			"images": { "sandbox": { "dockerfile": "./src/sandbox/Dockerfile" } }
+		}
+	],
+	"d1_databases": [{ "binding": "DB", "database_name": "pi-durable-personal-agent" }],
+	"r2_buckets": [{ "binding": "FILES", "bucket_name": "pi-durable-personal-agent-files" }],
+	"triggers": { "crons": ["*/5 * * * *"] }
+}
