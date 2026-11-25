@@ -11,7 +11,9 @@
 			"!worker-configuration.d.ts",
 			"!refs",
 			"!.wrangler",
-			"!.claude"
+			"!.claude",
+			"!.agents",
+			"!.codex"
 		]
 	},
 	"formatter": {
@@ -43,6 +45,16 @@
 	"overrides": [
 		{
 			"includes": ["scripts/**", "test/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/agent/tool-timing.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {
