@@ -51,6 +51,10 @@ export class UserAgent extends ProductionUserAgent {
 		};
 	}
 
+	protected override devTools(): boolean {
+		return true;
+	}
+
 	protected override now(): number {
 		return Date.now() + (this.ctx.storage.kv.get<number>("clock-offset") ?? 0);
 	}

@@ -1,5 +1,6 @@
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
-import type { Channel } from "../channels/channel";
+import type { Channel, SendResult } from "../channels/channel";
+import type { AuditStart, Settled } from "./audit";
 import { MESSAGE_ENTRY, type MessageEntryData } from "./intake";
 
 export type RoutineRun = { routineId: string; scheduledAt: number };
@@ -15,7 +16,7 @@ export type ReplyInput = {
 type ReplyState =
 	| { phase: "submit" }
 	| { phase: "answer" }
-	| { phase: "send"; chatId: string; chunks: string[]; next: number; inFlight: boolean };
+	| { phase: "send"; chatId: string; chunks: string[]; next: number; inFlight: boolean; attempt?: number };
 
 type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
 
@@ -23,7 +24,24 @@ const SETTLED = "settled";
 
 export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
 
-export function replyTask(channel: Channel, routineSettled: RoutineSettled) {
+export type SendAudit = {
+	start(entry: Omit<AuditStart, "startedAt">): Promise<unknown>;
+	settle(key: string, status: Settled, outcome: string | null): Promise<void>;
+};
+
+const SETTLED_SEND: Record<SendResult["kind"], Settled> = {
+	sent: "succeeded",
+	retry: "failed",
+	rejected: "failed",
+	unknown: "outcome_unknown",
+};
+
+function sendOutcome(result: SendResult): string | null {
+	if (result.kind === "sent") return null;
+	return result.kind === "retry" ? `rate limited, retry after ${result.afterSeconds} s` : result.detail;
+}
+
+export function replyTask(channel: Channel, audit: SendAudit, routineSettled: RoutineSettled) {
 	const gapMs = 1000 / channel.limits.perChatPerSecond;
 	return defineTask<ReplyInput, ReplyState, ReplyResult>({
 		name: `app.reply.${channel.id}`,
@@ -81,16 +99,28 @@ export function replyTask(channel: Channel, routineSettled: RoutineSettled) {
 				);
 			},
 			send: async (task, runtime, context) => {
-				const { chatId, chunks, next, inFlight } = task.state.checkpoint;
+				const { chatId, chunks, next, inFlight, attempt = 0 } = task.state.checkpoint;
+				const key = `reply:${task.id}:${next}:${attempt}`;
 				const done = (result: ReplyResult) =>
 					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
-				if (inFlight)
+				if (inFlight) {
+					await audit.settle(key, "outcome_unknown", "the Durable Object restarted during the send");
 					return done({ delivery: "outcome_unknown", detail: `chunk ${next} of ${chunks.length}` });
+				}
+				await audit.start({
+					key,
+					action: `${channel.id}_send`,
+					detail: `reply ${task.input.requestId}, chunk ${next + 1} of ${chunks.length}`,
+				});
 				await runtime.commit(
-					() => ({ status: "running", checkpoint: { phase: "send", chatId, chunks, next, inFlight: true } }),
+					() => ({
+						status: "running",
+						checkpoint: { phase: "send", chatId, chunks, next, inFlight: true, attempt },
+					}),
 					context,
 				);
 				const result = await channel.send(chatId, chunks[next] ?? "");
+				await audit.settle(key, SETTLED_SEND[result.kind], sendOutcome(result));
 				switch (result.kind) {
 					case "sent": {
 						if (next + 1 === chunks.length) return done({ delivery: "sent" });
@@ -103,7 +133,7 @@ export function replyTask(channel: Channel, routineSettled: RoutineSettled) {
 					case "retry":
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
-							{ phase: "send", chatId, chunks, next, inFlight: false },
+							{ phase: "send", chatId, chunks, next, inFlight: false, attempt: attempt + 1 },
 							context,
 						);
 					case "rejected":

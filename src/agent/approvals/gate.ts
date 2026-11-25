@@ -1,0 +1,111 @@
+import {
+	defineExtension,
+	defineSignal,
+	hook,
+	type ToolExecutionResult,
+	ToolTask,
+} from "@earendil-works/pi-durable";
+import { bool, obj } from "@earendil-works/pi-schema";
+import { recordBlocked, settleAudit, startAudit } from "../audit";
+import type { Db } from "../db";
+import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
+import { actionHash, canonicalJson, riskOf } from "./policy";
+
+export const Decision = defineSignal({ name: "app.approval", version: 1, schema: obj({ allow: bool() }) });
+
+export type GateDeps = {
+	db: Db;
+	now(): number;
+	approvalOpened(approval: Approval): Promise<void>;
+	approvalClosed(approval: Approval): Promise<void>;
+};
+
+const CUT_OFF = new Set(["interrupted", "restart_limit", "aborted", "abandoned"]);
+
+const BLOCKED: Record<Exclude<Decided, "approved">, string> = {
+	denied: "The owner denied this action, so it did not run.",
+	expired: "The owner did not answer within 30 minutes, so this did not run.",
+};
+
+const auditKey = (taskId: number) => `tool:${taskId}`;
+
+function outcome(result: ToolExecutionResult): string {
+	const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("");
+	const notes = (result.diagnostics ?? []).map((diagnostic) => diagnostic.message).join(" ");
+	return (text === "" ? notes : text).slice(0, 500);
+}
+
+export function approvalGate(deps: GateDeps) {
+	return defineExtension({
+		name: "approvals",
+		hooks: [
+			hook(ToolTask, {
+				beforeTool: async (call, api, context) => {
+					const risk = riskOf(call.name);
+					if (risk === undefined) return undefined;
+					const start = {
+						key: auditKey(api.taskId),
+						action: call.name,
+						detail: canonicalJson(call.arguments),
+						startedAt: deps.now(),
+					};
+					if (risk === "audit") {
+						await startAudit(deps.db, start);
+						return undefined;
+					}
+					const hash = await actionHash(call.name, call.arguments);
+					const id = await api.memo(`approval.id.${hash}`, crypto.randomUUID(), context);
+					const until = await api.memo(`approval.until.${hash}`, api.now() + APPROVAL_TTL_MS, context);
+					const state = await api.readSignal(Decision, hash, context);
+					if (state === undefined) {
+						const approval = await openApproval(deps.db, {
+							id,
+							taskId: api.taskId,
+							hash,
+							tool: call.name,
+							arguments: start.detail,
+							createdAt: deps.now(),
+							expiresAt: until,
+						});
+						if (!approval.notified) await deps.approvalOpened(approval);
+						return { sleep: { signals: [Decision.key(hash)], until } };
+					}
+					const status: Decided = "expired" in state ? "expired" : state.value.allow ? "approved" : "denied";
+					const closed = await closeApproval(deps.db, id, hash, status, deps.now());
+					if (closed !== undefined) await deps.approvalClosed(closed);
+					if (status !== "approved") return { block: BLOCKED[status] };
+					await startAudit(deps.db, { ...start, approvalId: id });
+					return undefined;
+				},
+				afterTool: async (call, result, api, context) => {
+					if (riskOf(call.name) === undefined) return undefined;
+					const key = auditKey(api.taskId);
+					const codes = (result.diagnostics ?? []).map((diagnostic) => diagnostic.code);
+					if (codes.includes("blocked")) {
+						const hash = await actionHash(call.name, call.arguments);
+						const approvalId = await api.memo<string>(`approval.id.${hash}`, context);
+						await recordBlocked(
+							deps.db,
+							{
+								key,
+								action: call.name,
+								detail: canonicalJson(call.arguments),
+								startedAt: deps.now(),
+								...(approvalId === undefined ? {} : { approvalId }),
+							},
+							outcome(result),
+						);
+						return undefined;
+					}
+					const status = codes.some((code) => code !== undefined && CUT_OFF.has(code))
+						? "outcome_unknown"
+						: result.isError
+							? "failed"
+							: "succeeded";
+					await settleAudit(deps.db, key, status, outcome(result), deps.now());
+					return undefined;
+				},
+			}),
+		],
+	});
+}

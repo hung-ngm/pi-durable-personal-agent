@@ -74,6 +74,7 @@ describe("conversation modes", () => {
 			"delete_routine",
 			"ask_user",
 			"send_message",
+			"dev_risky_echo",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "workstreams"]);
 	});

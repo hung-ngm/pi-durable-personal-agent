@@ -7,7 +7,13 @@ import type { UserAgent } from "./agent/user-agent";
 import { getAuth, sessionOwner } from "./auth/auth";
 import { AUTH_ROUTES } from "./auth/options";
 import { isLinked, issueLinkCode, linkedUser, redeemLinkCode } from "./auth/telegram-link";
-import { parsePrivateMessage, startCode, telegramClient, webhookAuthorized } from "./channels/telegram";
+import {
+	parsePrivateMessage,
+	parseTap,
+	startCode,
+	telegramClient,
+	webhookAuthorized,
+} from "./channels/telegram";
 
 export { UserAgent } from "./agent/user-agent";
 export { Sandbox } from "./sandbox/sandbox-do";
@@ -76,9 +82,27 @@ async function writeMemory(
 
 async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return unauthorized();
-	const message = parsePrivateMessage(await request.json().catch(() => null));
-	if (message === null) return new Response(null, { status: 200 });
+	const body: unknown = await request.json().catch(() => null);
 	const telegram = telegramClient(env.TELEGRAM_BOT_TOKEN);
+	const tap = parseTap(body);
+	if (tap !== null) {
+		const userId = await linkedUser(env.DB, { telegramUserId: tap.userId, chatId: tap.chatId });
+		if (userId === null) return new Response(null, { status: 200 });
+		const note = await env.USER_AGENT.getByName(userId).receive(
+			{ kind: "owner", userId, via: "telegram" },
+			{
+				id: `telegram:${tap.updateId}`,
+				channel: "telegram",
+				kind: "decision",
+				approvalId: tap.approvalId,
+				allow: tap.allow,
+			},
+		);
+		await telegram.answerTap(tap.callbackId, note ?? "");
+		return new Response(null, { status: 200 });
+	}
+	const message = parsePrivateMessage(body);
+	if (message === null) return new Response(null, { status: 200 });
 	const sender = { telegramUserId: message.userId, chatId: message.chatId };
 
 	const code = startCode(message.text);

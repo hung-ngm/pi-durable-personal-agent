@@ -26,8 +26,25 @@ export function webhookAuthorized(request: Request, secret: string): boolean {
 	return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
 }
 
+export type TelegramTap = {
+	updateId: number;
+	callbackId: string;
+	userId: string;
+	chatId: string;
+	approvalId: string;
+	allow: boolean;
+};
+
+export type Button = { text: string; data: string };
+
 type Update = {
 	update_id?: unknown;
+	callback_query?: {
+		id?: unknown;
+		from?: { id?: unknown; is_bot?: unknown };
+		data?: unknown;
+		message?: { chat?: { id?: unknown; type?: unknown } };
+	};
 	message?: {
 		from?: { id?: unknown; is_bot?: unknown };
 		chat?: { id?: unknown; type?: unknown };
@@ -38,7 +55,7 @@ type Update = {
 };
 
 export function parsePrivateMessage(body: unknown): TelegramMessage | null {
-	const update = body as Update | null;
+	const update = asUpdate(body);
 	const message = update?.message;
 	if (typeof update?.update_id !== "number" || message === undefined) return null;
 	const { from, chat } = message;
@@ -61,6 +78,35 @@ export function parsePrivateMessage(body: unknown): TelegramMessage | null {
 	};
 }
 
+function asUpdate(body: unknown): Update | null {
+	return typeof body === "object" ? (body as Update | null) : null;
+}
+
+export function decisionData(approvalId: string, allow: boolean): string {
+	return `${allow ? "approve" : "deny"}:${approvalId}`;
+}
+
+export function parseTap(body: unknown): TelegramTap | null {
+	const update = asUpdate(body);
+	const query = update?.callback_query;
+	if (typeof update?.update_id !== "number" || query === undefined || typeof query.id !== "string")
+		return null;
+	const { from, data } = query;
+	const chat = query.message?.chat;
+	if (typeof from?.id !== "number" || from.is_bot === true) return null;
+	if (chat?.type !== "private" || chat.id !== from.id || typeof data !== "string") return null;
+	const decision = /^(approve|deny):([A-Za-z0-9-]{1,48})$/.exec(data);
+	if (decision?.[1] === undefined || decision[2] === undefined) return null;
+	return {
+		updateId: update.update_id,
+		callbackId: query.id,
+		userId: String(from.id),
+		chatId: String(chat.id),
+		approvalId: decision[2],
+		allow: decision[1] === "approve",
+	};
+}
+
 export function startCode(text: string): string | null {
 	return /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{1,64})$/.exec(text.trim())?.[1] ?? null;
 }
@@ -79,24 +125,45 @@ export function telegramClient(token: string) {
 		return { status: response.status, data: (await response.json()) as ApiResponse<T> };
 	};
 
-	const send = async (chatId: string, text: string): Promise<SendResult> => {
-		let reply: Awaited<ReturnType<typeof call>>;
+	const deliver = async (
+		method: string,
+		body: object,
+	): Promise<SendResult | { kind: "sent"; messageId: number | null }> => {
+		let reply: { status: number; data: ApiResponse<{ message_id?: number }> };
 		try {
-			reply = await call("sendMessage", { chat_id: chatId, text });
+			reply = await call<{ message_id?: number }>(method, body);
 		} catch (error) {
 			return { kind: "unknown", detail: String(error) };
 		}
 		const { status, data } = reply;
-		if (data.ok) return { kind: "sent" };
+		if (data.ok) return { kind: "sent", messageId: data.result.message_id ?? null };
 		if (status === 429) return { kind: "retry", afterSeconds: data.parameters?.retry_after ?? 1 };
 		const detail = `${status} ${data.description ?? ""}`.trim();
 		return status >= 400 && status < 500 ? { kind: "rejected", detail } : { kind: "unknown", detail };
 	};
 
+	const send = (chatId: string, text: string): Promise<SendResult> =>
+		deliver("sendMessage", { chat_id: chatId, text });
+
 	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, send };
 
 	return {
 		channel,
+		sendWithButtons(chatId: string, text: string, buttons: Button[]) {
+			return deliver("sendMessage", {
+				chat_id: chatId,
+				text,
+				reply_markup: {
+					inline_keyboard: [buttons.map((button) => ({ text: button.text, callback_data: button.data }))],
+				},
+			});
+		},
+		replaceText(chatId: string, messageId: number, text: string) {
+			return deliver("editMessageText", { chat_id: chatId, message_id: messageId, text });
+		},
+		async answerTap(callbackId: string, text: string): Promise<void> {
+			await call("answerCallbackQuery", { callback_query_id: callbackId, text }).catch(() => undefined);
+		},
 		async typing(chatId: string): Promise<void> {
 			await call("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
 		},

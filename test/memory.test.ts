@@ -187,7 +187,14 @@ describe("migration", () => {
 	it("opens an S4 database into the direct-memory shape, and a second open changes nothing", async () => {
 		await runInDurableObject(env.USER_AGENT.getByName("s4-database"), async (_instance, state) => {
 			const sql = state.storage.sql;
-			for (const table of ["app_schema", "personal_info", "profile_facts", "workstreams"])
+			for (const table of [
+				"app_schema",
+				"personal_info",
+				"profile_facts",
+				"workstreams",
+				"approvals",
+				"audit",
+			])
 				sql.exec(`DROP TABLE IF EXISTS ${table}`);
 			sql.exec(MEMORY_BEFORE_SLOTS);
 			sql.exec("INSERT INTO profile VALUES (1, 'Drinks tea. Lives in Hanoi.', 10)");
@@ -205,7 +212,7 @@ describe("migration", () => {
 					.map((row) => row.name);
 			expect(tables()).not.toContain("profile");
 			expect(tables()).not.toContain("memory_proposals");
-			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 2 });
+			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 3 });
 			expect(sql.exec("SELECT text, updated_at FROM profile_facts").toArray()).toEqual([
 				{ text: "Drinks tea. Lives in Hanoi.", updated_at: 10 },
 			]);
