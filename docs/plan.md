@@ -26,7 +26,7 @@ S0 scaffold                                    done
  └─ S1 platform checks (Kernel CDP, sandbox echo)   done
      └─ S2 DO + Pi + AI Gateway + web chat      done
          ├─ S3 sign-in + Telegram               done
-         │   └─ S4 memory + routines            built, prod check pending
+         │   └─ S4 memory + routines            done
          │       └─ S5 approvals + audit        review-gated
          │           ├─ S6 vault                review-gated
          │           │   ├─ S8 browser          review-gated
@@ -164,6 +164,7 @@ Each step passed its unit, live, and production checks, except that the S3 Teleg
 - **S1 platform checks** (`3523e8b`). A Durable Object read a page title from a Kernel browser over CDP and ran `echo ok` in the sandbox. Both `fetch` with an `Upgrade` header and `new WebSocket(url)` open CDP from a DO, and `playwright.execute` works from a DO, so D8 holds. The check code is deleted.
 - **S2 web chat** (`b153f86` to `8c8464e`). `UserAgent` hosts Pi, owns the alarm, and streams `conversation.watch()` ops to a Vite and React page over a hibernating WebSocket. Opus 5.5 answers through AI Gateway, billed to the owner's Anthropic key stored on the `default` gateway.
 - **S3 sign-in and Telegram** (`935ddd1`). The owner signs in with a code emailed from `agent@pidurableagent.app`, links Telegram with `/start <code>`, and texts the agent. In production a real code arrived by email, and "hello" and a photo from the owner's Telegram account each got a reply. `DEV_OWNER_TOKEN` and `/api/dev-session` are deleted.
+- **S4 memory and routines** (`15e311c`). The profile and up to 100 workstreams load every turn as a data section, and the agent changes them only through proposals the owner accepts on the Memory page. Routines use the `Timing` union, follow `skip` or `run_once` after downtime, pause after 10 failures in a row, and can park on `ask_user`. In production a web request for a one-minute reminder made a `once` routine. With the chat tab closed, its alarm ran at the due second, the routine ended `done` with 0 failures, and the owner got the Telegram message. In local workerd, `alarm()` with 100 due routines took 671 to 739 ms of wall time.
 
 Facts later steps rely on:
 
@@ -175,7 +176,6 @@ Facts later steps rely on:
 - Telegram replies follow Open decision 2's recommendation. `src/agent/reply.ts` defines one durable task per inbound Telegram message. The task submits the message, sleeps until the submission settles, and sends the final text in chunks of at most 4096 characters. A 429 sleeps until `retry_after`. The task commits an `inFlight` flag before each send, so a crash mid-send ends the task as `outcome_unknown` with no retry. S5 adds the D6 audit row for each send.
 - Telegram update ids are deduped in the DO before the task starts. The `app.admitted` Pi doc keeps the last 2,000 ids. Web messages still rely on Pi's `requestId` dedupe.
 - The model does not see photos yet. The Worker copies each photo to R2 at `telegram/<update_id>`, and the model gets a text note with that key.
-- `src/agent/actor.ts` is not written yet. S5 adds it with `signalAs`.
 - `src/auth/options.ts` has no `cloudflare:workers` import, so `scripts/auth-migration.ts` can import it under Bun. Run that script to regenerate `migrations/0001_better_auth.sql` after a Better Auth upgrade.
 - `BETTER_AUTH_URL` in `wrangler.jsonc` is the production URL. `.dev.vars` overrides it with `http://localhost:8787`.
 - The CI token needs **D1: Edit** for `wrangler d1 migrations apply --remote`. The newer token editor names the same permission **D1 Write**. Without it the step fails with error 7403.
@@ -194,18 +194,7 @@ Baselines, measured under `wrangler dev` unless noted:
 | Chat, send to first streamed token, through the DO | 3 | 1632 to 1773 |
 | Chat, send to first streamed token, production | 3 | 1490 to 1595 |
 
-### S4. Memory and routines
-
-- [ ] Depends on: S3. The S3 webhook p95 is still not measured. It needs real owner traffic from Telegram, so measure it with `wrangler tail` during the S4 Prod check. S4 adds one indexed query (open questions) to the webhook path.
-- [ ] Files: `src/agent/memory/`, `src/agent/routines/`, `src/agent/tools/{memory,reminders,ask-user,send-message}.ts`, `web/` (memory page).
-- [ ] Change: profile loaded every turn as a prompt section labelled data. Up to 100 workstreams, enforced on create. Memory tools create proposals that the owner accepts or rejects. Routines use the `Timing` union. `ask_user` parks the routine's conversation on a signal.
-- [ ] Result: "remind me every weekday at 9" creates a routine that fires with nobody connected.
-- [ ] Unit: `timing.ts` table tests across DST and time zones (ported from OpenInstinct `timing.test.ts`). A routine fires after eviction. After simulated downtime, `skip` runs nothing and `run_once` runs exactly once. Ten failures in a row pause the routine. A parked question resumes with the owner's answer. The 101st workstream is refused. A rejected proposal changes nothing.
-- [ ] Live: create a one-minute reminder, close the tab, receive the Telegram message.
-- [x] Perf: `alarm()` with 100 routines due took 671, 739 and 685 ms of wall time in local workerd. Wall time bounds CPU from above, because the 100 reply tasks interleave with the alarm's awaits. `test/routines-load.test.ts` checks that all 100 runs start and deliver. It does not gate CI on time, because a slower runner would flake.
-- [x] Unit and Live, in `wrangler dev` with Opus. A web request for a one-minute reminder made a `once` routine. It fired on time and ended `done` with 0 failures. A proposed profile change showed on the Memory page, and Accept applied it. Telegram delivery is checked in production only, as in S3.
-
-What S4 built, for later steps:
+Facts from S4 that later steps rely on:
 
 - App tables live in the DO's SQLite beside Pi's `pi_` tables (`src/agent/db.ts`). They are written through chord's `DurableObjectSqliteDatabase`, which shares Pi's queue, so an app write never lands inside one of Pi's open async transactions. Writing `ctx.storage.sql` directly from app code would. The schema is `CREATE TABLE IF NOT EXISTS`, so a later step that changes a table must migrate it.
 - `src/agent/reply.ts` is now one task for any submission whose final text goes to Telegram: inbound messages and routine runs. Its version is 2. With `routine` set, it records the run's outcome before sending.
@@ -214,11 +203,12 @@ What S4 built, for later steps:
 - `ask_user` works only in a routine conversation. Its question goes to Telegram, and the owner's next Telegram message within an hour answers it. A redelivered answer finds the same question through `answered_by`, so it never falls through to chat.
 - `src/agent/actor.ts` has `signalAs`, the only caller of `harness.signal()`. The S5 grep test can start from it.
 - The model sees when each message was sent. A `beforeRequest` hook appends `[Sent at <ISO>]` to the newest user message, from that message's own timestamp, so the stamp is the same on every request and the prompt cache holds.
+- In `wrangler tail`, the alarm that ran the production reminder's reply showed outcome `canceled` after 1.3 s, yet the message was delivered and no heartbeat alarm followed. Treat `canceled` on an alarm as unexplained, not as a failure, until a run actually goes missing.
 - `UserAgent.now()` is the routines clock. `test/worker.ts` overrides it with `travel(ms)`. Test scripts can also return tool calls, `{ providerError: true }` and `{ hangUntilAborted: true }`.
 
 ### S5. Approvals and audit log (review-gated)
 
-- [ ] Depends on: S4.
+- [ ] Depends on: S4. The S3 webhook p95 is still not measured, because the S4 Prod check sent no Telegram message to the agent. Measure it with `wrangler tail` during the S5 Prod check.
 - [ ] Files: `src/agent/approvals/`, `src/agent/audit.ts`, `src/agent/actor.ts`, `src/agent/intake.ts` (routing), `web/` (approve and deny card).
 - [ ] Change: the gate from D4 and D5, the `audit` table from D6, `signalAs` from D7, the risk table in `policy.ts`, and Telegram decisions per D14. A tap is answered with `answerCallbackQuery`, and the buttons are removed once the approval is decided.
 - [ ] Result: a risky tool pauses until the owner taps Approve in the web app or on the Telegram message.
