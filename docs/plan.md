@@ -1,304 +1,156 @@
 # Implementation plan
 
-The goal is a single-user personal agent on the owner's Cloudflare account that chats over web and Telegram, remembers the owner, runs routines, drives a browser and a Linux sandbox, asks before risky actions, and never shows a secret to the model. The requirements are in [SPEC.md](../SPEC.md). Source-verified reference notes are in `refs/NOTES.md` (gitignored).
+The goal is a single-user personal agent on the owner's Cloudflare account. It chats over web and Telegram, remembers the owner, runs routines, drives a browser and a Linux sandbox, asks before risky actions, and never shows a secret to the model. [SPEC.md](../SPEC.md) has the requirements. `refs/NOTES.md` (gitignored) has the source-verified reference notes.
 
-This file is the plan, not the build. Each step is one unit with its own evidence. A step starts only after the previous step's boxes are checked.
+This file covers only the work left. The git history holds the design and evidence of the steps already built.
 
 ## Delivery
 
-Development is trunk-based. Steps land as small commits pushed directly to `main`, with no branches and no PRs. Each step ends in this order:
+Each step lands as small commits pushed to `main` and ends in this order:
 
-1. `bun run check` passes.
-2. The commits are pushed to `main`.
-3. GitHub Actions deploys to production with `.github/workflows/ci.yml`. The `check` job runs `bun run check` on every push. On a push to `main`, the `deploy` job then builds `web/`, runs `bunx wrangler deploy`, and fails unless the production `/health` returns 200. From S3 on, it also applies D1 migrations before the deploy.
-4. The step's **Prod** check passes against the production URL.
+1. `bun run check` passes. It needs Docker, because the test pool builds the sandbox image.
+2. The commits are pushed to `main`. `.github/workflows/ci.yml` runs the checks, applies D1 migrations, deploys, and fails unless production `/health` returns 200.
+3. The step's **Prod** check passes. Without its own Prod line, the Prod check is the **Live** check (run in `wrangler dev`) repeated against production.
+4. The last commit message holds the handoff: what changed, how production proved it, and what comes next.
 
-The next step starts only after the Prod check passes. The handoff (what changed, how it was verified in production, what comes next) goes in the last commit message of the step.
-
-A failed Prod check stops all other work. Roll back with `wrangler rollback` when the step changed no stored data. Otherwise fix forward, because a Durable Object SQLite migration and Pi 1.6 storage cannot roll back.
-
-Each step sets its new secrets in production with `wrangler secret put` before it deploys. The step's **Depends on** line lists them.
-
-Landing order and dependencies:
+A failed Prod check stops all other work. Roll back with `wrangler rollback` only when the step changed no stored data. Otherwise fix forward. A step sets its new secrets with `wrangler secret put` before it deploys.
 
 ```
-S0 scaffold                                    done
- └─ S1 platform checks (Kernel CDP, sandbox echo)   done
-     └─ S2 DO + Pi + AI Gateway + web chat      done
-         ├─ S3 sign-in + Telegram               done
-         │   └─ S4 memory + routines            done
-         │       └─ S4b direct memory           done
-         │           └─ S5 approvals + audit    review-gated
-         │               ├─ S6 vault            review-gated
-         │               │   ├─ S8 browser      review-gated
-         │               │   └─ S9 sandbox
-         │               └─ S7 Google tools
-         └─ S10 activity page, README, deploy button   (after S5 to S9)
+S0 to S4b                                  done
+ └─ S5 approvals + audit                   review-gated
+     ├─ S6 vault                           review-gated
+     │   ├─ S8 browser                     review-gated
+     │   └─ S9 sandbox
+     └─ S7 Google tools
+S10 activity page, README, deploy button   after S5 to S9
 ```
 
-S7, S8, and S9 touch disjoint files and could run in parallel after S6. S4b, S5, S6, and S8 change what the owner sees and approves. They deploy like every other step, and the next step waits for the owner's review of the production result.
+S7, S8, and S9 touch disjoint files and can run in parallel after S6. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
 
-## Architecture
+## Decisions for the steps left
 
-### Decisions
+The numbers match earlier commits. Rows for built decisions are gone.
 
 | # | Decision | Why | Rejected |
 | --- | --- | --- | --- |
-| D1 | Host Pi with `Harness.open` on `openDurableObjectSqliteStorage(ctx.storage)` inside a plain `DurableObject`. | The adapter ships in pi-durable 1.6.0 (`src/storage/sqlite/cloudflare.ts`, host example `test-workers/worker.ts`). One framework, one alarm owner. | `PiHarness` from `agents` adds a second framework and makes its Lifecycle the alarm owner. `pi-durable-cloudflare` pins Pi 1.5.2, which predates signals and parks, so it is a pattern source only. |
-| D2 | One function, `armAlarm()`, sets the DO alarm to the minimum of Pi's `wake.at` (or now + 60 s while active), the next routine due time, and the next host deadline. It is called after every state change and at the end of `alarm()`. | A DO has one alarm. Deriving it from stored state makes it idempotent and survives eviction. | Routines as sleeping Pi tasks. The UI needs routine rows anyway, so routines would have two owners. |
-| D3 | Conversations: one `main` conversation for web and Telegram, plus one conversation per routine. | A parked approval keeps its conversation busy (verified in `harness/submissions.ts`). Separate conversations keep a routine's question from blocking chat. | One conversation for everything. |
-| D4 | The approval gate is the 1.6.0 example `test/examples/44-approval-gate.ts`, with its in-memory map replaced by an `approvals` row written insert-if-absent. | The hook reruns on every wake, so every write in it must be idempotent. The deadline is memoized with `api.memo` so reruns cannot extend it. | A sweeper job for expiry. Pi's `until` already wakes the task and reports `expired`. |
-| D5 | The action hash is SHA-256 over canonical JSON (sorted keys) of `{tool, args}`. It is the signal key and sits in the `WHERE` clause of the decide update. | "An approval covers the exact action the user saw." `JSON.stringify` is key-order dependent. | Conversation-wide or always-allow grants, as in OpenBot. They break the exact-action rule. |
-| D6 | One `audit` table is both the audit log and the side-effect intent log. A row is inserted as `started` before the call. Finding a `started` row for the same memo key on a later pass means a crash happened mid-call, and it becomes `outcome_unknown`. | The spec asks for an audit row before a risky action and an intent row before a side effect. They are the same fact. | Two tables that must stay in sync. |
-| D7 | `signalAs(actor, ...)` is the only caller of `harness.signal()`. A test greps the source to keep it that way. | Pi checks nothing about a signal's sender (`harness/types.ts`). | Trusting each call site to remember the check. |
-| D8 | The model gets structured browser actions (navigate, snapshot, click, type, submit, fill_from_vault, screenshot). It gets no raw Playwright tool. Actions run through Kernel's HTTPS `playwright.execute`. | Arbitrary code cannot be classified as risky or safe. An open CDP socket pins the DO and keeps the Kernel browser billing. | `@onkernel/browser-loop`. It needs Node and `sharp`, and it pins an old Pi. |
-| D9 | Vault values never enter the sandbox. Sandbox code sends the handle, and the outbound Worker swaps it for the value when the destination host is on that secret's allowlist. | Done-means: "a vault secret never appears in the sandbox". | Injecting secrets as sandbox environment variables. |
-| D10 | A new sandbox host is approved through a gated tool, `sandbox_allow_host`. Egress to an unknown host fails fast with 403. | Keeps one approval mechanism. Nothing documents holding an outbound request open for minutes. | Parking the outbound request until a human answers. |
+| D4 | The approval gate is Pi's `test/examples/44-approval-gate.ts`, with its in-memory map replaced by an `approvals` row written insert-if-absent. The deadline is memoized with `api.memo`. | The hook reruns on every wake, so each write in it must be idempotent, and a rerun must not extend the deadline. | A sweeper for expiry. Pi's `until` already wakes the task and reports `expired`. |
+| D5 | The action hash is SHA-256 over canonical JSON (sorted keys) of `{tool, args}`. It is the signal key and sits in the `WHERE` clause of the decide update. | An approval covers the exact action the owner saw. `JSON.stringify` depends on key order. | Conversation-wide grants. They break the exact-action rule. |
+| D6 | One `audit` table is both the audit log and the side-effect intent log. A row is inserted as `started` before the call. A `started` row found again for the same memo key means a crash mid-call, and it becomes `outcome_unknown`. | The audit row and the intent row are the same fact. | Two tables that must stay in sync. |
+| D7 | `signalAs(actor, ...)` in `src/agent/actor.ts` is the only caller of `harness.signal()`. A test greps the source to keep it that way. | Pi checks nothing about a signal's sender. | Trusting each call site. |
+| D8 | The model gets structured browser actions (navigate, snapshot, click, type, submit, fill_from_vault, screenshot), run through Kernel's HTTPS `playwright.execute`. | Arbitrary code cannot be classified as risky. An open CDP socket pins the DO and keeps the browser billing. | `@onkernel/browser-loop`. It needs Node and `sharp`. |
+| D9 | Vault values never enter the sandbox. Sandbox code sends the handle, and the outbound Worker swaps in the value only for a host on that secret's allowlist. | A vault secret must never appear in the sandbox. | Secrets as sandbox environment variables. |
+| D10 | A new sandbox host is approved through a gated tool, `sandbox_allow_host`. Egress to an unknown host fails fast with 403. | One approval mechanism. | Holding the outbound request open until the owner answers. |
 | D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2. | Container snapshots expire after 30 days and never pick up a new image. | Snapshots as the only durable layer. |
-| D12 | Web UI is a Vite and React SPA served from Workers static assets, talking to the DO over a hibernating WebSocket. | The Worker already exists. Nothing here needs server rendering. | Next.js on Workers. |
-| D13 | Every channel implements `Channel`: `send` delivers one message and `limits` states the sending limits. A channel fed by a webhook also implements `receive`, which verifies and normalizes a request. Telegram is the first webhook channel. The web socket implements `Channel` and parses its own frames. | Intake, approvals, and routines never name a channel, so Linq can be added later as one file. | Telegram calls spread through intake and tools. |
-| D14 | A decision is its own kind of `Inbound`. On Telegram the approval message carries **Approve** and **Deny** inline buttons whose `callback_data` is the approval id, and the tap arrives as a `callback_query` update. | A tap names one approval. Parsing "yes" out of free text has to guess which request it answers. | Text replies as the only way to decide on Telegram. |
-| D15 | Sign-in is Better Auth `emailOTP`. `sendVerificationOTP` sends through `env.EMAIL.send()` inside `waitUntil`, and only for `OWNER_EMAIL`. Any other address gets the same response and no email. | One owner per deploy. Better Auth advises not awaiting the send, so response time does not reveal which address is the owner. | Open sign-up limited only by the `EMAIL` binding's allowlist. One config change would open it to anyone. |
-| D16 | Telegram identity is a link row in D1, `telegram_links(telegram_user_id, user_id, chat_id)`. The web app issues a 10-minute single-use code, and the owner sends `/start <code>` to the bot. The webhook drops every update whose sender has no link row or whose chat is not private. | The Worker must map a Telegram sender to a `UserAgent` before it can call the DO. A user must message a bot before the bot can message that user, and `/start` does that. | Trusting a configured Telegram user id. It is easy to mistype and proves nothing. |
-| D17 | A Telegram send is a side effect under D6. A 429 is a known failure, so the send waits for `retry_after` through `armAlarm()` and tries again. A crash mid-send is `outcome_unknown` and is not retried. | `sendMessage` takes no idempotency key, so a blind retry can deliver twice. | Retrying every failed send. |
-| D18 | Tests run on `@cloudflare/vitest-plugin@1.9.2`, not the spec's `@cloudflare/vitest-pool-workers@0.23.0`. | Pool-workers bundles wrangler 4.124, which rejects `scheduling_policy: "durable_object"` and so cannot load `wrangler.jsonc`. The plugin uses miniflare `5.20261123.1`, the same workerd as wrangler 4.168. Pi's own Workers tests use it. | A second, test-only wrangler config without the container. Two configs drift apart. |
-| D19 | The model writes memory directly. No proposal waits for the owner. The limits are a prompt rule about what to save, typed slots with size caps, and a Memory page where the owner edits or deletes anything. | It matches OpenInstinct (`refs/NOTES.md` section 4). A proposal queue delays every fact by one owner action, and the S4 queue held nothing the owner could not fix afterward. | Proposals the owner accepts, as built in S4. |
-| D20 | `src/agent/modes.ts` holds one table that maps each conversation mode (`chat`, `routine`) to its tools, prompt sections, and memory slots. The host writes the tool list into the conversation's Pi `AgentState.tools`, and each section reads the table. | A routine must not write memory. OpenInstinct blocks profile writes in scheduled runs only by prompt. A table plus a pinning test blocks them in code. | A mode check inside each tool and each section. |
+| D14 | On Telegram the approval message carries **Approve** and **Deny** buttons whose `callback_data` is the approval id. The tap arrives as a `callback_query` and becomes a decision `Inbound`. | A tap names one approval. Free text has to guess. | Text replies as the only way to decide. |
+| D17 | A Telegram send is a D6 side effect. A 429 waits for `retry_after` and tries again. A crash mid-send is `outcome_unknown` with no retry. | `sendMessage` takes no idempotency key. | Retrying every failed send. |
 
-### Module layout
+New types: `ApprovalStatus = "pending" | "approved" | "denied" | "expired" | "cancelled"`, `AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown"`, and a decision variant of `Inbound`, `{ kind: "decision"; approvalId; allow }`.
 
-```
-src/
-  worker.ts              fetch router, scheduled(), DO exports. Thin.
-  env.ts                 Env type. Parses config once at the boundary.
-  auth/                  Better Auth instance (built lazily), owner guard, OTP email, Telegram link
-  channels/
-    channel.ts           Channel interface and limits type
-    telegram.ts          secret header check, Update -> Inbound, sendMessage, getFile -> R2
-    web-socket.ts        WS frames <-> Inbound / watch ops
-  integrations/          kernel.ts, exa.ts, google.ts  (fetch clients, no state)
-  agent/
-    user-agent.ts        UserAgent DO: open harness, RPC surface, alarm(). Thin shell.
-    harness.ts           buildRegistry(deps) and openHarness(). Called inside the DO.
-    alarm.ts             nextAlarm(sources): pure
-    actor.ts             Actor type, signalAs()
-    intake.ts            dedupe + route an Inbound (decision, answer, or submit)
-    audit.ts             effect() wrapper, reconcile on open
-    db/                  schema.sql, migrations
-    approvals/           hash.ts, policy.ts (risk table), gate.ts, store.ts
-    memory/              personal-info, profile, workstreams, recall
-    modes.ts             tools, sections and memory slots per conversation mode
-    routines/            timing.ts (pure), runner.ts
-    vault/               crypto.ts, mask.ts, handles.ts
-    tools/               web, gmail, calendar, contacts, reminders, ask-user,
-                         send-message, memory, browser, sandbox
-  sandbox/               sandbox-do.ts, egress.ts, Dockerfile
-web/                     SPA: Chat, Activity, Vault, Memory, Settings
-test/                    behavior tests on workerd; test/e2e for wrangler dev
-```
+New DO tables: `approvals`, `audit`, `vault_items`, `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
 
-### Core types
+**Risky tool flow.** `beforeTool` looks the tool up in `policy.ts`. For a risky tool it computes the hash, reads the signal, memoizes `until = now + 30 min`, inserts the `approvals` row if absent, notifies the owner, and returns `{ sleep: { signals, until } }`. A decision goes through `signalAs`. On wake the gate reruns. An approved request runs with the arguments the gate hashed. A denied or expired one returns `{ block }` and writes an `audit` row as `blocked`. The gate is installed last, so no later hook can rewrite arguments.
 
-```ts
-type Actor =
-	| { kind: "owner"; userId: UserId; via: ChannelId }
-	| { kind: "system"; reason: "alarm" | "cron" }; // can never decide an approval
+**Side effect flow.** `effect(api, key, call)` memoizes the key, inserts `audit` as `started`, runs the call, then updates the row. An existing `started` row, or a tool Pi settles as `interrupted`, becomes `outcome_unknown`. The tool is not retried, and the owner is told. Effect tools keep Pi's default `replay: "unsafe"`.
 
-type ChannelId = "web" | "telegram";
+## Facts the steps left rely on
 
-type Inbound = {
-	id: InboundId; // `telegram:<update_id>` or `web:<client message id>`; becomes the Pi requestId
-	channel: ChannelId;
-} & (
-	| { kind: "message"; text: string; images: R2Key[] }
-	| { kind: "decision"; approvalId: string; allow: boolean } // a button tap, see D14
-);
+**Storage**
+- App tables live in the DO's SQLite beside Pi's `pi_` tables. Write them through chord's `DurableObjectSqliteDatabase` (`openDb` in `src/agent/db.ts`), which shares Pi's queue. A direct `ctx.storage.sql` write can land inside one of Pi's open transactions.
+- `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, tracked by the `app_schema` row. Each runs once in a transaction. A step that changes an app table appends one entry. Production is at version 2.
 
-type Channel = {
-	id: ChannelId;
-	limits: { perChatPerSecond: number; perGroupPerMinute: number; totalPerSecond: number; maxTextLength: number };
-	send(to: string, message: { text: string; approvalId?: string }): Promise<SendResult>;
-};
-type WebhookChannel = Channel & {
-	receive(request: Request): Promise<{ sender: string; inbound: Inbound } | null>; // null means drop
-};
-type SendResult = { ok: true } | { ok: false; retryAfterSeconds?: number };
+**Conversations and tools**
+- `MODES` in `src/agent/modes.ts` maps each conversation mode to its tools and prompt sections. `UserAgent.#applyMode` writes the tool list into Pi's `AgentState.tools`. A new tool reaches the model only once it is in `MODES`. A name in `MODES` that is not registered throws on open.
+- Pi reruns an interrupted tool only when it is `replay: "safe"`, and the rerun gets its first `api.memo` values back. The memory tools are safe because their writes are idempotent.
+- `src/agent/reply.ts` is one durable task per submission whose final text goes to Telegram, both inbound messages and routine runs. It commits an `inFlight` flag before each send, so a crash mid-send ends as `outcome_unknown`. S5 adds the D6 audit row for each send.
+- An inbound id is the Pi `requestId`. Telegram update ids are also deduped in the DO through the `app.admitted` doc, which keeps the last 2,000. There is no `inbound_seen` table. S5 adds one only if decisions need it.
+- `ask_user` works only in a routine conversation. The owner's next Telegram message within an hour answers it.
 
-type ApprovalStatus = "pending" | "approved" | "denied" | "expired" | "cancelled";
-type AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown";
+**Tests**
+- Tests run `test/worker.ts`, which re-exports production code and overrides `UserAgent.modelAccess()` with Pi's faux provider and `UserAgent.now()` with `travel(ms)`. Scripts can return tool calls, `{ providerError: true }`, and `{ hangUntilAborted: true }`.
+- Pi sends tools and sections as `pi.system` change messages. `modelView()` and `lastModelView(userId)` in `test/helpers.ts` fold them into what the model saw.
 
-type Timing =
-	| { kind: "once"; at: number }
-	| { kind: "interval"; anchoredAt: number; everyMinutes: number }
-	| { kind: "calendar"; repeat: "daily" | "weekdays" | "weekly"; time: string; tz: string; weekday?: number };
-type MissedRunRule = "skip" | "run_once";
+**Operations**
+- Telegram cannot reach `wrangler dev` from the development machine, whose network blocks port 7844. Telegram live checks run in production only. Local sign-in reads the code from the `wrangler dev` log.
+- A Worker var and a secret cannot share a name. To turn a var into a secret, deploy without the var first, then run `wrangler secret put`.
+- The CI token needs **D1: Edit** (shown as **D1 Write** in the newer editor). Without it, migrations fail with error 7403.
+- After a Better Auth upgrade, run `scripts/auth-migration.ts` to regenerate `migrations/0001_better_auth.sql`.
+- `wrangler tail` once showed a delivered alarm as `canceled`. Treat that as unexplained, not as a failure, until a run goes missing.
 
-type Route =
-	// what intake does with an Inbound
-	| { kind: "decide"; approvalId: string; allow: boolean }
-	| { kind: "answer"; questionId: string; text: string }
-	| { kind: "submit" };
-```
-
-### Durable Object SQLite tables
-
-`meta` (owner id), `inbound_seen`, `approvals`, `audit`, `app_schema`, `personal_info`, `profile_facts`, `workstreams`, `routines`, `routine_runs`, `questions`, `vault_items`, `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Pi's own tables live beside them under its prefix. D1 holds the Better Auth tables, `telegram_links`, and `telegram_link_codes`.
-
-### Flows
-
-**Inbound message.** Worker verifies the caller and builds an `Actor`. On the web the proof is the session cookie. On Telegram the proof is the secret header plus a `telegram_links` row for the sender. The Worker calls `UserAgent.receive(actor, inbound)` and answers Telegram with 200 before the model runs. In one synchronous transaction the DO inserts `inbound_seen` and stops if the row existed. It then routes the inbound as a decision, as an answer to a parked question, or as `conversation.submit({ requestId: inbound.id })`. Pi dedupes on `requestId` as a second layer.
-
-**Risky tool.** `beforeTool` looks the tool up in `policy.ts`. If risky it computes the hash, reads the signal, memoizes `until = now + 30 min`, inserts the `approvals` row if absent, notifies the owner, and returns `{ sleep: { signals, until } }`. A decision goes through `signalAs`. On wake the gate reruns. An approved request runs the tool with the arguments the gate hashed. A denied or expired request returns `{ block }` and writes an `audit` row with status `blocked`. The gate is installed last so no later hook can rewrite arguments.
-
-**Side effect.** `effect(api, key, call)` memoizes the key, inserts `audit` as `started`, runs the call, then updates the row. If the insert finds an existing `started` row, or Pi settles the tool as `interrupted`, the row becomes `outcome_unknown`, the tool is not retried, and the owner is told. All tools keep Pi's default `replay: "unsafe"`.
-
-**Routine.** `alarm()` calls `harness.resume()`, then for each due routine applies its missed-run rule, inserts a `routine_runs` row, and submits to that routine's conversation with `requestId = routine:<id>:<scheduledAt>`. Ten consecutive failed runs set `paused`. The 5-minute cron calls `UserAgent.tick()` as a watchdog that re-arms the alarm if retries were exhausted.
-
-## Steps
-
-Every step's unit box runs on workerd with `@cloudflare/vitest-plugin` (D18) and Pi's faux model provider. Tests assert behavior an owner could observe. The plugin builds the sandbox image when tests start, so `bun run test` needs Docker running.
-
-The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs after the deploy. Unless a step has its own Prod line, the Prod check is the Live check repeated against the production URL.
-
-### Done: S0 to S4b
-
-Each step passed its unit, live, and production checks, except that the S3 Telegram live check ran in production only. The git history has the details.
-
-- **S0 scaffold** (`fc27fdf`). Pinned dependencies, bindings, `/health`, and `bun run check`.
-- **S1 platform checks** (`3523e8b`). A Durable Object read a page title from a Kernel browser over CDP and ran `echo ok` in the sandbox. Both `fetch` with an `Upgrade` header and `new WebSocket(url)` open CDP from a DO, and `playwright.execute` works from a DO, so D8 holds. The check code is deleted.
-- **S2 web chat** (`b153f86` to `8c8464e`). `UserAgent` hosts Pi, owns the alarm, and streams `conversation.watch()` ops to a Vite and React page over a hibernating WebSocket. Opus 5.5 answers through AI Gateway, billed to the owner's Anthropic key stored on the `default` gateway.
-- **S3 sign-in and Telegram** (`935ddd1`). The owner signs in with a code emailed from `agent@pidurableagent.app`, links Telegram with `/start <code>`, and texts the agent. In production a real code arrived by email, and "hello" and a photo from the owner's Telegram account each got a reply. `DEV_OWNER_TOKEN` and `/api/dev-session` are deleted.
-- **S4 memory and routines** (`15e311c`). The profile and up to 100 workstreams load every turn as a data section, and the agent changes them only through proposals the owner accepts on the Memory page. Routines use the `Timing` union, follow `skip` or `run_once` after downtime, pause after 10 failures in a row, and can park on `ask_user`. In production a web request for a one-minute reminder made a `once` routine. With the chat tab closed, its alarm ran at the due second, the routine ended `done` with 0 failures, and the owner got the Telegram message. In local workerd, `alarm()` with 100 due routines took 671 to 739 ms of wall time.
-
-Facts later steps rely on:
-
-- The model is `claude-opus-5-5` with `thinkingLevel: "low"`. Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists `off` for it, and `off` is Pi's default.
-- An inbound id is the Pi `requestId`, and Pi's dedupe is the only dedupe so far. There is no `inbound_seen` table. S5 adds one only if decisions need it.
-- An inbound message is placed as an `app.message` entry whose data names the inbound id and channel. The page resends unplaced messages with the same id after a reconnect.
-- Tests run `test/worker.ts`, set as `main` in `vitest.config.ts`. It re-exports production code and overrides only `UserAgent.modelAccess()` with Pi's faux provider.
-- The `UserAgent` name is the Better Auth user id. The Worker reads it from the session cookie on the web and from `telegram_links` on Telegram.
-- Telegram replies follow Open decision 2's recommendation. `src/agent/reply.ts` defines one durable task per inbound Telegram message. The task submits the message, sleeps until the submission settles, and sends the final text in chunks of at most 4096 characters. A 429 sleeps until `retry_after`. The task commits an `inFlight` flag before each send, so a crash mid-send ends the task as `outcome_unknown` with no retry. S5 adds the D6 audit row for each send.
-- Telegram update ids are deduped in the DO before the task starts. The `app.admitted` Pi doc keeps the last 2,000 ids. Web messages still rely on Pi's `requestId` dedupe.
-- The model does not see photos yet. The Worker copies each photo to R2 at `telegram/<update_id>`, and the model gets a text note with that key.
-- `src/auth/options.ts` has no `cloudflare:workers` import, so `scripts/auth-migration.ts` can import it under Bun. Run that script to regenerate `migrations/0001_better_auth.sql` after a Better Auth upgrade.
-- `BETTER_AUTH_URL` in `wrangler.jsonc` is the production URL. `.dev.vars` overrides it with `http://localhost:8787`.
-- The CI token needs **D1: Edit** for `wrangler d1 migrations apply --remote`. The newer token editor names the same permission **D1 Write**. Without it the step fails with error 7403.
-- A Worker var and a Worker secret cannot share a name. To move `OWNER_EMAIL` from `vars` to a secret, S3 deployed without the var first, then ran `wrangler secret put`. Until then the owner check compares against an empty string and refuses everyone.
-- Telegram cannot reach `wrangler dev` from the development machine, because its network blocks port 7844, which `cloudflared` needs. The Telegram live check ran in production only. Local sign-in reads the code from the `wrangler dev` log, where the local `send_email` binding prints each message instead of sending it.
-
-Baselines, measured under `wrangler dev` unless noted:
+Baselines for S8 and S9, measured under `wrangler dev`:
 
 | Path | Samples | Range (ms) |
 |---|---|---|
-| Kernel `playwright.execute`, goto and title (S8) | 6 | 1612 to 2499 |
-| Open a CDP socket to Kernel (S8) | 6 | 1200 to 1574 |
-| Sandbox cold start and first exec (S9) | 3 | 483 to 499 |
-| Sandbox warm exec (S9) | 3 | 55 to 62 |
-| Chat, send to first streamed token, direct gateway call | 3 | 1442 to 1708 |
-| Chat, send to first streamed token, through the DO | 3 | 1632 to 1773 |
-| Chat, send to first streamed token, production | 3 | 1490 to 1595 |
+| Kernel `playwright.execute`, goto and title | 6 | 1612 to 2499 |
+| Open a CDP socket to Kernel | 6 | 1200 to 1574 |
+| Sandbox cold start and first exec | 3 | 483 to 499 |
+| Sandbox warm exec | 3 | 55 to 62 |
 
-Facts from S4 that later steps rely on:
+## Steps
 
-- App tables live in the DO's SQLite beside Pi's `pi_` tables (`src/agent/db.ts`). They are written through chord's `DurableObjectSqliteDatabase`, which shares Pi's queue, so an app write never lands inside one of Pi's open async transactions. Writing `ctx.storage.sql` directly from app code would. The schema is `CREATE TABLE IF NOT EXISTS`, so a later step that changes a table must migrate it.
-- `src/agent/reply.ts` is now one task for any submission whose final text goes to Telegram: inbound messages and routine runs. Its version is 2. With `routine` set, it records the run's outcome before sending.
-- A routine run is claimed in `routine_runs` as `claimed`, admitted to the routine's own conversation through the `app.admitted` doc, which also creates its reply task, then marked `running`. A crash between the steps leaves a `claimed` row, which the next alarm starts again. `app.admitted` makes that restart a no-op if the task already exists.
-- A run due more than 5 minutes ago was missed. The cron calls `UserAgent.runAlarmIfLost()` every 5 minutes.
-- `ask_user` works only in a routine conversation. Its question goes to Telegram, and the owner's next Telegram message within an hour answers it. A redelivered answer finds the same question through `answered_by`, so it never falls through to chat.
-- `src/agent/actor.ts` has `signalAs`, the only caller of `harness.signal()`. The S5 grep test can start from it.
-- The model sees when each message was sent. A `beforeRequest` hook appends `[Sent at <ISO>]` to the newest user message, from that message's own timestamp, so the stamp is the same on every request and the prompt cache holds.
-- In `wrangler tail`, the alarm that ran the production reminder's reply showed outcome `canceled` after 1.3 s, yet the message was delivered and no heartbeat alarm followed. Treat `canceled` on an alarm as unexplained, not as a failure, until a run actually goes missing.
-- `UserAgent.now()` is the routines clock. `test/worker.ts` overrides it with `travel(ms)`. Test scripts can also return tool calls, `{ providerError: true }` and `{ hangUntilAborted: true }`.
-
-### Done: S4b direct memory
-
-- **S4b direct memory** (`7e9adaa`, `18256c1`). The agent writes Personal Info, profile facts and workstreams directly (D19), and `src/agent/modes.ts` gives each conversation mode its tools and memory sections (D20). In production the owner's name went to Personal Info and a reply preference became a profile fact in one turn, with no approval. A City edit on the Memory page was in the next chat answer. The S4 profile text became one fact, and the one S4 workstream is `active` at revision 1. With 100 workstreams and 100 facts, building the three sections took about 0.15 ms per build in local workerd, timed from the caller over 20 builds per call. The DO clock only advances on I/O, so in-DO timings read 0 ms.
-
-Facts from S4b that later steps rely on:
-
-- `openDb` keeps an `app_schema` row. `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, and each one runs once in a chord transaction. A step that changes an app table appends one entry. Production is at version 2.
-- `AgentState.tools` filters a conversation's tools. A tool left out is not offered, and a call to it returns `tool_unavailable` without running (`test/pi-proofs.test.ts`). `UserAgent.#applyMode` sets the list on every open of the main conversation and on every reuse of a routine conversation, so a new tool reaches a conversation only through `MODES`. A tool that is registered but missing from `MODES` is offered nowhere. A name in `MODES` that is not registered throws on open.
-- Pi reruns an interrupted tool only when it is `replay: "safe"`, and the rerun gets its first `api.memo` values back. An `unsafe` tool ends `interrupted`. The seven memory tools are replay-safe because their writes are idempotent. S5's D6 effects stay `unsafe`.
-- Pi has `api.callId`, the model's tool call id. S4b did not need it.
-- Pi sends sections and tools to the model as `pi.system` messages that carry changes. `null` removes a section. `test/helpers.ts` `modelView()` folds them into what the model sees, and `lastModelView(userId)` reads the last request.
-- Each memory slot has one parse function in `src/agent/memory/`, built with pi-schema `compile(schema, { formats })` plus trimming. Tools and the `/api/memory/*` routes both call it. Every `/api/memory/` write checks `Origin`.
-- The persona section holds the memory rule. The faux model cannot test it, so whether the model skips one-off preferences and third-party data is checked only by hand.
-- The model sees its earlier `personal_info_update` results in history. After a page edit it may say the earlier result differs, but it answers from the current section.
+Unit tests run on workerd with `@cloudflare/vitest-plugin` and Pi's faux model. They assert what an owner could observe.
 
 ### S5. Approvals and audit log (review-gated)
 
-- [ ] Depends on: S4b. The S3 webhook p95 is still not measured, because the S4 Prod check sent no Telegram message to the agent. Measure it with `wrangler tail` during the S5 Prod check.
-- [ ] Files: `src/agent/approvals/`, `src/agent/audit.ts`, `src/agent/actor.ts`, `src/agent/intake.ts` (routing), `web/` (approve and deny card).
-- [ ] Change: the gate from D4 and D5, the `audit` table from D6, `signalAs` from D7, the risk table in `policy.ts`, and Telegram decisions per D14. A tap is answered with `answerCallbackQuery`, and the buttons are removed once the approval is decided.
-- [ ] Result: a risky tool pauses until the owner taps Approve in the web app or on the Telegram message.
-- [ ] Unit: a risky tool pauses, the DO is evicted, an approval resumes it, and the tool runs once with the original arguments. Denied and expired both block and write an audit row. Changed arguments ask again. A signal from anyone but the owner is refused. A tap on an approval that is already decided or expired changes nothing. A crash during a send gives `outcome_unknown` with no retry. A grep test fails if `harness.signal(` appears outside `actor.ts`.
-- [ ] Live: ask the agent to run `dev_risky_echo`, a tool that `policy.ts` marks risky and that is registered only under `wrangler dev`. No real risky tool exists before S6. See the card in the web app and the buttons in Telegram, tap Approve in Telegram, and see the tool run once, the approval marked `approved`, and its audit row marked `succeeded`.
-- [ ] Prod: `dev_risky_echo` does not exist in production. Confirm that, then send one chat message and get a reply, so the installed gate is shown not to block a safe tool. The first real approval in production is the vault secret in S6.
+- [ ] Before this step, the owner decides Open decision 1.
+- [ ] Files: `src/agent/approvals/`, `src/agent/audit.ts`, `src/agent/actor.ts`, `src/agent/intake.ts`, `web/` (approve and deny card).
+- [ ] Change: the gate (D4, D5), the `audit` table (D6), the `signalAs` grep test (D7), the risk table in `policy.ts`, and Telegram decisions (D14). A tap is answered with `answerCallbackQuery`, and the buttons are removed once the approval is decided.
+- [ ] Unit: a risky tool pauses, the DO is evicted, an approval resumes it, and the tool runs once with the original arguments. Denied and expired both block and write an audit row. Changed arguments ask again. A signal from anyone but the owner is refused. A tap on a decided or expired approval changes nothing. A crash during a send gives `outcome_unknown` with no retry. The grep test fails if `harness.signal(` appears outside `actor.ts`.
+- [ ] Live: ask the agent to run `dev_risky_echo`, which `policy.ts` marks risky and which exists only under `wrangler dev`. See the card on the web and the buttons on Telegram, tap Approve on Telegram, and see the tool run once, the approval `approved`, and its audit row `succeeded`.
+- [ ] Prod: confirm `dev_risky_echo` does not exist, then send one chat message and get a reply, so the gate is shown not to block a safe tool. Measure the Telegram webhook p95 with `wrangler tail`, which no earlier step measured.
 - [ ] Perf: gate overhead on a non-risky tool under 5 ms.
-- [ ] **Owner decision before this step**, see Open decisions 1.
 
 ### S6. Vault (review-gated)
 
-- [ ] Depends on: S5, `VAULT_MASTER_KEY`.
+- [ ] Depends on: `VAULT_MASTER_KEY`.
 - [ ] Files: `src/agent/vault/`, `web/` (vault page), hook wiring in `harness.ts`.
-- [ ] Change: AES-256-GCM items with per-item associated data. Handles `{{vault:name}}`. `mask()` covers the literal value and its JSON-escaped, URL-encoded, hex and base64 forms, and runs before any truncation. It is applied in `afterTool`, live tool output, outbound channel text, approval cards, audit rows and logs. The UI can add and delete but has no read endpoint.
-- [ ] Result: the model can refer to a secret by handle and never sees its value.
-- [ ] Unit: after a tool echoes a secret in each encoding, the value appears nowhere in model input, history or tool output. No route returns a stored value. Using a secret requires approval. Decrypt fails with the wrong associated data.
-- [ ] Live: add a secret in the UI, ask the agent "what is my github password", and confirm the reply and the stored history contain only the handle.
+- [ ] Change: AES-256-GCM items with per-item associated data. Handles look like `{{vault:name}}`. `mask()` covers the literal value and its JSON-escaped, URL-encoded, hex, and base64 forms, and runs before any truncation. It applies in `afterTool`, live tool output, outbound channel text, approval cards, audit rows, and logs. The UI can add and delete but has no read endpoint.
+- [ ] Unit: after a tool echoes a secret in each encoding, the value appears nowhere in model input, history, or tool output. No route returns a stored value. Using a secret requires approval. Decrypt fails with the wrong associated data.
+- [ ] Live: add a secret in the UI, ask "what is my github password", and confirm the reply and the stored history hold only the handle.
 - [ ] Perf: `mask()` on 1 MB of tool output with 50 secrets under 50 ms.
 
 ### S7. Google tools
 
-- [ ] Depends on: S5, Google OAuth client, `EXA_API_KEY`.
+- [ ] Depends on: S5, a Google OAuth client, `EXA_API_KEY`.
 - [ ] Files: `src/integrations/{google,exa}.ts`, `src/agent/tools/{web,gmail,calendar,contacts}.ts`, `web/` (settings).
-- [ ] Change: link Google through Better Auth with offline access. Exa search and fetch. Gmail read, draft, send. Calendar read, write. Contacts read. Sends and writes are risky and use deterministic ids so a retry cannot duplicate.
-- [ ] Result: the agent reads mail freely and asks before sending.
-- [ ] Unit: with Google faked at `fetch`, send and calendar write pause for approval, and read does not. An expired token refreshes once. A 401 asks the owner to relink.
-- [ ] Live: link the account, then approve one email to yourself and find it in the inbox.
-- [ ] Perf: none beyond S5.
+- [ ] Change: link Google through Better Auth with offline access. Exa search and fetch. Gmail read, draft, and send. Calendar read and write. Contacts read. Sends and writes are risky and use deterministic ids, so a retry cannot duplicate.
+- [ ] Unit: with Google faked at `fetch`, send and calendar write pause for approval and read does not. An expired token refreshes once. A 401 asks the owner to relink.
+- [ ] Live: link the account, approve one email to yourself, and find it in the inbox.
 - [ ] Risk: in Google's Testing status, refresh tokens likely expire after 7 days. The README must say so.
 
 ### S8. Browser (review-gated)
 
-- [ ] Depends on: S6, and the S1 result.
 - [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/tools/browser.ts`, `web/` (live view link).
-- [ ] Change: one Kernel profile per owner. Structured actions per D8. Submit and purchase actions are risky. `fill_from_vault` checks the page origin on the server against the secret's allowlist. Filled fields are tagged and masked in every screenshot. A live view link lets the owner take over.
-- [ ] Result: the agent completes a task on a real site and stays logged in next time.
-- [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin that is not on the allowlist. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and click on a plain link does not.
+- [ ] Change: one Kernel profile per owner and the D8 actions. Submit and purchase are risky. `fill_from_vault` checks the page origin on the server against the secret's allowlist. Filled fields are tagged and masked in every screenshot. A live view link lets the owner take over.
+- [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin off the allowlist. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and a click on a plain link does not.
 - [ ] Live: log in to a test site with a vault login, close the session, start a new task, and confirm the login persisted. Open the live view.
-- [ ] Perf: one action round trip against the S1 baseline. Fails above 2x.
-- [ ] Limit to state in the README: submit detection is a host-side classification of the target element. It is a guard, not a proof.
+- [ ] Perf: one action round trip, failing above 2x the baseline.
+- [ ] README limit: submit detection classifies the target element on the host. It is a guard, not a proof.
 
 ### S9. Sandbox
 
-- [ ] Depends on: S6, and the S1 result.
-- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`, the version that the Dockerfile's shim image is pinned to).
-- [ ] Change: one sandbox per owner. Tools for exec, read, write and expose port. Backup and restore per D11. Egress per D9 and D10. No model key in the image, the environment or the outbound path.
-- [ ] Result: the agent runs commands and the files are still there tomorrow.
-- [ ] Unit: first try the real container in the vitest pool, which already builds the image (D18). Otherwise fake the container behind its `exec` interface. Either way, a blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the environment passed to the container holds no secret.
-- [ ] Live, in `wrangler dev` with Docker. Write a file, stop the sandbox, start it, read the file back. Run `env` and `curl` to an unlisted host and confirm no key and a 403.
-- [ ] Perf: cold start and restore time for a 100 MB workspace against the S1 baseline.
+- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`, the version the Dockerfile's shim image pins).
+- [ ] Change: one sandbox per owner. Tools for exec, read, write, and expose port. Backup and restore (D11). Egress (D9, D10). No model key in the image, the environment, or the outbound path.
+- [ ] Unit: try the real container in the test pool first, and fall back to faking it behind `exec`. A blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the container environment holds no secret.
+- [ ] Live, in `wrangler dev` with Docker: write a file, stop and start the sandbox, and read the file back. Run `env` and `curl` to an unlisted host, and confirm no key and a 403.
+- [ ] Perf: cold start and restore of a 100 MB workspace against the baseline.
 
 ### S10. Activity page, README, deploy button
 
-- [ ] Depends on: S5 to S9.
 - [ ] Files: `web/` (activity), `README.md`, `package.json` (`cloudflare.bindings` descriptions).
-- [ ] Change: one page lists audit rows, pending approvals, routines, browser sessions and sandbox sessions. The README grows to cover every secret, the token scopes, and the limits.
-- [ ] Result: a new owner can deploy from the README.
+- [ ] Change: one page lists audit rows, pending approvals, routines, browser sessions, and sandbox sessions. The README covers every secret, the token scopes, and the limits.
 - [ ] Unit: the activity endpoint returns each list and never a secret value.
-- [ ] Live: the full Done-means walk in `wrangler dev`, then in production: sign in, chat, approve one email to yourself, run one browser task, run one sandbox command.
-- [ ] Perf: activity page loads in under 500 ms with 10,000 audit rows (paginated query).
-- [ ] Risk: the deploy button cannot build the sandbox container image. Plan for one-click core deploy plus a documented `bun run deploy:sandbox`.
+- [ ] Live: the full Done-means walk in `wrangler dev`, then in production.
+- [ ] Perf: the page loads in under 500 ms with 10,000 audit rows.
+- [ ] Risk: the deploy button cannot build the container image. Plan a one-click core deploy plus a documented `bun run deploy:sandbox`.
 
 ## Open decisions for the owner
 
-1. **A message arrives while an approval is pending in the same conversation.** Pi keeps that conversation busy while it is parked. The agent can queue the message until the decision, or it can cancel the request and handle the new message. The recommendation is to cancel, because "actually, do this instead" is the common case and a silent 30-minute block is worse. This is the `Route` function in `intake.ts`, about ten lines, and it is the owner's to write in S5.
-2. **Who delivers replies on Telegram.** Decided in S3. The host sends the turn's final text to the channel the message came from, and `send_message` covers proactive messages.
-3. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. "Messages anyone except the user" then means email through Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for when Linq arrives.
+1. **A message arrives while an approval is pending in the same conversation.** Pi keeps a parked conversation busy. The agent can queue the message until the decision, or cancel the request and handle the message. The recommendation is to cancel, because "actually, do this instead" is the common case. This is the `Route` function in `intake.ts`, about ten lines, and the owner writes it in S5.
+2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 
-## Unproven until a step proves it
+## Unproven
 
-- A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S8).
-- That the 1.6.0 `beforeTool` sleep survives `evictDurableObject` in the workerd test pool (S5). The Pi example proves it on in-memory storage only.
-- Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. The 2,000-id window makes a collision unlikely but not impossible (S4 can key on `update_id` and `message_id`).
+- A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
+- That a `beforeTool` sleep survives `evictDurableObject` in the workerd test pool. Pi proves it on in-memory storage only (S5).
+- That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it (S5).
 - One-click deploy with a container (S10).

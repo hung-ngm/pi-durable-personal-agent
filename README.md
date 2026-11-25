@@ -7,7 +7,7 @@ The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-
 Steps S0 to S4b of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. Approvals for risky actions arrive in S5.
 
 - [SPEC.md](SPEC.md) lists the requirements.
-- [docs/plan.md](docs/plan.md) holds the design decisions, the build steps, and the evidence for each step.
+- [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
 
 ## Architecture
 
@@ -30,7 +30,7 @@ Four rules shape the design:
 - A risky tool, such as one that sends an email, pauses in Pi's `beforeTool` hook until the owner approves that exact call. An audit row is written before the call runs.
 - The sandbox gets no model key and no vault value. Its outbound traffic goes through a Worker that allows only approved hosts.
 
-The [plan's Architecture section](docs/plan.md#architecture) has the full decision table, the module layout, the core types, and the request flows.
+The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and request flows for the steps left.
 
 ## Tech stack
 
@@ -169,4 +169,4 @@ To deploy your own copy, follow these steps:
 
 11. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
 
-Containers need the Workers Paid plan. From S2 on, each step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.
+Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.

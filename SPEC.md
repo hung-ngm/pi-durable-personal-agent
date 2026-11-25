@@ -8,20 +8,7 @@ The user texts the agent over Telegram or web chat. The agent remembers the user
 
 ## Reference set
 
-These steps ran once before S0. Repeat them to rebuild `refs/`, which is gitignored and never committed.
-
-1. Install the agent skills from the repository root: [pstack](https://github.com/cursor/plugins/tree/main/pstack) with its [Claude Code adapter](https://github.com/cursor/plugins/tree/main/harness/pstack/claude-code), [Matt Pocock's skills](https://github.com/mattpocock/skills), and [Cloudflare's skills](https://github.com/cloudflare/skills).
-2. Clone the reference repositories into `refs/`:
-   - `Merit-Systems/OpenInstinct`, the feature reference. Port its behavior, not its Vercel APIs.
-   - `earendil-works/pi-durable-cloudflare`, the Durable Object and alarm pattern.
-   - The pi-durable source, from the `repository` field of `npm view @earendil-works/pi-durable@1.6.0`, at tag `v1.6.0`. Read every file in `packages/durable/test/examples/`.
-   - `CopilotKit/openfuse`, the approval queue design.
-   - `CopilotKit/OpenBot`, the approval and audit data model in `api/openapi/approvals.yaml`.
-   - `Crokily/pi-durable-bot`, secret masking in `src/core/secrets.ts`.
-   - `smixs/pi-durable-telegram`, inbound dedupe in `src/channel/intake.ts`.
-   - `cloudflare/agents`, the Pi harness example.
-3. Save the docs you need as Markdown in `refs/docs/`. Sources are the Cloudflare and Email Service `llms.txt` files, the Cloudflare Pi harness page, the Kernel docs, the Telegram Bot API and its FAQ, and the Better Auth docs.
-4. Write `refs/NOTES.md` with the patterns you reuse, each with a file path.
+`refs/` (gitignored) holds the reference repositories and docs, and `refs/NOTES.md` lists the patterns reused from them. OpenInstinct (`Merit-Systems/OpenInstinct`) is the feature reference. Port its behavior, not its Vercel APIs.
 
 ## Stack
 
@@ -47,7 +34,7 @@ Pin every version exactly.
 - The user chats in a web app over a WebSocket.
 - The user texts the agent in a private chat with a Telegram bot. Images go to R2.
 - The same message delivered twice creates one task.
-- Each channel implements one small `Channel` interface: verify and normalize an inbound request, send an outbound message, and state its sending limits. Telegram is the first implementation. Linq can be added later behind the same interface.
+- A new channel, such as Linq, is one implementation of the `Channel` interface.
 
 ### Sign-in
 
@@ -59,11 +46,8 @@ Pin every version exactly.
 ### Memory
 
 - The agent writes memory directly, with no approval step. It saves only reusable facts that the user states about themselves. It never saves third-party claims, secrets, or one-off preferences.
-- Memory has three slots:
-  - Personal Info is 11 optional form fields: first name, last name, email, phone, date of birth, two address lines, city, region, postal code, and country code.
-  - The profile is a list of separate stable facts and preferences.
-  - Workstreams are up to 100 records of ongoing work. Each record has an objective, a status, notes, a next step, sources, and a revision number. A forgotten workstream id cannot be used again.
-- On every chat turn the agent loads Personal Info, the profile, and an index of at most 8 active or waiting workstreams. It reads or searches the other workstreams with tools.
+- Memory has three slots. Personal Info is 11 optional form fields. The profile is a list of stable facts and preferences. Workstreams are up to 100 revisioned records of ongoing work.
+- A chat turn loads Personal Info, the profile, and an index of at most 8 active or waiting workstreams. The agent reads or searches the rest with tools.
 - A routine run loads Personal Info and the profile. It sees no workstreams and cannot change memory.
 - The user can edit every slot on the Memory page.
 
@@ -135,33 +119,9 @@ Pin every version exactly.
 
 Linq and iMessage until access exists, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
 
-## Build order
-
-Use trunk-based development. Land each step as small commits pushed directly to `main`. Do not open branches or pull requests.
-
-Each step ends in this order:
-
-1. The step's tests pass.
-2. The commits are pushed to `main`.
-3. GitHub Actions deploys the step to production.
-4. The step is verified against the production URL.
-
-The next step starts only after the production check passes. If the check fails, fix it or roll back before any other work.
-
-1. Test that a Durable Object can open a CDP connection to a Kernel browser and read a page title. Test that a Durable Object tool call runs `echo ok` in the sandbox. If either test fails, stop and report.
-2. Build the Durable Object, Pi, AI Gateway, and web chat.
-3. Add sign-in and the Telegram channel.
-4. Add memory and scheduled work.
-5. Add approvals and the audit log.
-6. Add the vault.
-7. Add the Google tools.
-8. Add the browser.
-9. Add the sandbox.
-10. Add the activity page, the README, and a deploy button.
-
 ## Done means
 
-Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not internals.
+Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not internals. [docs/plan.md](docs/plan.md) has the build order and the delivery rules.
 
 - A duplicate Telegram update creates one task. A request with a missing or wrong `X-Telegram-Bot-Api-Secret-Token` header is rejected.
 - A Telegram update from anyone except the linked user is dropped.
@@ -175,8 +135,6 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 - A sandbox file survives a stop and restart.
 - In production, you sign in with an email code, chat, approve one email to yourself over Telegram, run one browser task, and run one sandbox command.
 
-End each step with a handoff in its last commit message. The handoff says what changed, how you verified it in production, and what comes next.
-
 ## Configuration
 
 - Secrets: `KERNEL_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VAULT_MASTER_KEY`, `CF_AIG_TOKEN`, and `EXA_API_KEY`.
@@ -187,5 +145,3 @@ End each step with a handoff in its last commit message. The handoff says what c
 - `TELEGRAM_WEBHOOK_SECRET` is the Bot API `secret_token`. It is 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `_`, and `-`.
 - `EMAIL_FROM` must be an address on a sending domain that is onboarded to Email Service. The domain's zone must use Cloudflare DNS.
 - On the Workers Free plan, Email Service sends only to verified destination addresses, so `OWNER_EMAIL` must be one. On the Workers Paid plan it can send to any address.
-- You can restrict the `EMAIL` binding with `allowed_sender_addresses` and `allowed_destination_addresses`.
-- In `wrangler dev`, the `EMAIL` binding does not send. It logs each email to the console, so the sign-in code is readable there.
