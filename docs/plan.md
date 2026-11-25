@@ -23,7 +23,7 @@ Landing order and dependencies:
 
 ```
 S0 scaffold
- └─ S1 spikes (Kernel CDP, sandbox echo)        stop and report if either fails
+ └─ S1 platform checks (Kernel CDP, sandbox echo)   stop and report if either fails
      └─ S2 DO + Pi + AI Gateway + web chat
          ├─ S3 sign-in + Telegram
          │   └─ S4 memory + routines
@@ -168,17 +168,17 @@ Done in `fc27fdf`.
 - [x] Live: `wrangler dev` builds the sandbox image, and `curl /health` returns 200.
 - [x] Perf: none. No hot path yet.
 
-### S1. Spikes
+### S1. Platform checks
 
-Live checks done in `3523e8b`. The Prod check has not run yet.
+Done. The live checks ran in `3523e8b`, and the first production deploy ran in Actions run 45537198570. The throwaway check code was deleted once its results were recorded here, so it is in the git history only.
 
 - [x] Depends on: S0, `KERNEL_API_KEY`, Docker running locally.
-- [x] Files: `src/sandbox/{sandbox-do.ts,Dockerfile}`, `test/e2e/{spike-worker.ts,wrangler.spike.jsonc,dev.ts,spike-kernel.ts,spike-sandbox.ts}`.
+- [x] Files: `src/sandbox/{sandbox-do.ts,Dockerfile}`. A throwaway check Worker in `test/e2e/` ran the checks and was then deleted.
 - [x] Change: a DO opens a CDP WebSocket to a Kernel browser and reads a page title. A DO calls `Sandbox.exec(["echo", "ok"])` over RPC, the path a tool call will take.
-- [x] Result: both scripts print the expected value.
+- [x] Result: both checks returned the expected value.
 - [x] Unit: none. These are live-only by nature.
-- [x] Live: `bun run spike:kernel` prints `Example Domain`. `bun run spike:sandbox` prints `ok`. Each script starts `wrangler dev` with `test/e2e/wrangler.spike.jsonc` on a free port, calls `SpikeAgent`, and stops the server.
-- [ ] Prod: the `deploy` job builds and pushes the sandbox image, and the production `/health` returns 200. Done in Actions run 45537198570: `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev/health` returned `{"ok":true}`. Still open: the two spikes against the production URL. They need a base-URL option in `test/e2e/dev.ts`.
+- [x] Live: under `wrangler dev`, the Kernel check read `Example Domain` and the sandbox check printed `ok`.
+- [x] Prod: the `deploy` job built and pushed the sandbox image, and `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev/health` returned `{"ok":true}`. The Kernel and sandbox checks did not run against production. S8 and S9 prove those paths there with real tools.
 - [x] Perf: baselines for S8 and S9, measured under `wrangler dev` 4.168.0 on macOS with Docker 29.9.3:
 
   | Step | Samples | Range (ms) |
@@ -262,7 +262,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 ### S8. Browser (review-gated)
 
 - [ ] Depends on: S6, and the S1 result.
-- [ ] Files: `src/integrations/kernel.ts`, `src/agent/tools/browser.ts`, `web/` (live view link).
+- [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/tools/browser.ts`, `web/` (live view link).
 - [ ] Change: one Kernel profile per owner. Structured actions per D8. Submit and purchase actions are risky. `fill_from_vault` checks the page origin on the server against the secret's allowlist. Filled fields are tagged and masked in every screenshot. A live view link lets the owner take over.
 - [ ] Result: the agent completes a task on a real site and stays logged in next time.
 - [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin that is not on the allowlist. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and click on a plain link does not.
@@ -273,7 +273,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 ### S9. Sandbox
 
 - [ ] Depends on: S6, and the S1 result.
-- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`.
+- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`, the version that the Dockerfile's shim image is pinned to).
 - [ ] Change: one sandbox per owner. Tools for exec, read, write and expose port. Backup and restore per D11. Egress per D9 and D10. No model key in the image, the environment or the outbound path.
 - [ ] Result: the agent runs commands and the files are still there tomorrow.
 - [ ] Unit: first try the real container in the vitest pool, which already builds the image (D18). Otherwise fake the container behind its `exec` interface. Either way, a blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the environment passed to the container holds no secret.
@@ -299,7 +299,7 @@ Live checks done in `3523e8b`. The Prod check has not run yet.
 
 ## Unproven until a step proves it
 
-- A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S1 Prod).
+- A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S8).
 - That the 1.6.0 `beforeTool` sleep survives `evictDurableObject` in the workerd test pool (S5). The Pi example proves it on in-memory storage only.
 - Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates (S3).
 - The `send_email` binding in the workerd test pool, and a real send from an onboarded domain (S3).

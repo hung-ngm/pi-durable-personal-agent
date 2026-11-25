@@ -1,6 +1,6 @@
 # Personal agent spec
 
-An open-source personal agent that one person deploys on their own Cloudflare account. It matches OpenInstinct's features, with a Telegram bot in place of iMessage, and adds a Linux sandbox. The agent runtime is Pi Durable 1.6.0.
+An open-source personal agent that one person deploys on their own Cloudflare account. It has OpenInstinct's features, with a Telegram bot in place of iMessage, plus a Linux sandbox. The agent runtime is Pi Durable 1.6.0.
 
 ## Goal
 
@@ -37,11 +37,11 @@ Pin every version exactly.
 
 - Package manager: [Bun](https://bun.com/docs).
 - Agent runtime: `@earendil-works/pi-durable@1.6.0`. Storage written by 1.6 cannot roll back to 1.5.
-- Platform: Cloudflare Workers with `nodejs_compat`, and `wrangler@4.168.0`.
+- Platform: Cloudflare Workers with `nodejs_compat` and `wrangler@4.168.0`.
 - App state: one SQLite-backed Durable Object per user, named `UserAgent`.
 - Auth: [`better-auth@1.7.28`](https://better-auth.com/docs) on D1.
 - Models: Cloudflare AI Gateway, through Pi's `cloudflare-ai-gateway` provider.
-- Messaging: a Telegram bot. Call the Bot API with `fetch`, with no SDK. Receive updates on a webhook.
+- Messaging: a Telegram bot. Call the Bot API with `fetch` instead of an SDK. Receive updates on a webhook.
 - Email: the Cloudflare Email Service `send_email` binding, named `EMAIL`. It sends the sign-in code and nothing else.
 - Browser: Kernel, through `@onkernel/sdk@0.154.0`. Do not bundle `@onkernel/browser-loop`, because it needs Node and `sharp`.
 - Sandbox: `@cloudflare/sandbox@1.0.3`.
@@ -140,13 +140,13 @@ Linq and iMessage until access exists, Telegram groups and channels, payments an
 
 ## Build order
 
-Use trunk-based development. Commit each step as small commits and push them directly to `main`. Do not open branches or PRs.
+Use trunk-based development. Land each step as small commits pushed directly to `main`. Do not open branches or pull requests.
 
 Each step ends in this order:
 
 1. The step's tests pass.
 2. The commits are pushed to `main`.
-3. The step is deployed to production at once.
+3. GitHub Actions deploys the step to production.
 4. The step is verified against the production URL.
 
 The next step starts only after the production check passes. If the check fails, fix it or roll back before any other work.

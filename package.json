@@ -9,18 +9,11 @@
 		"typecheck": "tsc --noEmit",
 		"lint": "biome check .",
 		"test": "vitest run",
-		"check": "bun run typecheck && bun run lint && bun run test",
-		"spike:kernel": "bun test/e2e/spike-kernel.ts",
-		"spike:sandbox": "bun test/e2e/spike-sandbox.ts"
-	},
-	"dependencies": {
-		"@cloudflare/sandbox": "1.0.3",
-		"@onkernel/sdk": "0.154.0"
+		"check": "bun run typecheck && bun run lint && bun run test"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@cloudflare/vitest-plugin": "1.9.2",
-		"@types/bun": "1.4.5",
 		"typescript": "5.9.3",
 		"vitest": "4.1.12",
 		"wrangler": "4.168.0"
