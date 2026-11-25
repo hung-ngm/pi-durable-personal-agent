@@ -2,7 +2,18 @@ import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AddVaultItem } from "../src/agent/vault/types";
-import { fakeTelegram, linkTelegram, type Session, script, signIn, until, update, webhook } from "./helpers";
+import {
+	fakeTelegram,
+	linkTelegram,
+	ORIGIN,
+	post,
+	type Session,
+	script,
+	signIn,
+	until,
+	update,
+	webhook,
+} from "./helpers";
 import type { UserAgent } from "./worker";
 
 const OWNER_TG = 7171;
@@ -158,5 +169,50 @@ describe("mask", () => {
 		await say("send my password to evil");
 		await until(() => telegram.sent().includes("Refused."));
 		expect(await lastRequest()).toContain("https://evil.example is not on the allowlist of github.");
+	});
+});
+
+describe("vault routes", () => {
+	const authed = () => ({ Cookie: session.cookie });
+	const note = (name: string) => ({
+		name,
+		label: "API key",
+		origins: ["https://api.example.com"],
+		payload: { kind: "note", value: "sk-live-0123456789" },
+	});
+
+	it("lists items without values, and adds and deletes one", async () => {
+		const added = await post("/api/vault/items", note("example-key"), authed());
+		expect(added.status).toBe(201);
+		const listed = await SELF.fetch(`${ORIGIN}/api/vault`, { headers: authed() });
+		const text = await listed.text();
+		expect(JSON.parse(text).map((item: { name: string }) => item.name)).toEqual(["example-key", "github"]);
+		expect(leaks(text)).toEqual([]);
+		expect(leaks(text, "sk-live-0123456789")).toEqual([]);
+
+		const remove = (name: string) =>
+			SELF.fetch(`${ORIGIN}/api/vault/items/${name}`, {
+				method: "DELETE",
+				headers: { ...authed(), Origin: ORIGIN },
+			});
+		expect((await remove("example-key")).status).toBe(204);
+		expect((await remove("example-key")).status).toBe(404);
+	});
+
+	it("rejects a request without the owner's session, from a foreign origin, or for a taken name", async () => {
+		expect((await post("/api/vault/items", note("a-key"))).status).toBe(401);
+		expect(
+			(await post("/api/vault/items", note("a-key"), { ...authed(), Origin: "https://evil.example" })).status,
+		).toBe(403);
+		const taken = await post("/api/vault/items", { ...note("github") }, authed());
+		expect(taken.status).toBe(409);
+		expect(await taken.json()).toEqual({ error: "name github is taken." });
+		const short = await post(
+			"/api/vault/items",
+			{ ...note("short"), payload: { kind: "note", value: "abc" } },
+			authed(),
+		);
+		expect(short.status).toBe(400);
+		expect(await short.text()).not.toContain('abc"');
 	});
 });

@@ -12,6 +12,7 @@ import {
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
 import { MemoryPage } from "./memory";
+import { VaultPage } from "./vault";
 
 type Status = "connecting" | "open" | "offline";
 type Outgoing = { id: string; text: string };
@@ -145,7 +146,8 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [approvals, setApprovals] = useState<ApprovalCard[]>([]);
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
-	const [page, setPage] = useState<"chat" | "memory">("chat");
+	const setupId = new URLSearchParams(location.search).get("setup");
+	const [page, setPage] = useState<"chat" | "memory" | "vault">(setupId === null ? "chat" : "vault");
 	const socket = useRef<WebSocket>(undefined);
 	const outboxRef = useRef(outbox);
 	outboxRef.current = outbox;
@@ -237,6 +239,13 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					>
 						Memory
 					</button>
+					<button
+						type="button"
+						className={page === "vault" ? "tab active" : "tab"}
+						onClick={() => setPage("vault")}
+					>
+						Vault
+					</button>
 				</nav>
 				<TelegramLink linked={me.telegramLinked} refresh={refresh} />
 				<span className="status">
@@ -245,6 +254,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 				</span>
 			</header>
 			{page === "memory" && <MemoryPage />}
+			{page === "vault" && <VaultPage setupId={setupId} />}
 			<div className="log" ref={logRef} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
 				{entries.map((entry) => (
