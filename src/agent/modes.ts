@@ -24,8 +24,11 @@ const SHARED_TOOLS = [
 	"web_fetch",
 	"gmail_search",
 	"gmail_read_thread",
+	"gmail_create_draft",
+	"gmail_send",
 	"calendar_list_events",
 	"calendar_check_availability",
+	"calendar_create_event",
 	"contacts_search",
 ];
 

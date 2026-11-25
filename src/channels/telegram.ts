@@ -153,9 +153,15 @@ export function telegramClient(token: string) {
 			return deliver("sendMessage", {
 				chat_id: chatId,
 				text,
-				reply_markup: {
-					inline_keyboard: [buttons.map((button) => ({ text: button.text, callback_data: button.data }))],
-				},
+				...(buttons.length === 0
+					? {}
+					: {
+							reply_markup: {
+								inline_keyboard: [
+									buttons.map((button) => ({ text: button.text, callback_data: button.data })),
+								],
+							},
+						}),
 			});
 		},
 		replaceText(chatId: string, messageId: number, text: string) {

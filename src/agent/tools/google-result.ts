@@ -1,4 +1,5 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
+import { str } from "@earendil-works/pi-schema";
 import type { GoogleResult } from "../../integrations/google-types";
 import { text } from "./result";
 
@@ -28,3 +29,5 @@ export const fields = (value: unknown): Record<string, unknown> =>
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+
+export const ADDRESS = str({ minLength: 3, maxLength: 320, pattern: '^[^\\s@,;<>"]+@[^\\s@,;<>"]+$' });

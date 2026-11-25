@@ -1,7 +1,7 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { fields, googleFailure, list, textOf } from "./google-result";
+import { ADDRESS, fields, googleFailure, list, textOf } from "./google-result";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -12,7 +12,9 @@ const EVENT_FIELDS =
 const instant = (description: string) =>
 	str({ minLength: 1, maxLength: 40, description: `${description}, RFC 3339 with an offset.` });
 
-export function calendarReadTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
+const timezone = () => opt(str({ minLength: 1, maxLength: 64, description: "IANA time zone. Default UTC." }));
+
+export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 	return [
 		defineTool({
 			name: "calendar_list_events",
@@ -48,7 +50,7 @@ export function calendarReadTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				calendars: opt(arr(str({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
 				timeMin: instant("Start of the range"),
 				timeMax: instant("End of the range"),
-				timezone: opt(str({ minLength: 1, maxLength: 64, description: "IANA time zone. Default UTC." })),
+				timezone: timezone(),
 			}),
 			replay: "safe",
 			async execute({ calendars, timeMin, timeMax, timezone }) {
@@ -79,6 +81,56 @@ export function calendarReadTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				if (errors.length > 0) return text(`Could not read availability for ${errors.join(", ")}.`, true);
 				return text(
 					JSON.stringify(found.map(({ calendar, busy: periods }) => ({ calendar, busy: periods }))),
+				);
+			},
+		}),
+		defineTool({
+			name: "calendar_create_event",
+			description:
+				"Create a private, confirmed event on one of the owner's Google calendars. The owner approves it first. Google emails invitations only when attendees is not empty.",
+			parameters: obj({
+				summary: str({ minLength: 1, maxLength: 1000 }),
+				start: instant("Start"),
+				end: instant("End"),
+				timezone: timezone(),
+				attendees: opt(arr(ADDRESS, { maxItems: 50 })),
+				calendarId: opt(str({ minLength: 1, maxLength: 200, description: "Default primary." })),
+				description: opt(str({ maxLength: 8000 })),
+				location: opt(str({ maxLength: 1000 })),
+			}),
+			async execute(args, api, context) {
+				const id = await api.memo("event", crypto.randomUUID().replaceAll("-", ""), context);
+				const events = `${CALENDAR}/calendars/${encodeURIComponent(args.calendarId ?? "primary")}/events`;
+				const attendees = args.attendees ?? [];
+				const zone = args.timezone ?? "UTC";
+				const params = new URLSearchParams({ sendUpdates: attendees.length > 0 ? "all" : "none" });
+				let event = await deps.google.call(`${events}?${params}`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						id,
+						summary: args.summary,
+						description: args.description,
+						location: args.location,
+						start: { dateTime: args.start, timeZone: zone },
+						end: { dateTime: args.end, timeZone: zone },
+						attendees: attendees.map((email) => ({ email })),
+						status: "confirmed",
+						visibility: "private",
+					}),
+				});
+				if (!event.ok && event.status === 409) event = await deps.google.call(`${events}/${id}`);
+				if (!event.ok) return googleFailure(event, deps.appUrl);
+				const created = fields(event.value);
+				return text(
+					JSON.stringify({
+						id: textOf(created.id),
+						status: textOf(created.status),
+						summary: textOf(created.summary),
+						start: created.start,
+						end: created.end,
+						link: textOf(created.htmlLink),
+					}),
 				);
 			},
 		}),

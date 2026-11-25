@@ -80,8 +80,11 @@ describe("conversation modes", () => {
 			"web_fetch",
 			"gmail_search",
 			"gmail_read_thread",
+			"gmail_create_draft",
+			"gmail_send",
 			"calendar_list_events",
 			"calendar_check_availability",
+			"calendar_create_event",
 			"contacts_search",
 			"dev_risky_echo",
 			"dev_vault_echo",
@@ -124,8 +127,11 @@ describe("conversation modes", () => {
 			"web_fetch",
 			"gmail_search",
 			"gmail_read_thread",
+			"gmail_create_draft",
+			"gmail_send",
 			"calendar_list_events",
 			"calendar_check_availability",
+			"calendar_create_event",
 			"contacts_search",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
