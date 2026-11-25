@@ -60,6 +60,7 @@ S7, S8 and S9 touch disjoint files and could run in parallel after S6. S5, S6 an
 | D15 | Sign-in is Better Auth `emailOTP`. `sendVerificationOTP` sends through `env.EMAIL.send()` inside `waitUntil`, and only for `OWNER_EMAIL`. Any other address gets the same response and no email. | One owner per deploy. Better Auth advises not awaiting the send, so response time does not reveal which address is the owner. | Open sign-up limited only by the `EMAIL` binding's allowlist: one config change would open it. |
 | D16 | Telegram identity is a link row in D1, `telegram_links(telegram_user_id, user_id, chat_id)`. The web app issues a 10-minute single-use code, and the owner sends `/start <code>` to the bot. The webhook drops every update whose sender has no link row or whose chat is not private. | The Worker must map a Telegram sender to a `UserAgent` before it can call the DO. A user must message a bot before the bot can message that user, and `/start` does that. | Trusting a configured Telegram user id: it is easy to mistype and proves nothing. |
 | D17 | A Telegram send is a side effect under D6. A 429 is a known failure, so the send waits for `retry_after` through `armAlarm()` and tries again. A crash mid-send is `outcome_unknown` and is not retried. | `sendMessage` takes no idempotency key, so a blind retry can deliver twice. | Retrying every failed send. |
+| D18 | Tests run on `@cloudflare/vitest-plugin@1.9.2`, not the spec's `@cloudflare/vitest-pool-workers@0.23.0`. | Pool-workers bundles wrangler 4.124, which rejects `scheduling_policy: "durable_object"` and so cannot load `wrangler.jsonc`. The plugin uses miniflare `5.20261123.1`, the same workerd as wrangler 4.168. Pi's own Workers tests use it. | A second, test-only wrangler config without the container: two configs drift. |
 
 ### Module layout
 
@@ -151,31 +152,45 @@ type Route =
 
 ## Steps
 
-Every step's unit box runs on workerd with `@cloudflare/vitest-pool-workers` and Pi's faux model provider. Tests assert behaviour an owner could observe.
+Every step's unit box runs on workerd with `@cloudflare/vitest-plugin` (D18) and Pi's faux model provider. Tests assert behaviour an owner could observe. The plugin builds the sandbox image when tests start, so `bun run test` needs Docker running.
 
 The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs after the deploy. Unless a step has its own Prod line, the Prod check is the Live check repeated against the production URL.
 
 ### S0. Scaffold
 
-- [ ] Depends on: nothing.
-- [ ] Files: `package.json`, `bun.lock`, `wrangler.jsonc`, `tsconfig.json`, `vitest.config.ts`, `src/worker.ts`, `src/env.ts`, `SPEC.md`, `docs/plan.md`.
-- [ ] Change: exact-pinned dependencies, Worker that answers `/health`, bindings from the spec's Configuration section, CI script `bun run check` (typecheck, lint, test).
-- [ ] Result: `bun run check` is green on an empty test.
-- [ ] Unit: one test fetches `/health` on workerd.
-- [ ] Live: `wrangler dev`, `curl /health` returns 200.
-- [ ] Perf: none. No hot path yet.
+Done in `fc27fdf`.
+
+- [x] Depends on: nothing.
+- [x] Files: `package.json`, `bun.lock`, `wrangler.jsonc`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `worker-configuration.d.ts`, `src/worker.ts`, `src/agent/user-agent.ts` (empty class until S2), `test/health.test.ts`. `src/env.ts` waits until config needs parsing. Until then the `Env` that `wrangler types` generates is enough.
+- [x] Change: exact-pinned dependencies, Worker that answers `/health`, bindings from the spec's Configuration section, CI script `bun run check` (typecheck, lint, test).
+- [x] Result: `bun run check` passes.
+- [x] Unit: one test fetches `/health` on workerd.
+- [x] Live: `wrangler dev` builds the sandbox image, and `curl /health` returns 200.
+- [x] Perf: none. No hot path yet.
 
 ### S1. Spikes
 
-- [ ] Depends on: S0, `KERNEL_API_KEY`, Docker running locally.
-- [ ] Files: `test/e2e/spike-kernel.ts`, `test/e2e/spike-sandbox.ts`, `src/sandbox/` (minimal), `wrangler.jsonc`.
-- [ ] Change: a DO opens a CDP WebSocket to a Kernel browser and reads a page title. A DO tool call runs `echo ok` in the sandbox.
-- [ ] Result: both scripts print the expected value. **If either fails, stop and report.**
-- [ ] Unit: none. These are live-only by nature.
-- [ ] Live: `bun test/e2e/spike-kernel.ts` prints the title of `https://example.com`. `bun test/e2e/spike-sandbox.ts` prints `ok`.
-- [ ] Prod: `bun run deploy` builds and pushes the sandbox image, and the production `/health` returns 200. The two spikes then run against the production URL and print the same values.
-- [ ] Perf: record time to first CDP response and sandbox cold start. These become the baselines for S8 and S9.
-- [ ] Also settle here: whether Kernel's HTTPS `playwright.execute` works from a DO (D8 depends on it), and whether vault autofill uses a short-lived CDP socket or `playwright.execute`.
+Live checks done in `3523e8b`. The Prod check has not run yet.
+
+- [x] Depends on: S0, `KERNEL_API_KEY`, Docker running locally.
+- [x] Files: `src/sandbox/{sandbox-do.ts,Dockerfile}`, `test/e2e/{spike-worker.ts,wrangler.spike.jsonc,dev.ts,spike-kernel.ts,spike-sandbox.ts}`.
+- [x] Change: a DO opens a CDP WebSocket to a Kernel browser and reads a page title. A DO calls `Sandbox.exec(["echo", "ok"])` over RPC, the path a tool call will take.
+- [x] Result: both scripts print the expected value.
+- [x] Unit: none. These are live-only by nature.
+- [x] Live: `bun run spike:kernel` prints `Example Domain`. `bun run spike:sandbox` prints `ok`. Each script starts `wrangler dev` with `test/e2e/wrangler.spike.jsonc` on a free port, calls `SpikeAgent`, and stops the server.
+- [ ] Prod: `bun run deploy` builds and pushes the sandbox image, and the production `/health` returns 200. The two spikes then run against the production URL and print the same values. Needs the `deploy` script and a base-URL option in `test/e2e/dev.ts`.
+- [x] Perf: baselines for S8 and S9, measured under `wrangler dev` 4.168.0 on macOS with Docker 29.9.3:
+
+  | Step | Samples | Range (ms) |
+  |---|---|---|
+  | First CDP response (`Browser.getVersion`) | 6 | 230 to 300 |
+  | Open the CDP socket | 6 | 1200 to 1574 |
+  | `playwright.execute`, goto and title | 6 | 1612 to 2499 |
+  | Sandbox cold start and first exec | 3 | 483 to 499 |
+  | Sandbox warm exec | 3 | 55 to 62 |
+
+  `browsers.create` takes 1223 to 2956 ms on the first call of a process and about 270 ms after that, so connection setup dominates it.
+- [x] Settled: `playwright.execute` works from a DO, so D8 holds. Both socket methods open CDP from a DO: `fetch` with an `Upgrade` header, and `new WebSocket(url)`. Vault autofill in S8 can use either a short-lived socket or `playwright.execute`, and picks by API fit. The `docker.io/cloudflare/sandbox:1.0.3` shim tag exists. `@onkernel/sdk` bundles with no error from its optional `@aws-sdk/client-sts` peer. `wrangler dev` accepts a D1 binding with no `database_id`.
 
 ### S2. Durable Object, Pi, AI Gateway, web chat
 
@@ -261,7 +276,7 @@ The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs a
 - [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`.
 - [ ] Change: one sandbox per owner. Tools for exec, read, write and expose port. Backup and restore per D11. Egress per D9 and D10. No model key in the image, the environment or the outbound path.
 - [ ] Result: the agent runs commands and the files are still there tomorrow.
-- [ ] Unit: with the container faked behind its `exec` interface, a blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the environment passed to the container holds no secret.
+- [ ] Unit: first try the real container in the vitest pool, which already builds the image (D18). Otherwise fake the container behind its `exec` interface. Either way, a blocked host returns 403, `sandbox_allow_host` pauses for approval, a handle in a header is swapped only for an allowlisted host, and the environment passed to the container holds no secret.
 - [ ] Live (`wrangler dev` with Docker): write a file, stop the sandbox, start it, read the file back. Run `env` and `curl` to an unlisted host and confirm no key and a 403.
 - [ ] Perf: cold start and restore time for a 100 MB workspace against the S1 baseline.
 
@@ -280,13 +295,11 @@ The **Live** box runs in `wrangler dev` before the push. The **Prod** box runs a
 
 1. **A message arrives while an approval is pending in the same conversation.** Pi keeps that conversation busy while it is parked. The choices: queue the message until the decision, or treat it as cancelling the request and handle the new message. Recommendation: cancel, because "actually, do this instead" is the common case and a silent 30-minute block is worse. This is the `Route` function in `intake.ts`, about ten lines, and it is the owner's to write in S5.
 2. **Who delivers replies on Telegram.** Recommendation: the host sends the turn's final text to the channel the message came from, and `send_message` covers proactive messages. OpenInstinct instead sends only through `send_message`.
-3. **Test package.** The spec names `@cloudflare/vitest-pool-workers` (0.23.0 has the eviction helpers). Cloudflare's current docs describe `@cloudflare/vitest-plugin`. The plan follows the spec.
-4. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. "Messages anyone except the user" then means email through Gmail until another channel exists. Recommendation: accept that, and keep the risk rule in `policy.ts` for when Linq arrives.
+3. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. "Messages anyone except the user" then means email through Gmail until another channel exists. Recommendation: accept that, and keep the risk rule in `policy.ts` for when Linq arrives.
 
 ## Unproven until a step proves it
 
-- A CDP WebSocket from a DO to Kernel on port 8443 (S1).
-- Containers under `wrangler dev` on this machine, and the sandbox image tag (S1).
+- A CDP WebSocket on port 8443 from a deployed DO. S1 proved it under local workerd only, which does not apply Cloudflare's outbound port rules (S1 Prod).
 - The first production deploy: the container image push, the D1 database and R2 bucket ids, and the `send_email` binding (S1).
 - That the 1.6.0 `beforeTool` sleep survives `evictDurableObject` in the workerd test pool (S5). The Pi example proves it on in-memory storage only.
 - Whether `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates (S3).
