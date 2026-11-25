@@ -32,7 +32,7 @@ export class UserAgent extends DurableObject<Env> {
 		const current = await this.ctx.storage.getAlarm();
 		if (current === null || current > fallback) await this.ctx.storage.setAlarm(fallback);
 
-		const { models, model } = this.modelAccess();
+		const { models, model, thinkingLevel } = this.modelAccess();
 		this.#harness = await Harness.open(
 			await openDurableObjectSqliteStorage(this.ctx.storage, { prefix: "pi_" }),
 			{
@@ -45,10 +45,14 @@ export class UserAgent extends DurableObject<Env> {
 		void this.#harness.closed.then((end) => {
 			if (end.kind === "failed") this.ctx.abort("Harness failed");
 		});
-		this.#main = await this.#harness.root(context, { agent: { model } });
-		const stored = (await this.#main.agent(context)).model;
-		if (stored?.provider !== model.provider || stored.modelId !== model.modelId) {
-			await this.#main.configure({ model }, context);
+		this.#main = await this.#harness.root(context, { agent: { model, thinkingLevel } });
+		const stored = await this.#main.agent(context);
+		if (
+			stored.model?.provider !== model.provider ||
+			stored.model.modelId !== model.modelId ||
+			stored.thinkingLevel !== thinkingLevel
+		) {
+			await this.#main.configure({ model, thinkingLevel }, context);
 		}
 		await this.#arm(false);
 		this.#harness.resume();

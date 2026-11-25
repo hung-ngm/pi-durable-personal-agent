@@ -1,8 +1,8 @@
-import { createModels, type Models } from "@earendil-works/pi-ai";
+import { createModels, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import { createRegistry, defineExtension, type ModelRef, section } from "@earendil-works/pi-durable";
 
-export type ModelAccess = { models: Models; model: ModelRef };
+export type ModelAccess = { models: Models; model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
 /** Model calls go through AI Gateway. Pi's provider reads its credentials from these names. */
 export function gatewayModels(env: Env): ModelAccess {
@@ -15,7 +15,8 @@ export function gatewayModels(env: Env): ModelAccess {
 		authContext: { env: async (name) => values[name] || undefined, fileExists: async () => false },
 	});
 	models.setProvider(cloudflareAIGatewayProvider());
-	return { models, model: { provider: "cloudflare-ai-gateway", modelId: env.MODEL } };
+	// Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists "off" for it, so never send "off".
+	return { models, model: { provider: "cloudflare-ai-gateway", modelId: env.MODEL }, thinkingLevel: "low" };
 }
 
 const persona = defineExtension({

@@ -35,7 +35,11 @@ export class UserAgent extends ProductionUserAgent {
 		faux.setResponses(Array.from({ length: 32 }, () => step(this.ctx.storage)));
 		const models = createModels();
 		models.setProvider(faux.provider);
-		return { models, model: { provider: faux.provider.id, modelId: faux.getModel().id } };
+		return {
+			models,
+			model: { provider: faux.provider.id, modelId: faux.getModel().id },
+			thinkingLevel: "off",
+		};
 	}
 
 	script(responses: string[]): void {
