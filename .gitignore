@@ -1,0 +1,8 @@
+refs/
+node_modules/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+dist/
+.DS_Store
