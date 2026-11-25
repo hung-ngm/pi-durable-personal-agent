@@ -4,6 +4,7 @@ import { parsePersonalInfo } from "./agent/memory/personal-info";
 import { parseFact } from "./agent/memory/profile";
 import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/workstreams";
 import type { UserAgent } from "./agent/user-agent";
+import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
 import { getAuth, sessionOwner } from "./auth/auth";
 import { AUTH_ROUTES } from "./auth/options";
 import { isLinked, issueLinkCode, linkedUser, redeemLinkCode } from "./auth/telegram-link";
@@ -77,6 +78,24 @@ async function writeMemory(
 			? Response.json({ forgotten: true })
 			: Response.json({ error: forgotten.error }, { status: 409 });
 	}
+	return new Response("Not found", { status: 404 });
+}
+
+async function vault(request: Request, path: string, agent: DurableObjectStub<UserAgent>): Promise<Response> {
+	const method = request.method;
+	if (path === "/api/vault" && method === "GET") return Response.json(await agent.vaultItems());
+	if (path === "/api/vault/items" && method === "POST") {
+		const input = parseAddVaultItem(await readJsonObject(request));
+		if (!input.ok) return badRequest(input);
+		const added = await agent.addVaultItem(input.value);
+		if (!added.ok) return Response.json({ error: added.error }, { status: added.status });
+		return Response.json(added.item, { status: added.created ? 201 : 200 });
+	}
+	const name = /^\/api\/vault\/items\/([^/]+)$/.exec(path)?.[1];
+	if (name !== undefined && NAME_PATTERN.test(name) && method === "DELETE")
+		return (await agent.deleteVaultItem(name))
+			? new Response(null, { status: 204 })
+			: new Response("Not found", { status: 404 });
 	return new Response("Not found", { status: 404 });
 }
 
@@ -169,6 +188,11 @@ export default {
 		if (url.pathname.startsWith("/api/memory/")) {
 			if (request.headers.get("Origin") !== url.origin) return new Response("Forbidden", { status: 403 });
 			return writeMemory(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
+		}
+		if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) {
+			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
+				return new Response("Forbidden", { status: 403 });
+			return vault(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
 		}
 		if (url.pathname === "/api/chat") {
 			const origin = request.headers.get("Origin");
