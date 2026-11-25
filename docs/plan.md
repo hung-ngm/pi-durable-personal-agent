@@ -164,13 +164,13 @@ Built and proved in production. `src/integrations/google.ts` holds `googleClient
 
 Perf baseline, one `gmail_search` call with 10 results in production, 6 samples: 874, 903, 952, 956, 1022, 1260 ms. A later run fails above 2,520 ms.
 
-#### S7c. Google write tools (done, awaiting the owner's review)
+#### S7c. Google write tools (done, reviewed)
 
 Built and proved in production. `gmail_create_draft` and `gmail_send` are in `src/agent/tools/gmail.ts`, and `calendar_create_event` is in `calendar.ts`. The Telegram approval of a request past the 3,000-character cut links to the web card and has no buttons (D23). In production, an email to the owner was approved on Telegram and arrived. An event was approved on the web card and appeared in Google Calendar under its memoized id. A routine saved a draft reply in the email's thread without an approval.
 
 Gmail replaces the `Message-ID` header of a message sent through the API with its own, so the memoized `Message-ID` of D22 does not survive a send. Nothing relies on it.
 
-Review: the owner reads one approval card for an email and one for an event before S10 builds on them. The card shows canonical JSON.
+Review: the owner approved the email card and the event card on 2026-11-26, as canonical JSON. D21 stands, so routines can ask to send.
 
 ### S8. Browser (review-gated)
 
@@ -203,7 +203,6 @@ Review: the owner reads one approval card for an email and one for an event befo
 1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. The owner can reverse this in the S6 review, before S8 builds on it.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 3. **Gmail label changes and calendar edits.** OpenInstinct has `gmail-update` (archive, read, star). SPEC lists read, draft, and send, so S7 leaves it out. Adding it later needs the `gmail.modify` scope and a relink. The same holds for editing or deleting a calendar event. The recommendation is to ship S7 without them and decide after a week of use.
-4. **Writes from routines (D21).** A routine can ask to send an email, and the request expires after 30 minutes. The other choice is OpenInstinct's rule, read-only routines. The owner can reverse this in the S7c review.
 
 ## Unproven
 
