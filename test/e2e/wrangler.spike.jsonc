@@ -1,0 +1,22 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "pi-durable-personal-agent-spike",
+	"main": "./spike-worker.ts",
+	"compatibility_date": "2026-11-20",
+	"compatibility_flags": ["nodejs_compat"],
+	"durable_objects": {
+		"bindings": [
+			{ "name": "SPIKE_AGENT", "class_name": "SpikeAgent" },
+			{ "name": "SANDBOX", "class_name": "Sandbox" }
+		]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SpikeAgent", "Sandbox"] }],
+	"containers": [
+		{
+			"class_name": "Sandbox",
+			"name": "pi-durable-personal-agent-spike-sandbox",
+			"scheduling_policy": "durable_object",
+			"images": { "sandbox": { "dockerfile": "../../src/sandbox/Dockerfile" } }
+		}
+	]
+}
