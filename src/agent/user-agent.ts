@@ -78,10 +78,12 @@ const CLOSED_LABEL: Record<Approval["status"], string> = {
 	cancelled: "Cancelled. Nothing ran.",
 };
 
+const APPROVAL_CUT = 3000;
+
 function approvalText(approval: Approval): string {
 	const args =
-		approval.arguments.length > 3000
-			? `${approval.arguments.slice(0, 3000)} (cut short)`
+		approval.arguments.length > APPROVAL_CUT
+			? `${approval.arguments.slice(0, APPROVAL_CUT)} (cut short)`
 			: approval.arguments;
 	return `${approval.tool}\n${args}`;
 }
@@ -169,6 +171,7 @@ export class UserAgent extends DurableObject<Env> {
 			vault: this.#vault,
 			setupsChanged: () => this.#broadcast(this.#setupsFrame()),
 			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
+			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 			web: exaClient(this.env),
 			google: googleClient(this.env, this.#ownerId),
 			devTools: this.devTools(),
@@ -358,13 +361,19 @@ export class UserAgent extends DurableObject<Env> {
 			await settleAudit(this.#db, key, "outcome_unknown", "restarted during the send", this.now());
 		if (started === "new" && chatId !== null) {
 			const minutes = Math.round(APPROVAL_TTL_MS / 60_000);
+			const whole = approval.arguments.length <= APPROVAL_CUT;
+			const where = whole
+				? ""
+				: `This request is too long to show here. Read all of it and decide on the web: ${new URL(this.env.BETTER_AUTH_URL).origin}\n\n`;
 			const sent = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).sendWithButtons(
 				chatId,
-				`Approve this action?\n\n${this.#vault.mask(approvalText(approval))}\n\nNew messages wait until you decide. The request expires in ${minutes} minutes.`,
-				[
-					{ text: "Approve", data: decisionData(approval.id, true) },
-					{ text: "Deny", data: decisionData(approval.id, false) },
-				],
+				`Approve this action?\n\n${this.#vault.mask(approvalText(approval))}\n\n${where}New messages wait until you decide. The request expires in ${minutes} minutes.`,
+				whole
+					? [
+							{ text: "Approve", data: decisionData(approval.id, true) },
+							{ text: "Deny", data: decisionData(approval.id, false) },
+						]
+					: [],
 			);
 			const status =
 				sent.kind === "sent" ? "succeeded" : sent.kind === "unknown" ? "outcome_unknown" : "failed";

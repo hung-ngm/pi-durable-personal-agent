@@ -1,7 +1,7 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { int, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { fields, googleFailure, list, textOf } from "./google-result";
+import { ADDRESS, fields, googleFailure, list, textOf } from "./google-result";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -11,6 +11,14 @@ const BODY_LIMIT = 12_000;
 const THREAD_MESSAGES = 20;
 
 const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function encodeBase64(value: string): string {
+	return btoa(Array.from(encoder.encode(value), (byte) => String.fromCharCode(byte)).join(""));
+}
+
+const encodeBase64Url = (value: string) =>
+	encodeBase64(value).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
 
 function decodeBase64Url(data: string): string {
 	try {
@@ -65,7 +73,53 @@ function summary(message: Record<string, unknown>) {
 	};
 }
 
-export function gmailReadTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
+const MessageParameters = obj({
+	to: arr(ADDRESS, { minItems: 1, maxItems: 20 }),
+	cc: opt(arr(ADDRESS, { maxItems: 20 })),
+	bcc: opt(arr(ADDRESS, { maxItems: 20 })),
+	subject: str({ minLength: 1, maxLength: 998 }),
+	body: str({ minLength: 1, maxLength: 20_000, description: "Plain text." }),
+	threadId: opt(str({ minLength: 1, maxLength: 200, description: "The thread to reply in." })),
+	inReplyTo: opt(
+		str({ minLength: 1, maxLength: 998, description: "The Message-ID of the message this replies to." }),
+	),
+});
+
+type Outgoing = {
+	to: readonly string[];
+	cc?: readonly string[];
+	bcc?: readonly string[];
+	subject: string;
+	body: string;
+	inReplyTo?: string;
+};
+
+const oneLine = (value: string) => value.replace(/[\r\n]+/gu, " ").trim();
+
+const encodedWord = (value: string) =>
+	/^[\x20-\x7e]*$/u.test(value) ? value : `=?UTF-8?B?${encodeBase64(value)}?=`;
+
+function rfc822(message: Outgoing, messageId: string): string {
+	const addresses = (name: string, values: readonly string[] | undefined) =>
+		values === undefined || values.length === 0 ? [] : [`${name}: ${values.map(oneLine).join(", ")}`];
+	const reply = message.inReplyTo === undefined ? undefined : oneLine(message.inReplyTo);
+	const headers = [
+		...addresses("To", message.to),
+		...addresses("Cc", message.cc),
+		...addresses("Bcc", message.bcc),
+		`Subject: ${encodedWord(oneLine(message.subject))}`,
+		`Message-ID: ${messageId}`,
+		...(reply === undefined ? [] : [`In-Reply-To: ${reply}`, `References: ${reply}`]),
+		"MIME-Version: 1.0",
+		'Content-Type: text/plain; charset="UTF-8"',
+		"Content-Transfer-Encoding: 8bit",
+	];
+	return encodeBase64Url(`${headers.join("\r\n")}\r\n\r\n${message.body}`);
+}
+
+const thread = (threadId: string | undefined) => (threadId === undefined ? {} : { threadId });
+
+export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDomain">) {
 	return [
 		defineTool({
 			name: "gmail_search",
@@ -115,6 +169,49 @@ export function gmailReadTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 					});
 				const rendered = JSON.stringify({ threadId, messages }, null, 1);
 				return text(untrusted("gmail", rendered, rendered.length));
+			},
+		}),
+		defineTool({
+			name: "gmail_create_draft",
+			description:
+				"Save an email as a draft in the owner's Gmail without sending it. Runs without approval, so use it to prepare mail the owner sends later. To reply, pass threadId and inReplyTo from gmail_search.",
+			parameters: MessageParameters,
+			async execute(args, api, context) {
+				const id = await api.memo("message", crypto.randomUUID(), context);
+				const raw = rfc822(args, `<pda-${id}@${deps.mailDomain}>`);
+				const created = await deps.google.call(`${GMAIL}/drafts`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ message: { raw, ...thread(args.threadId) } }),
+				});
+				if (!created.ok) return googleFailure(created, deps.appUrl);
+				const draft = fields(created.value);
+				const message = fields(draft.message);
+				return text(
+					JSON.stringify({
+						draftId: textOf(draft.id),
+						messageId: textOf(message.id),
+						threadId: textOf(message.threadId),
+					}),
+				);
+			},
+		}),
+		defineTool({
+			name: "gmail_send",
+			description:
+				"Send an email from the owner's Gmail. The owner approves the exact email first. To reply, pass threadId and inReplyTo from gmail_search.",
+			parameters: MessageParameters,
+			async execute(args, api, context) {
+				const id = await api.memo("message", crypto.randomUUID(), context);
+				const raw = rfc822(args, `<pda-${id}@${deps.mailDomain}>`);
+				const sent = await deps.google.call(`${GMAIL}/messages/send`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ raw, ...thread(args.threadId) }),
+				});
+				if (!sent.ok) return googleFailure(sent, deps.appUrl);
+				const message = fields(sent.value);
+				return text(JSON.stringify({ messageId: textOf(message.id), threadId: textOf(message.threadId) }));
 			},
 		}),
 	];

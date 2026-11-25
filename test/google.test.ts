@@ -1,4 +1,4 @@
-import { runInDurableObject, SELF } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
@@ -13,11 +13,16 @@ import {
 	linkTelegram,
 	ORIGIN,
 	type Session,
+	script,
 	signIn,
+	tap,
 	telegramTurn,
+	until,
+	update,
+	webhook,
 	withDb,
 } from "./helpers";
-import type { ScriptStep } from "./worker";
+import type { ScriptStep, UserAgent } from "./worker";
 
 const GOOGLE_HOSTS = [
 	"oauth2.googleapis.com",
@@ -294,5 +299,201 @@ describe("Google read tools", () => {
 		const [result] = await lastToolResults(session.userId);
 		expect(result).toMatchObject({ isError: true, text: expect.stringContaining(`${ORIGIN}/settings`) });
 		expect(google.calls).toEqual([]);
+	});
+});
+
+const EMAIL = {
+	to: ["friend@example.com"],
+	cc: ["boss@example.com"],
+	subject: "Lunch on Friday",
+	body: "Are you free for lunch on Friday?\nNoon works for me.",
+};
+const EVENT = {
+	summary: "Dentist",
+	start: "2026-11-27T09:00:00+07:00",
+	end: "2026-11-27T10:00:00+07:00",
+	timezone: "Asia/Ho_Chi_Minh",
+};
+const EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+
+type Buttons = { inline_keyboard: { text: string; callback_data: string }[][] };
+
+function approvalMessages() {
+	return telegram.calls
+		.filter(
+			(call) => call.method === "sendMessage" && String(call.body.text).startsWith("Approve this action?"),
+		)
+		.map((call) => ({
+			text: String(call.body.text),
+			buttons: (call.body.reply_markup as Buttons | undefined)?.inline_keyboard[0],
+		}));
+}
+
+const asked = () => until(() => approvalMessages()[0]);
+
+async function decide(allow: boolean): Promise<void> {
+	const message = await asked();
+	await webhook(tap(OWNER_TG, message.buttons?.[allow ? 0 : 1]?.callback_data ?? ""));
+}
+
+const approvalRows = () =>
+	withDb(session.userId, (db) => db.all<Approval>("SELECT id, status, tool, arguments FROM approvals"));
+const toolAudit = async () =>
+	(await withDb(session.userId, (db) => auditRows(db))).filter((row) => row.key.startsWith("tool:"));
+
+function writes(call: FakeCall): Response | undefined {
+	if (call.method !== "POST") return undefined;
+	const path = `${call.url.origin}${call.url.pathname}`;
+	if (path === `${GMAIL}/messages/send`) return Response.json({ id: "sent-1", threadId: "thread-9" });
+	if (path === `${GMAIL}/drafts`)
+		return Response.json({ id: "draft-1", message: { id: "m-9", threadId: "thread-9" } });
+	return undefined;
+}
+
+const gmailWrites = (path: string) =>
+	google.calls.filter((call) => call.method === "POST" && call.url.pathname.endsWith(path));
+
+function rfc822(call: FakeCall | undefined): { headers: string[]; body: string } {
+	const json = call?.json as { raw?: string; message?: { raw?: string } } | undefined;
+	const raw = (json?.raw ?? json?.message?.raw ?? "").replaceAll("-", "+").replaceAll("_", "/");
+	const bytes = Uint8Array.from(atob(raw), (char) => char.charCodeAt(0));
+	const [head = "", ...rest] = new TextDecoder().decode(bytes).split("\r\n\r\n");
+	return { headers: head.split("\r\n"), body: rest.join("\r\n\r\n") };
+}
+
+async function ask(steps: ScriptStep[], text = "do it"): Promise<void> {
+	await script(session.userId, steps);
+	await webhook(update(OWNER_TG, { text }));
+}
+
+describe("Google write tools", () => {
+	beforeEach(async () => {
+		routes.push(writes);
+		await linkGoogle();
+	});
+
+	it("sends an email only after approval, exactly as the card showed it", async () => {
+		await ask([{ tool: "gmail_send", args: EMAIL }, "Sent."]);
+		const message = await asked();
+		expect(gmailWrites("/messages/send")).toEqual([]);
+		expect(message.buttons?.map((button) => button.text)).toEqual(["Approve", "Deny"]);
+		const [approval] = await approvalRows();
+
+		await decide(true);
+		await until(() => telegram.sent().includes("Sent."));
+
+		const sends = gmailWrites("/messages/send");
+		expect(sends).toHaveLength(1);
+		const { headers, body } = rfc822(sends[0]);
+		const card = JSON.parse(approval?.arguments ?? "{}");
+		expect(card).toEqual(EMAIL);
+		expect(headers).toContain(`To: ${card.to.join(", ")}`);
+		expect(headers).toContain(`Cc: ${card.cc.join(", ")}`);
+		expect(headers).toContain(`Subject: ${card.subject}`);
+		expect(headers.find((line) => line.startsWith("Message-ID:"))).toMatch(
+			/^Message-ID: <pda-[0-9a-f-]{36}@example\.com>$/,
+		);
+		expect(body).toBe(card.body);
+		expect(await toolAudit()).toMatchObject([{ action: "gmail_send", status: "succeeded" }]);
+	});
+
+	it("never sends a denied email and writes a blocked row", async () => {
+		await ask([{ tool: "gmail_send", args: EMAIL }, "Not sent."]);
+		await decide(false);
+		await until(() => telegram.sent().includes("Not sent."));
+
+		expect(gmailWrites("/messages/send")).toEqual([]);
+		expect(await toolAudit()).toMatchObject([{ action: "gmail_send", status: "blocked" }]);
+	});
+
+	it("saves a draft with no approval and one audit row", async () => {
+		await turn([{ tool: "gmail_create_draft", args: EMAIL }]);
+
+		expect(await approvalRows()).toEqual([]);
+		expect(gmailWrites("/drafts")).toHaveLength(1);
+		expect(await toolAudit()).toMatchObject([{ action: "gmail_create_draft", status: "succeeded" }]);
+		const [result] = await lastToolResults(session.userId);
+		expect(JSON.parse(result?.text ?? "{}")).toEqual({
+			draftId: "draft-1",
+			messageId: "m-9",
+			threadId: "thread-9",
+		});
+	});
+
+	it("keeps a line break in the subject from adding a header", async () => {
+		await turn([{ tool: "gmail_create_draft", args: { ...EMAIL, subject: "Hi\r\nBcc: x@example.com" } }]);
+
+		const { headers } = rfc822(gmailWrites("/drafts")[0]);
+		expect(headers.filter((line) => line.startsWith("Bcc:"))).toEqual([]);
+		expect(headers).toContain("Subject: Hi Bcc: x@example.com");
+	});
+
+	it("returns the existing event when the insert gets a 409", async () => {
+		routes.unshift((call) => {
+			const path = `${call.url.origin}${call.url.pathname}`;
+			if (call.method === "POST" && path === EVENTS)
+				return Response.json({ error: { code: 409 } }, { status: 409 });
+			if (call.method === "GET" && path.startsWith(`${EVENTS}/`))
+				return Response.json({ id: path.split("/").at(-1), status: "confirmed", summary: "Dentist" });
+			return undefined;
+		});
+		await ask([{ tool: "calendar_create_event", args: EVENT }, "Booked."]);
+		await decide(true);
+		await until(() => telegram.sent().includes("Booked."));
+
+		const [insert, fetched] = google.calls.filter((call) =>
+			call.url.pathname.includes("/calendars/primary/events"),
+		);
+		const id = (insert?.json as { id?: string } | undefined)?.id;
+		expect(id).toMatch(/^[0-9a-f]{32}$/);
+		expect(insert?.url.searchParams.get("sendUpdates")).toBe("none");
+		expect(fetched?.url.pathname.endsWith(`/events/${id}`)).toBe(true);
+		const [result] = await lastToolResults(session.userId);
+		expect(result?.isError).toBe(false);
+		expect(JSON.parse(result?.text ?? "{}")).toMatchObject({ id, summary: "Dentist" });
+	});
+
+	it("links a long email to the web card and shows no buttons on Telegram", async () => {
+		await ask([{ tool: "gmail_send", args: { ...EMAIL, body: "x".repeat(5000) } }, "Long one."]);
+		const message = await asked();
+
+		expect(message.buttons).toBeUndefined();
+		expect(message.text).toContain("(cut short)");
+		expect(message.text).toContain(`decide on the web: ${ORIGIN}`);
+		expect(gmailWrites("/messages/send")).toEqual([]);
+	}, 20_000);
+
+	it("pauses a routine's send and leaves the main chat free", async () => {
+		const clock = await runInDurableObject(owner(), (instance: UserAgent) => instance.clock());
+		await ask(
+			[
+				{
+					tool: "create_routine",
+					args: {
+						title: "Weekly note",
+						instruction: "Email my friend.",
+						timing: { kind: "once", at: new Date(clock + 60_000).toISOString() },
+					} as never,
+				},
+				"Scheduled.",
+				{ tool: "gmail_send", args: EMAIL },
+				"Main chat is free.",
+				"Routine done.",
+			],
+			"schedule it",
+		);
+		await until(() => telegram.sent().includes("Scheduled."));
+		await runInDurableObject(owner(), (instance: UserAgent) => instance.travel(61_000));
+		await evictDurableObject(owner());
+		await runDurableObjectAlarm(owner());
+		await asked();
+
+		await webhook(update(OWNER_TG, { text: "are you there?" }));
+		await until(() => telegram.sent().includes("Main chat is free."));
+		expect((await approvalRows()).map((row) => row.status)).toEqual(["pending"]);
+		expect(gmailWrites("/messages/send")).toEqual([]);
+
+		await decide(false);
+		await until(() => telegram.sent().includes("Routine done."));
 	});
 });

@@ -19,10 +19,10 @@ import { type MemorySection, MODES, type Mode } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
-import { calendarReadTools } from "./tools/calendar";
+import { calendarTools } from "./tools/calendar";
 import { contactsTools } from "./tools/contacts";
 import { devTools } from "./tools/dev";
-import { gmailReadTools } from "./tools/gmail";
+import { gmailTools } from "./tools/gmail";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
@@ -61,6 +61,7 @@ export type AgentDeps = {
 	vault: Vault;
 	setupsChanged(): Promise<void>;
 	appUrl: string;
+	mailDomain: string;
 	web: Web;
 	google: Google;
 	devTools: boolean;
@@ -126,8 +127,8 @@ export function buildRegistry(deps: AgentDeps) {
 		...ownerTools(deps),
 		...vaultTools(deps),
 		...webTools(deps),
-		...gmailReadTools(deps),
-		...calendarReadTools(deps),
+		...gmailTools(deps),
+		...calendarTools(deps),
 		...contactsTools(deps),
 		...dev,
 	];
