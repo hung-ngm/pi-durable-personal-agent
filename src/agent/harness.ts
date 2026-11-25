@@ -12,7 +12,6 @@ import type { Db } from "./db";
 import { memorySection, readMemory } from "./memory/memory";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
-import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
 
@@ -81,7 +80,7 @@ export function buildRegistry(deps: AgentDeps) {
 	registry.install(
 		defineExtension({
 			name: "assistant",
-			tools: [...memoryTools(deps), ...routineTools(deps), ...ownerTools(deps)],
+			tools: [...routineTools(deps), ...ownerTools(deps)],
 		}),
 	);
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));

@@ -17,7 +17,7 @@ import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import { type Db, openDb } from "./db";
 import { type AgentDeps, buildRegistry, gatewayModels, type ModelAccess, type SendOutcome } from "./harness";
 import { type Inbound, MESSAGE_ENTRY, modelText } from "./intake";
-import { decide, type Memory, readMemory } from "./memory/memory";
+import { type Memory, readMemory } from "./memory/memory";
 import { type ReplyInput, type ReplyTask, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import {
@@ -242,10 +242,6 @@ export class UserAgent extends DurableObject<Env> {
 
 	async memory(): Promise<Memory> {
 		return readMemory(this.#db);
-	}
-
-	async decideMemory(proposalId: string, accept: boolean) {
-		return decide(this.#db, proposalId, accept, this.now());
 	}
 
 	async routines(): Promise<Routine[]> {
