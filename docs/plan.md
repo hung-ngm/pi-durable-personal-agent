@@ -194,7 +194,7 @@ Done. The live checks ran in `3523e8b`, and the first production deploy ran in A
 
 ### S2. Durable Object, Pi, AI Gateway, web chat
 
-Code, unit tests, the local check and the perf check are done. The production check is next.
+Done. The production check ran in the in-app browser against Actions run 45546629077.
 
 - [x] Depends on: S1, `CF_AIG_TOKEN`, gateway ids, `MODEL`. `MODEL` is `claude-opus-5-5`, Anthropic Claude Opus 5.5 through Pi's `cloudflare-ai-gateway` provider. `AI_GATEWAY_ID` is `default`, which AI Gateway creates on the first authenticated request. Both are plain vars in `wrangler.jsonc`, with `AI_GATEWAY_ACCOUNT_ID`.
 - [x] Files: `src/agent/{user-agent,harness,alarm,intake}.ts`, `src/channels/web-socket.ts`, `src/worker.ts`, `web/` (Vite and React chat page), `test/{worker,chat.test,owner-token}.ts`, `vitest.config.ts`, `wrangler.jsonc` (`assets`), `.github/workflows/ci.yml` (builds `web/` before deploy).
@@ -207,7 +207,7 @@ Code, unit tests, the local check and the perf check are done. The production ch
 - [x] Settled: the root agent sets `thinkingLevel: "low"`. Opus 5.5 rejects disabled thinking with a 400, but Pi 1.6.0's catalog lists `off` for it, and `off` is Pi's default. `low` keeps chat latency down while thinking stays adaptive.
 - [x] Unit: the same inbound id twice creates one submission. After `evictDurableObject` mid-turn, `runDurableObjectAlarm` finishes the turn. A reconnecting socket receives the current value. A socket without the owner cookie gets 401.
 - [x] Live: in `wrangler dev`, "say hi" got a streamed Opus 5.5 reply. Restarting `wrangler dev` kept the history.
-- [ ] Prod: set `CF_AIG_TOKEN` and `DEV_OWNER_TOKEN` with `wrangler secret put`, push, then repeat the Live check against the production URL.
+- [x] Prod: `CF_AIG_TOKEN` and `DEV_OWNER_TOKEN` were set with `wrangler secret put`. On the production URL, `/health` returned 200. `/api/chat` and `/api/dev-session` returned 401 without the cookie or with a wrong token, and a socket with no cookie was refused. After the owner unlocked the page, "say hi" got a streamed Opus 5.5 reply, a reload kept the history, and a second socket's messages appeared live in the open tab. The time from send to first streamed token was 1490 to 1595 ms over 3 samples, measured in the page. A direct gateway call could not be timed from production, so the budget is checked against the local direct baseline of 1442 to 1708 ms, which is inferred and not a like-for-like comparison.
 - [x] Perf: time from send to first streamed token. Fails if the DO adds more than 300 ms over a direct gateway call. Measured under `wrangler dev` from a Bun WebSocket client, 3 samples, same prompt, model, and effort: direct 1442 to 1708 ms, through the DO 1632 to 1773 ms, a gap of 65 to 201 ms. Part of the gap is Pi's 100 ms progress throttle on `pi.live`.
 - [x] Auth is a dev stub here (fixed owner id `owner`, proved by `DEV_OWNER_TOKEN`). S3 replaces it.
 
