@@ -268,3 +268,20 @@ button.tab.active {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.msg.note {
+	align-self: center;
+	color: var(--muted);
+	font-size: 13px;
+}
+.card.vault {
+	border-width: 2px;
+}
+.card select {
+	width: 100%;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	padding: 6px 10px;
+}

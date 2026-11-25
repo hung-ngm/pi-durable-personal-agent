@@ -1,6 +1,6 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddVaultItem } from "../src/agent/vault/types";
 import {
 	fakeTelegram,
@@ -214,5 +214,126 @@ describe("vault routes", () => {
 		);
 		expect(short.status).toBe(400);
 		expect(await short.text()).not.toContain('abc"');
+	});
+});
+
+describe("vault setup", () => {
+	const GITLAB_TOKEN = "glpat-0123456789abcdef";
+	const ask = (kind: string, name: string, origin: string) => ({
+		tool: "request_vault_setup",
+		args: { kind, name, label: "GitLab token", origin },
+	});
+	const save = (setupId: string, name = "gitlab") =>
+		post(
+			"/api/vault/items",
+			{
+				name,
+				label: "GitLab token",
+				origins: ["https://gitlab.com"],
+				payload: { kind: "note", value: GITLAB_TOKEN },
+				setupId,
+			},
+			{ Cookie: session.cookie },
+		);
+	const setupsIn = (frames: string[]) =>
+		frames.flatMap((frame) => {
+			const parsed = JSON.parse(frame);
+			return parsed.type === "setups" ? [parsed.setups as { id: string; name: string }[]] : [];
+		});
+
+	it("saves a secret from a web form card that the model never sees, and the next turn gets the handle", async () => {
+		const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+			vi.spyOn(console, level),
+		);
+		const { frames, socket } = await openSocket(session.cookie);
+		await script(session.userId, [
+			ask("note", "gitlab", "https://gitlab.com"),
+			"Fill in the form.",
+			"Saved, thanks.",
+		]);
+		socket.send(JSON.stringify({ type: "send", id: "ask-web", text: "save my gitlab token" }));
+		const [setup] = await until(() => setupsIn(frames).find((list) => list.length === 1));
+		expect(setup).toMatchObject({ kind: "note", name: "gitlab", origin: "https://gitlab.com" });
+		await until(() => frames.some((frame) => frame.includes("Fill in the form.")));
+
+		const first = await save(setup?.id ?? "");
+		expect(first.status).toBe(201);
+		const again = await save(setup?.id ?? "");
+		expect(again.status).toBe(200);
+		await until(() => frames.some((frame) => frame.includes("Saved, thanks.")));
+
+		const request = await lastRequest();
+		expect(request).toContain("The owner saved {{vault:gitlab}} for https://gitlab.com.");
+		const logged = logs.flatMap((spy) => spy.mock.calls.map((call) => JSON.stringify(call))).join("\n");
+		for (const text of [request, await storedText(session.userId), frames.join("\n"), logged])
+			expect(leaks(text, GITLAB_TOKEN)).toEqual([]);
+		expect(setupsIn(frames).at(-1)).toEqual([]);
+		socket.close();
+		for (const spy of logs) spy.mockRestore();
+
+		const fresh = await openSocket(session.cookie);
+		await until(() => fresh.frames.length >= 3);
+		expect(setupsIn(fresh.frames)).toEqual([[]]);
+		const view = JSON.parse(fresh.frames[0] ?? "{}");
+		const saved = view.view.entries.filter((entry: { kind: string }) => entry.kind === "app.vault_saved");
+		expect(saved).toHaveLength(1);
+		fresh.socket.close();
+	});
+
+	it("keeps a setup pending when the owner picks a taken name", async () => {
+		const { frames, socket } = await openSocket(session.cookie);
+		await script(session.userId, [ask("note", "gitlab", "https://gitlab.com"), "Fill in the form."]);
+		socket.send(JSON.stringify({ type: "send", id: "ask-taken", text: "save my gitlab token" }));
+		const [setup] = await until(() => setupsIn(frames).find((list) => list.length === 1));
+		const taken = await save(setup?.id ?? "", "github");
+		expect(taken.status).toBe(409);
+		const read = await SELF.fetch(`${ORIGIN}/api/vault/setups/${setup?.id}`, {
+			headers: { Cookie: session.cookie },
+		});
+		expect(read.status).toBe(200);
+		socket.close();
+	});
+
+	it("answers a setup asked from Telegram with a link and no form, and follows up on Telegram", async () => {
+		const { frames, socket } = await openSocket(session.cookie);
+		await script(session.userId, [
+			ask("note", "gitlab", "https://gitlab.com"),
+			"Open the link.",
+			"Stored, thanks.",
+		]);
+		await say("save my gitlab token");
+		await until(() => telegram.sent().includes("Open the link."));
+		const request = await lastRequest();
+		const id = /\/vault\?setup=([A-Za-z0-9-]+)/.exec(request)?.[1];
+		expect(id).toBeDefined();
+		expect(setupsIn(frames).every((list) => list.length === 0)).toBe(true);
+
+		const read = await SELF.fetch(`${ORIGIN}/api/vault/setups/${id}`, {
+			headers: { Cookie: session.cookie },
+		});
+		expect(await read.json()).toMatchObject({ kind: "note", name: "gitlab", origin: "https://gitlab.com" });
+		expect((await save(id ?? "")).status).toBe(201);
+		await until(() => telegram.sent().includes("Stored, thanks."));
+		expect(leaks(telegram.calls.map((call) => JSON.stringify(call.body)).join("\n"), GITLAB_TOKEN)).toEqual(
+			[],
+		);
+		socket.close();
+	});
+
+	it("tells the model when the owner dismisses a setup", async () => {
+		const { frames, socket } = await openSocket(session.cookie);
+		await script(session.userId, [
+			ask("login", "gitlab", "https://gitlab.com"),
+			"Fill in the form.",
+			"Okay.",
+		]);
+		socket.send(JSON.stringify({ type: "send", id: "ask-dismiss", text: "save my gitlab login" }));
+		const [setup] = await until(() => setupsIn(frames).find((list) => list.length === 1));
+		const dismissed = await post(`/api/vault/setups/${setup?.id}/dismiss`, {}, { Cookie: session.cookie });
+		expect(dismissed.status).toBe(204);
+		await until(() => frames.some((frame) => frame.includes("Okay.")));
+		expect(await lastRequest()).toContain("The owner dismissed the request to store {{vault:gitlab}}.");
+		expect(setupsIn(frames).at(-1)).toEqual([]);
+		socket.close();
 	});
 });

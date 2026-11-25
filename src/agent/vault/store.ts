@@ -57,7 +57,7 @@ export async function addItem(
 				`SELECT ${ITEM_COLUMNS} FROM vault_items WHERE name = ?`,
 				setup.itemName,
 			);
-			if (saved !== undefined) return { ok: true, item: itemOf(saved), created: false, setup: undefined };
+			if (saved !== undefined) return { ok: true, item: itemOf(saved), created: false, setup };
 		}
 		if (setup !== undefined && setup.status !== "pending")
 			return { ok: false, status: 409, error: "That setup request is closed." };

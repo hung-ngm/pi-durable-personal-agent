@@ -12,7 +12,15 @@ const MEMORY_TOOLS = [
 	"workstreams_forget",
 ];
 
-const SHARED_TOOLS = ["create_routine", "list_routines", "delete_routine", "ask_user", "send_message"];
+const SHARED_TOOLS = [
+	"create_routine",
+	"list_routines",
+	"delete_routine",
+	"ask_user",
+	"send_message",
+	"vault_list",
+	"request_vault_setup",
+];
 
 export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly MemorySection[] }> = {
 	chat: {

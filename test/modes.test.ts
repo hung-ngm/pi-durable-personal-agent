@@ -74,6 +74,8 @@ describe("conversation modes", () => {
 			"delete_routine",
 			"ask_user",
 			"send_message",
+			"vault_list",
+			"request_vault_setup",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
@@ -109,6 +111,8 @@ describe("conversation modes", () => {
 			"delete_routine",
 			"ask_user",
 			"send_message",
+			"vault_list",
+			"request_vault_setup",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
