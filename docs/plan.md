@@ -152,14 +152,11 @@ type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 
 `deps.google.call(url, init)` returns the parsed JSON or throws a `GoogleError`. On a 401 it forces one refresh and repeats the call once. A second 401, a missing refresh token, and a 403 for a missing scope all become `relink`. Each tool turns `unlinked` and `relink` into an error result that holds the settings link, `${appUrl}/settings`. The model passes that link to the owner. Nothing parks, and no card opens.
 
-#### S7a. Web tools
+#### S7a. Web tools (done)
 
-- [ ] Depends on: S5, `EXA_API_KEY` set with `wrangler secret put`.
-- [ ] Files: `src/integrations/exa.ts`, `src/agent/tools/{web,untrusted}.ts`, `src/agent/approvals/policy.ts`, `src/agent/modes.ts`, `src/agent/harness.ts`, `scripts/guard.ts`, `test/web.test.ts`.
-- [ ] Change: `web_search` calls Exa `/search` and `web_fetch` calls Exa `/contents`, so the Worker never opens a URL that the model chose. Add `untrusted()` with the redaction patterns from `refs/OpenInstinct/agent/lib/google-workspace/gmail.ts:245-265` and the persona paragraph (D20). `scripts/guard.ts` allows `EXA_API_KEY` only in `src/integrations/exa.ts`.
-- [ ] Unit, with Exa faked at `fetch`: the model's view of a search holds the highlights inside `<untrusted>`. A page that holds `sk-proj-...` and a six-digit code reaches the model with both replaced. `web_fetch` writes one `audit` row with the URL. A URL that is not `https` returns an error and sends no request. An Exa 429 returns an error result.
-- [ ] Live: ask in chat for a fact from this week and get an answer that names its source URL.
-- [ ] Perf: wall time of one `web_search` tool call in production, from `wrangler tail`, 6 samples. The first run sets the baseline. A later run fails above 2 times that number.
+Built and proved in production. `src/integrations/exa.ts` holds the Exa client, the only reader of `EXA_API_KEY`. `untrusted()` and `UNTRUSTED_RULE` are in `src/agent/tools/untrusted.ts`. `src/integrations/` is the edge for outside services: the guard allows `fetch` and JSON parsing there, and tools may not import it. `src/agent/tool-timing.ts` logs `{"tool","ms"}` for every tool call, read with `wrangler tail`.
+
+Perf baseline, one `web_search` call in production, 6 samples: 845, 1085, 1264, 1356, 1375, 1460 ms. A later run fails above 2,920 ms.
 
 #### S7b. Google link and read tools
 
