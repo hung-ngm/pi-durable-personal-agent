@@ -5,6 +5,7 @@ export type Risk = "approve" | "audit";
 export const POLICY: Readonly<Record<string, Risk>> = {
 	dev_risky_echo: "approve",
 	send_message: "audit",
+	web_fetch: "audit",
 };
 
 export function riskOf(tool: string): Risk | undefined {

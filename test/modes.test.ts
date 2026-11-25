@@ -76,6 +76,8 @@ describe("conversation modes", () => {
 			"send_message",
 			"vault_list",
 			"request_vault_setup",
+			"web_search",
+			"web_fetch",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
@@ -113,6 +115,8 @@ describe("conversation modes", () => {
 			"send_message",
 			"vault_list",
 			"request_vault_setup",
+			"web_search",
+			"web_fetch",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());

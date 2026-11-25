@@ -20,6 +20,8 @@ const SHARED_TOOLS = [
 	"send_message",
 	"vault_list",
 	"request_vault_setup",
+	"web_search",
+	"web_fetch",
 ];
 
 export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly MemorySection[] }> = {

@@ -21,11 +21,12 @@ S0 to S6                                   done (S5 and S6 await the owner's rev
      ├─ S6 vault
      │   ├─ S8 browser                     review-gated
      │   └─ S9 sandbox
-     └─ S7 Google tools
+     └─ S7 web and Google tools
+         S7a web tools ─ S7b Google link and read tools ─ S7c Google write tools
 S10 activity page, README, deploy button   after S5 to S9
 ```
 
-S7, S8, and S9 touch disjoint files and can run in parallel. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
+S7, S8, and S9 touch disjoint files and can run in parallel. S7a, S7b, and S7c land in that order. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
 
 ## Decisions for the steps left
 
@@ -41,6 +42,11 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | D12 | A handle becomes a value in two sinks only: browser `fill_from_vault` and the sandbox outbound header swap. `openSecret(name, sink)` in `src/agent/vault/` is the only function that decrypts for use, and `scripts/guard.ts` allows only those two callers plus the localhost dev tool. | OpenInstinct never puts a value in a tool argument or result (`refs/NOTES.md`, surprise 3). A handle substituted into any argument would let an injected `send_email` carry a secret out. | Substituting `{{vault:name}}` in every tool argument. |
 | D13 | The allowlist is the approval. `fill_from_vault` is `"audit"` in `POLICY`, not `"approve"`. The sandbox header swap is no tool call, so the outbound Worker writes its own `audit` row, as the Telegram send does. | The approval hash covers `{tool, args}`, and a browser session id changes each task, so every login would need a tap and routines would stall. The value can only reach an origin the owner chose. | Approving each use. Remembered approvals per secret and origin, a second mechanism. |
 | D14 | One allowlist per secret, a sorted list of exact origins (`https://host[:port]`, no wildcards, `https` only). The browser compares the origin of the frame that receives the value. The sandbox compares the request origin. | One rule for both sinks. An iframe from another origin on an allowlisted page must not receive the value. | Host suffix matching. Separate browser and sandbox lists. |
+| D19 | Google tokens stay in Better Auth's `account` table in D1, encrypted with `account.encryptOAuthTokens`. `src/integrations/google.ts` is the only caller of `auth.api.getAccessToken` and `auth.api.refreshToken`, and it passes `userId` with no headers. Tools receive `deps.google`, which takes a URL and returns parsed JSON. | Better Auth already refreshes and stores tokens. A tool that never holds a token cannot print one. | A token table in the Durable Object. The `googleapis` SDK, which OpenInstinct uses with Vercel Connect. |
+| D20 | Third-party text reaches the model through one function, `untrusted(source, text)` in `src/agent/tools/untrusted.ts`. It runs OpenInstinct's redaction patterns, cuts the text to a limit, and wraps it in `<untrusted source="...">`. One persona paragraph says that such text is data. | OpenInstinct repeats "treat as untrusted" in five tool descriptions and redacts only Gmail. One function covers web pages, email, events, and contacts. | A warning sentence in each tool description. |
+| D21 | `gmail_send` and `calendar_create_event` are `"approve"`. `gmail_create_draft` and `web_fetch` are `"audit"`. Every other S7 tool reads only and has no `POLICY` entry. Chat and routine conversations get the same S7 tools. | OpenInstinct has no gate, so it gives scheduled runs read-only Google tools. Our gate asks the owner, so a routine can ask to send. A draft lets a routine prepare mail overnight without an approval that expires. `web_fetch` can carry model-readable text to any host, so it leaves a trail. | Read-only routines. Approving drafts. |
+| D22 | Each Google write takes its id from `api.memo`. The calendar event id is 32 hex characters, and a 409 on insert means the event exists, so the tool fetches it. The Gmail `Message-ID` is `<pda-{id}@{EMAIL_FROM domain}>`. Both tools keep `replay: "unsafe"`. | OpenInstinct derives the same ids from `session:callId`. `api.memo` is this repository's form of that key. | `replay: "safe"` for the calendar tool. A rerun passes the gate again, and that path is unproven. |
+| D23 | A Telegram approval message carries buttons only when it shows every argument. Above the 3,000-character cut it carries a link to the web card and no buttons. | An approval covers the exact action the owner saw. A long email body is cut today, and the buttons still work. | A cap on the email body. |
 
 New DO tables: `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
 
@@ -103,14 +109,77 @@ Built and proved in production. The git history holds the evidence. What S8 and 
 - `deps.vault.mask` is the D16 mask. `maskExtension` in `src/agent/vault/hooks.ts` already masks the live output and the result of every registered tool, so new tools need nothing. The sandbox outbound Worker runs outside the Durable Object and must build its own mask from the same `compileMask`.
 - Handles are `{{vault:name}}`. Names match `NAME_PATTERN` in `src/agent/vault/parse.ts`. `canonicalOrigin` there is the D14 origin rule.
 
-### S7. Google tools
+### S7. Web and Google tools
 
-- [ ] Depends on: S5, a Google OAuth client, `EXA_API_KEY`.
-- [ ] Files: `src/integrations/{google,exa}.ts`, `src/agent/tools/{web,gmail,calendar,contacts}.ts`, `web/` (settings).
-- [ ] Change: link Google through Better Auth with offline access. Exa search and fetch. Gmail read, draft, and send. Calendar read and write. Contacts read. Sends and writes are risky and use deterministic ids, so a retry cannot duplicate.
-- [ ] Unit: with Google faked at `fetch`, send and calendar write pause for approval and read does not. An expired token refreshes once. A 401 asks the owner to relink.
-- [ ] Live: link the account, approve one email to yourself, and find it in the inbox.
-- [ ] Risk: in Google's Testing status, refresh tokens likely expire after 7 days. The README must say so.
+OpenInstinct is the reference for the tool shapes: `refs/OpenInstinct/agent/tools/{gmail,calendar,contacts}.ts` and `refs/OpenInstinct/agent/lib/google-workspace/`. S7 ports its arguments, limits, and result shapes. S7 differs from OpenInstinct in five places.
+
+| Topic | OpenInstinct | S7 |
+| --- | --- | --- |
+| Risky calls | Prompt text only. No gate and no audit. | `POLICY` entries (D21). |
+| Scheduled runs | Read-only Google tools. | The same tools as chat. The gate covers writes (D21). |
+| Tokens | Vercel Connect. | Better Auth on D1 (D19). |
+| Untrusted text | A sentence in each description. Redaction for Gmail only. | One wrapper for every source (D20). |
+| Tool set | `gmail-update` for labels. No draft tool. Calendar create only. | `gmail_create_draft`, as SPEC asks. No label tool. Calendar create only. |
+
+The tools, with OpenInstinct's limits unless a row says otherwise:
+
+| Tool | Arguments | Result | Risk |
+| --- | --- | --- | --- |
+| `web_search` | `query` up to 1,000, `maxResults` 1 to 10 | title, URL, date, and highlights for each result | none |
+| `web_fetch` | `url`, `https` only | page text, cut to 12,000 characters | audit |
+| `gmail_search` | `query` up to 1,000, `maxResults` 1 to 25 | id, thread id, From, To, Subject, Date, `Message-ID`, labels, and a 500-character snippet | none |
+| `gmail_read_thread` | `threadId` | the last 20 messages, each with a plain-text body cut to 12,000 characters and a list of attachment names | none |
+| `gmail_create_draft` | `to`, `cc`, `bcc`, `subject`, `body`, `threadId?`, `inReplyTo?` | draft id | audit |
+| `gmail_send` | the same as `gmail_create_draft`. `to` holds 1 to 20 addresses and `body` up to 20,000 characters | message id and thread id | approve |
+| `calendar_list_events` | `calendarId`, `timeMin`, `timeMax`, `maxResults` 1 to 50 | id, status, summary, description, location, start, end, attendees, and link | none |
+| `calendar_check_availability` | `calendars` 1 to 10, `timeMin`, `timeMax`, `timezone` | busy periods for each calendar | none |
+| `calendar_create_event` | `summary`, `start`, `end`, `timezone`, `attendees` up to 50, `calendarId`, `description?`, `location?` | the event | approve |
+| `contacts_search` | `query` up to 200, `pageSize` 1 to 20 | names, email addresses, phone numbers, and organizations | none |
+
+Every text field that another person wrote goes through `untrusted()`. An empty warm-up query runs before `contacts_search`, because the People API builds its search cache on the first call. `calendar_create_event` makes a private, confirmed event and sends invitations only when `attendees` is not empty.
+
+The scopes are `gmail.readonly`, `gmail.compose`, `calendar.events`, `calendar.freebusy`, and `contacts.readonly`. OpenInstinct asks for `gmail.modify`, which also allows label changes and trash. S7 has no tool that needs those.
+
+Two shapes carry the Google state:
+
+```ts
+type GoogleLink =
+	| { status: "unlinked" }
+	| { status: "linked"; email: string; missingScopes: string[] };
+
+type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
+```
+
+`deps.google.call(url, init)` returns the parsed JSON or throws a `GoogleError`. On a 401 it forces one refresh and repeats the call once. A second 401, a missing refresh token, and a 403 for a missing scope all become `relink`. Each tool turns `unlinked` and `relink` into an error result that holds the settings link, `${appUrl}/settings`. The model passes that link to the owner. Nothing parks, and no card opens.
+
+#### S7a. Web tools
+
+- [ ] Depends on: S5, `EXA_API_KEY` set with `wrangler secret put`.
+- [ ] Files: `src/integrations/exa.ts`, `src/agent/tools/{web,untrusted}.ts`, `src/agent/approvals/policy.ts`, `src/agent/modes.ts`, `src/agent/harness.ts`, `scripts/guard.ts`, `test/web.test.ts`.
+- [ ] Change: `web_search` calls Exa `/search` and `web_fetch` calls Exa `/contents`, so the Worker never opens a URL that the model chose. Add `untrusted()` with the redaction patterns from `refs/OpenInstinct/agent/lib/google-workspace/gmail.ts:245-265` and the persona paragraph (D20). `scripts/guard.ts` allows `EXA_API_KEY` only in `src/integrations/exa.ts`.
+- [ ] Unit, with Exa faked at `fetch`: the model's view of a search holds the highlights inside `<untrusted>`. A page that holds `sk-proj-...` and a six-digit code reaches the model with both replaced. `web_fetch` writes one `audit` row with the URL. A URL that is not `https` returns an error and sends no request. An Exa 429 returns an error result.
+- [ ] Live: ask in chat for a fact from this week and get an answer that names its source URL.
+- [ ] Perf: wall time of one `web_search` tool call in production, from `wrangler tail`, 6 samples. The first run sets the baseline. A later run fails above 2 times that number.
+
+#### S7b. Google link and read tools
+
+- [ ] Depends on: S7a, a Google OAuth client with the redirect URI `${BETTER_AUTH_URL}/api/auth/callback/google`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set.
+- [ ] Files: `src/auth/options.ts`, `src/integrations/google.ts`, `src/agent/tools/{gmail,calendar,contacts}.ts`, `src/agent/harness.ts`, `src/agent/modes.ts`, `src/worker.ts` (`/api/google`), `web/src/settings.tsx`, `scripts/guard.ts`, `test/google.test.ts`. A D1 migration only if `scripts/auth-migration.ts` reports a schema change.
+- [ ] Change: add the `google` provider with `accessType: "offline"`, `prompt: "select_account consent"`, `disableSignUp: true`, and the scopes above. Set `account.encryptOAuthTokens: true` and `account.accountLinking.allowDifferentEmails: true`, because the owner's Gmail address can differ from `OWNER_EMAIL`. Add `/api/auth/link-social`, `/api/auth/callback/google`, and `/api/auth/unlink-account` to `AUTH_ROUTES`. `/api/auth/sign-in/social` stays a 404. Build `deps.google` (D19) and the four read tools and `contacts_search`. The Settings tab shows the `GoogleLink` and has **Link Google** and **Unlink** buttons.
+- [ ] Unit, with Google faked at `fetch`, the token endpoint included: `deps.google` gets a token from a Durable Object with no session. This test runs first, because Better Auth 1.7.28 allows that path in source (`api/routes/account.mjs:313`) and nothing has run it. An expired token refreshes once and the call succeeds. Two 401 responses give a result that holds the settings link. Each read tool runs with no approval and no `audit` row. An email body with a card number reaches the model redacted and inside `<untrusted>`. `/api/google` rejects a request without the owner's session and never returns a token. `/api/auth/sign-in/social` returns 404.
+- [ ] Live: link the account in production, then ask for today's events and the newest email from one sender. Unlink, ask again, and get the settings link.
+- [ ] Perf: wall time of one `gmail_search` tool call with 10 results, measured as in S7a. `gmail_search` sends one list request and one metadata request for each result, so the number grows with `maxResults`.
+- [ ] Risk: with the OAuth consent screen in Testing status, a refresh token likely expires after 7 days. The README must say so and name the fix, which is to publish the app without verification.
+
+#### S7c. Google write tools (review-gated)
+
+- [ ] Depends on: S7b.
+- [ ] Files: `src/agent/tools/{gmail,calendar}.ts`, `src/agent/approvals/policy.ts`, `src/agent/modes.ts`, `src/agent/user-agent.ts` (`approvalText`), `test/google.test.ts`.
+- [ ] Change: `gmail_create_draft`, `gmail_send`, and `calendar_create_event` with the ids of D22 and the `POLICY` entries of D21. Header values lose line breaks before they enter the RFC 822 message. A Telegram approval message above the cut links to the web card and has no buttons (D23).
+- [ ] Unit: `gmail_send` pauses, and no request reaches Google before the approval. After an approval the fake receives one send whose recipients, subject, and body equal the arguments on the card. A denied send reaches Google zero times and writes a `blocked` row. `gmail_create_draft` runs with no approval and writes one `audit` row. A second `calendar_create_event` insert that gets a 409 returns the existing event. A subject that holds `\r\nBcc: x@example.com` adds no header. A send with a 5,000-character body produces a Telegram message with a link and no buttons. A routine that calls `gmail_send` pauses and leaves the main chat free.
+- [ ] Live: ask for an email to yourself, approve it on Telegram, and find it in the inbox. Ask for a calendar event tomorrow, approve it on the web card, and find it in Google Calendar. Ask a routine to draft a reply, and find the draft.
+- [ ] Perf: none beyond S7b. The write tools send one request each.
+- [ ] Review: the owner reads one approval card for an email and one for an event before S10 builds on them. The card shows canonical JSON today.
 
 ### S8. Browser (review-gated)
 
@@ -142,9 +211,16 @@ Built and proved in production. The git history holds the evidence. What S8 and 
 
 1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. The owner can reverse this in the S6 review, before S8 builds on it.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
+3. **Gmail label changes and calendar edits.** OpenInstinct has `gmail-update` (archive, read, star). SPEC lists read, draft, and send, so S7 leaves it out. Adding it later needs the `gmail.modify` scope and a relink. The same holds for editing or deleting a calendar event. The recommendation is to ship S7 without them and decide after a week of use.
+4. **Writes from routines (D21).** A routine can ask to send an email, and the request expires after 30 minutes. The other choice is OpenInstinct's rule, read-only routines. The owner can reverse this in the S7c review.
 
 ## Unproven
 
+- That `auth.api.getAccessToken` with a `userId` and no headers works inside the Durable Object on Better Auth 1.7.28. The source allows it. The first S7b test runs it.
+- That linking through `/api/auth/link-social` works while `/api/auth/sign-in/social` returns 404 (S7b).
+- That Gmail drops a second message with the same `Message-ID`. Nothing retries a send, so S7 does not rely on it (D22).
+- That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b).
+- That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
 - A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S10 should retry it.

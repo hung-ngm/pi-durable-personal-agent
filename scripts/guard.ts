@@ -62,8 +62,20 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: "src/agent/tools/",
-		mayNotImport: ["cloudflare:", "src/worker", "src/auth/", "src/channels/", "src/agent/user-agent"],
+		mayNotImport: [
+			"cloudflare:",
+			"src/worker",
+			"src/auth/",
+			"src/channels/",
+			"src/integrations/",
+			"src/agent/user-agent",
+		],
 		why: "A tool reaches the outside only through AgentDeps.",
+	},
+	{
+		from: "src/integrations/",
+		mayNotImport: ["src/worker", "src/channels/", "src/agent/"],
+		why: "A client for an outside service knows nothing about the agent.",
 	},
 	{
 		from: "src/channels/",
@@ -105,7 +117,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "a fetch() call",
-		only: ["src/channels/"],
+		only: ["src/channels/", "src/integrations/"],
 		why: "Outgoing requests leave through a channel or a client module at the edge.",
 		matches: (node) =>
 			ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "fetch",
@@ -157,6 +169,7 @@ const SITES: Site[] = [
 		only: [
 			"src/worker.ts",
 			"src/channels/",
+			"src/integrations/",
 			"src/agent/memory/workstreams.ts",
 			"src/agent/routines/routines.ts",
 			"src/agent/vault/store.ts",
@@ -172,9 +185,21 @@ const SITES: Site[] = [
 	},
 	{
 		what: "a secret binding",
-		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts", "src/agent/harness.ts"],
+		only: [
+			"src/worker.ts",
+			"src/auth/",
+			"src/integrations/",
+			"src/agent/user-agent.ts",
+			"src/agent/harness.ts",
+		],
 		why: "A secret is read where a client is built. It never reaches a tool, a task or the model.",
 		matches: (node) => ts.isPropertyAccessExpression(node) && /(TOKEN|SECRET|KEY)$/.test(node.name.text),
+	},
+	{
+		what: "EXA_API_KEY",
+		only: ["src/integrations/exa.ts"],
+		why: "The Exa key is read where the Exa client is built, and nowhere else.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "EXA_API_KEY",
 	},
 	{
 		what: "an openSecret() call",
