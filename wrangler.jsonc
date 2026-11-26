@@ -23,7 +23,8 @@
 		"bindings": [
 			{ "name": "USER_AGENT", "class_name": "UserAgent" },
 			{ "name": "SANDBOX", "class_name": "Sandbox" }
-		]
+		],
+		"code_update_strategy": { "mode": "immediate" }
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAgent", "Sandbox"] }],
 	"containers": [

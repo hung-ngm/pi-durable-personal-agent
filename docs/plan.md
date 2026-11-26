@@ -65,6 +65,7 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - An approval makes only its own conversation busy.
 - The chat socket carries whole-list frames, `approvals` and `setups`, pushed by `UserAgent.#broadcast` when the rows change. The log renders them below the messages.
 - The web app had 10 `useEffect` calls at `7b174cb`: 4 in `app.tsx`, 2 in `memory.tsx`, 2 in `vault.tsx`, 1 in `settings.tsx`, 1 in `browser.tsx`. S8e removes them all (D32).
+- Cloudflare defers code updates for an active Durable Object by default. After the S8e deploy, the Worker ran the new code while `UserAgent` still ran S8a for over 9 minutes, so the chat socket sent no `browser` frame. That also explains the 500 on the first `GET /api/browser` after S8a. `wrangler.jsonc` sets `code_update_strategy` to `immediate`. The objects survive a reset at any point.
 - `dev_risky_echo` and `dev_vault_echo` exist only when `BETTER_AUTH_URL` is on `localhost`.
 
 **Tests**
@@ -301,7 +302,6 @@ type Mode = "watch" | "control";
 - That an unverified OAuth app keeps its refresh token past 7 days with restricted Gmail scopes. Production is in Testing status, so the owner relinks every 7 days.
 - That Exa's `/contents` cannot carry text out. The `audit` row records it and nothing blocks it.
 - That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
-- Why the first `GET /api/browser` after the S8a deploy returned a 500. A Durable Object reset during the update is the guess.
 - That an open live view survives its URL's 10-minute lifetime (S8e).
 - That `requestFullscreen()` works in the Claude desktop app's browser pane. The full-page class covers a refusal (S8e).
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task (S8e).
