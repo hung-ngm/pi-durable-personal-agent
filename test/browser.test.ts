@@ -2,9 +2,9 @@ import { evictDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listTasks } from "../src/agent/browser/tasks";
+import { type BrowserCard, listTasks } from "../src/agent/browser/tasks";
+import type { ServerFrame } from "../src/channels/web-socket";
 import {
-	eventually,
 	fakeKernel,
 	fakeTelegram,
 	linkTelegram,
@@ -28,6 +28,7 @@ const OWNER_TG = 7171;
 let telegram: ReturnType<typeof fakeTelegram>;
 let kernel: ReturnType<typeof fakeKernel>;
 let session: Session;
+let sockets: WebSocket[] = [];
 
 beforeEach(async () => {
 	telegram = fakeTelegram();
@@ -37,6 +38,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	for (const socket of sockets) socket.close();
+	sockets = [];
 	kernel.restore();
 	telegram.restore();
 	await env.DB.batch([env.DB.prepare("DELETE FROM telegram_links"), env.DB.prepare('DELETE FROM "user"')]);
@@ -82,6 +85,24 @@ async function toolResults(name: string): Promise<string[]> {
 			if (message.role === "toolResult" && message.toolName === name)
 				seen.set(message.toolCallId, text(message));
 	return [...seen.values()];
+}
+
+async function chatSocket() {
+	const response = await SELF.fetch(`${ORIGIN}/api/chat`, {
+		headers: { Upgrade: "websocket", Cookie: session.cookie },
+	});
+	const socket = response.webSocket;
+	if (socket === null) throw new Error(`No socket: ${response.status}`);
+	const raw: string[] = [];
+	const cards: BrowserCard[][] = [];
+	socket.addEventListener("message", (event) => {
+		raw.push(event.data as string);
+		const frame = JSON.parse(event.data as string) as ServerFrame;
+		if (frame.type === "browser") cards.push(frame.cards);
+	});
+	socket.accept();
+	sockets.push(socket);
+	return { raw, cards, latest: () => cards.at(-1) };
 }
 
 type Buttons = { inline_keyboard: { callback_data: string }[][] };
@@ -267,7 +288,8 @@ describe("browser worker", () => {
 		expect((await toolResults("run_browser"))[0]).toContain("status: failure");
 	});
 
-	it("stops a task from the Browser routes, deletes its browser, and never shows the live view URL to a model", async () => {
+	it("stops a task from its card, deletes its browser, and never shows the live view URL to a model", async () => {
+		const tab = await chatSocket();
 		await script(session.userId, [
 			delegate(),
 			create(),
@@ -276,13 +298,19 @@ describe("browser worker", () => {
 		]);
 		await say("open example.com");
 		await approvalCard();
-		const listed = (await (
-			await SELF.fetch(`${ORIGIN}/api/browser`, { headers: { Cookie: session.cookie } })
-		).json()) as { id: string; status: string; title: string }[];
-		expect(listed).toMatchObject([{ status: "running", title: "Read the example.com title" }]);
-		const taskId = listed[0]?.id ?? "";
+		const [card] = await until(() => (tab.latest()?.length === 1 ? tab.latest() : undefined));
+		expect(card).toMatchObject({
+			state: "working",
+			title: "Read the example.com title",
+			domains: ["example.com"],
+			browser: true,
+		});
+		expect(tab.cards.find((cards) => cards.length > 0)?.[0]?.browser).toBe(false);
+		const taskId = card?.id ?? "";
 
-		expect((await SELF.fetch(`${ORIGIN}/api/browser`)).status).toBe(401);
+		expect((await SELF.fetch(`${ORIGIN}/api/browser`, { headers: { Cookie: session.cookie } })).status).toBe(
+			404,
+		);
 		expect((await post("/api/browser/stop", { taskId })).status).toBe(401);
 		expect(
 			(await post("/api/browser/stop", { taskId }, { Cookie: session.cookie, Origin: "https://evil.test" }))
@@ -294,6 +322,7 @@ describe("browser worker", () => {
 
 		expect((await post("/api/browser/stop", { taskId }, { Cookie: session.cookie })).status).toBe(204);
 		await until(() => telegram.sent().includes("Stopped as asked."));
+		await until(() => tab.latest()?.length === 0);
 
 		expect(kernel.active()).toEqual([]);
 		expect(
@@ -306,15 +335,52 @@ describe("browser worker", () => {
 		expect((await toolResults("run_browser"))[0]).toContain(
 			"status: failure\nmessage: The owner stopped this task.",
 		);
-		const history = JSON.stringify(await modelRequests(session.userId));
-		expect(history).not.toContain("live.onkernel.test");
-		await eventually(
-			async () =>
-				(
-					await withDb(session.userId, (db) =>
-						db.all("SELECT id FROM browser_sessions WHERE status = 'open'"),
-					)
-				).length === 0,
-		);
+		expect(JSON.stringify(await modelRequests(session.userId))).not.toContain("live.onkernel.test");
+		expect(tab.raw.join("")).not.toContain("live.onkernel.test");
+	});
+
+	it("keeps a card for a finished task whose browser waits for a takeover, and Stop closes only the browser", async () => {
+		const tab = await chatSocket();
+		await script(session.userId, [
+			delegate(),
+			create(),
+			complete("failure", "Needs takeover: a CAPTCHA."),
+			"Asked.",
+			"Please take over the browser.",
+		]);
+		await say("open example.com");
+		await until(() => telegram.sent().includes("Please take over the browser."));
+		const [card] = await until(() => (tab.latest()?.[0]?.state === "waiting" ? tab.latest() : undefined));
+		expect(tab.cards.some((cards) => cards[0]?.state === "working")).toBe(true);
+		const taskId = card?.id ?? "";
+
+		const view = await post("/api/browser/live-view", { taskId }, { Cookie: session.cookie });
+		expect(view.status).toBe(200);
+		expect((await post("/api/browser/stop", { taskId }, { Cookie: session.cookie })).status).toBe(204);
+		await until(() => tab.latest()?.length === 0);
+		expect(kernel.active()).toEqual([]);
+		expect((await tasks())[0]?.status).toBe("failure");
+	});
+
+	it("drops a card when Kernel no longer has its browser", async () => {
+		const tab = await chatSocket();
+		await script(session.userId, [
+			delegate(),
+			create(),
+			complete("failure", "Needs takeover: a passkey."),
+			"Asked.",
+			"Take over, please.",
+		]);
+		await say("open example.com");
+		await until(() => telegram.sent().includes("Take over, please."));
+		const [card] = await until(() => (tab.latest()?.length === 1 ? tab.latest() : undefined));
+		const browser = kernel.browsers.get("kb1");
+		if (browser === undefined) throw new Error("no browser");
+		browser.deleted = true;
+
+		const view = await post("/api/browser/live-view", { taskId: card?.id }, { Cookie: session.cookie });
+		expect(view.status).toBe(409);
+		expect(await view.json()).toEqual({ error: "This browser has closed." });
+		await until(() => tab.latest()?.length === 0);
 	});
 });

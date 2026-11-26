@@ -12,7 +12,7 @@ import { completeTask, getTask, startAssignment } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
 import { text } from "./result";
 
-export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers"> & {
+export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserChanged"> & {
 	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 	workerTools(): ToolRegistration[];
 };
@@ -104,6 +104,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					return conversation;
 				}, context);
 				await startAssignment(deps.db, { id, conversationId, title }, deps.now());
+				await deps.browserChanged();
 				const worker = await api.conversation(conversationId, context);
 				if (worker === undefined) return text("The browser worker's conversation is missing.", true);
 				await worker.submit(
@@ -125,6 +126,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 				const worker = await api.conversation(task.conversationId, context);
 				await worker?.abort(context);
 				await closeTaskBrowsers(deps, id);
+				await deps.browserChanged();
 			},
 		}),
 	];
