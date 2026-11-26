@@ -67,7 +67,7 @@ New DO tables: `browser_tasks`, `browser_sessions`, `browser_images`, `sandbox_s
 
 **Storage**
 - App tables live in the DO's SQLite beside Pi's `pi_` tables. Write them through chord's `DurableObjectSqliteDatabase` (`openDb` in `src/agent/db.ts`), which shares Pi's queue. A direct `ctx.storage.sql` write can land inside one of Pi's open transactions.
-- `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, tracked by the `app_schema` row. Each runs once in a transaction. A step that changes an app table appends one entry. Production is at version 4, which added `vault_items` and `vault_setups`.
+- `MIGRATIONS` in `src/agent/db.ts` is an ordered list of SQL strings, tracked by the `app_schema` row. Each runs once in a transaction. A step that changes an app table appends one entry. Production is at version 5, which added `browser_tasks`, `browser_sessions`, and `browser_images`.
 
 **Conversations and tools**
 - `MODES` in `src/agent/modes.ts` maps each conversation mode to its tools and prompt sections. `UserAgent.#applyMode` writes the tool list into Pi's `AgentState.tools`. A new tool reaches the model only once it is in `MODES`. A name in `MODES` that is not registered throws on open.
@@ -99,6 +99,11 @@ New DO tables: `browser_tasks`, `browser_sessions`, `browser_images`, `sandbox_s
 - A `playwright.execute` call wakes a browser in standby and restarts its timeout. A browser created with `timeout_seconds: 30` answered after 20 s idle (707 ms), and again 28 s after that, which is past the point where an unrestarted timeout deletes it (445 ms). It was still live.
 - A failed script comes back as HTTP 200 with `success: false`, `error`, and `stderr`. The tool must read `success`.
 - Refs from `page.ariaSnapshot({ mode: "ai" })` look like `f1e7`. A ref resolves with `page.locator("aria-ref=f1e7")` in the next request, and still resolves after a sibling is added. After the node is replaced, the ref waits for its full timeout and fails, and a new snapshot gives the same element a new ref. A tool that takes a ref must use a short timeout and turn that failure into "snapshot again".
+- `playwright_execute` baseline for S8b and S8c, a script that returns `1`, 6 samples in production on 2026-11-27: 1,821, 248, 255, 262, 253, and 261 ms. The first call after `create` is cold. A second run of 10 gave 1,772 ms cold and 251 to 269 ms warm. A later Perf box that says "the S8a baseline's maximum" means 1,821 ms for a first call and 269 ms for a warm one.
+- `wrangler tail` drops `tool-timing` lines from work the DO does outside a request, such as a parked tool resuming. It caught 2 of 6 samples. Read Perf numbers from Workers Logs instead: the dashboard's Observability tab for the Worker, searched for the tool name.
+- A worker model must come from the coordinator's provider. `browserModel()` keeps `ModelAccess.model` when `BROWSER_MODEL` is empty and swaps only the model id otherwise. A model id the provider does not know settles the worker `unanswered` at once.
+- **Stop** cancels every pending approval whose Pi task is in the worker's conversation (`harness.getTask(id).conversationId`), so a stopped worker leaves no card behind.
+- Take over opens a blank tab before it asks for the live view URL, so the browser treats it as the owner's click. The Browser pane in Claude's desktop app blocks that tab, and the page then names the blocked pop-up.
 - Production timings: create 409 ms, `goto` and title 2,111 ms, warm `return 1` 295 to 298 ms, `ariaSnapshot` 371 to 401 ms, delete 260 ms.
 
 Baselines for S8 and S9, measured under `wrangler dev`:
@@ -292,25 +297,10 @@ type BrowserImage = {
 
 Migration 5 adds `browser_tasks`, `browser_sessions`, and `browser_images`. The Kernel profile name is `pda-` plus the first 40 hex characters of the SHA-256 of the user id.
 
-#### S8a. Worker, `run_browser`, and the Kernel session (review-gated)
+#### S8a. Worker, `run_browser`, and the Kernel session (done, awaiting the owner's review)
 
-- [x] Depends on: nothing left to build. The owner set `KERNEL_API_KEY` in production on 2026-11-26, after the spike found it missing.
-- [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/browser/tasks.ts`, `src/agent/browser/sessions.ts`, `src/agent/tools/run-browser.ts`, `src/agent/tools/browser-worker.ts`, `src/agent/db.ts` (migration 5), `src/agent/modes.ts` (`browser` mode, `run_browser` in the shared list), `src/agent/harness.ts` (`modeOf`, the worker and coordinator prompts, `deps.browser`), `src/agent/approvals/policy.ts` (`request_approval: "approve"`, `manage_browsers: "audit"`), `src/worker.ts` (`/api/browser`, `/api/browser/live-view`, `/api/browser/stop`), `web/src/browser.tsx`, `web/src/app.tsx` (Browser tab), `scripts/guard.ts` (`KERNEL_API_KEY` and the SDK import only in `kernel.ts`), `wrangler.jsonc` (`BROWSER_MODEL`), `test/browser.test.ts`, `test/pi-proofs.test.ts`, `test/helpers.ts` (the fake Kernel).
-- [x] Prove first, in `test/pi-proofs.test.ts`: a second `run_browser` call with the same `taskId` reaches the same conversation, and the worker's model input holds its earlier turns. A `run_browser` call survives an eviction while parked. An approval that parks the worker leaves the coordinator parked and resumes both.
-- [x] Spike first, as one production commit that calls Kernel from the deployed DO and logs the answers. Does `playwright.execute` through the SDK work, or must `KERNEL_BROWSER_ROUTING_SUBRESOURCES` be empty so that calls stay on `api.onkernel.com`? Does a `playwright.execute` call wake a browser in standby? Does a ref from one request resolve in the next? Record the answers under "Facts the steps left rely on".
-- [ ] Change: the Kernel client with `maxRetries: 0` on `playwright.execute` and `computer.batch`. The `browser` mode and the worker conversation. `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, and `complete_browser_task`. The Browser tab lists running tasks with their titles, each with **Take over**, which opens a minted `control` live view URL with a 10-minute lifetime in a new tab, and **Stop**. All three routes reject a request without the owner's session.
-- [ ] Unit, with Kernel faked at `fetch`:
-  - The coordinator's tool list holds `run_browser` and no other browser tool. The worker's list holds no `send_message`, memory, routine, Gmail, or calendar tool.
-  - `run_browser` returns the worker's `status` and `message`. A worker that never calls `complete_browser_task` gives `failure`.
-  - A second call with the `taskId` reuses the worker and its open browser.
-  - `manage_browsers` refuses a second writer and refuses a session id that belongs to another task.
-  - `request_approval` pauses the worker. The DO is evicted. An approval resumes it, and the result names the approved terms. A denial tells the worker to stop.
-  - A message that the owner sends during a task gets its reply after `run_browser` returns.
-  - **Stop** ends the task `cancelled` and deletes its browser.
-  - No tool result and no history entry holds a Kernel live view URL.
-- [ ] Live, in production: ask in web chat for the top story title on `https://news.ycombinator.com`. Pass: the reply names a story on the page, the Browser tab showed the task while it ran, and the Kernel dashboard shows no active browser afterward. Ask the agent to post a comment on a test page with a form. Pass: Telegram shows the site, the action, and the text before anything is posted. Start a task that stays on `https://example.com`, press **Take over**, click in the page, and press **Stop**.
-- [ ] Live, routine: a routine runs a browser task and reports the result on Telegram with nobody in the chat.
-- [ ] Perf: `playwright_execute` wall time for a script that returns `1`, from the `tool-timing` log in production, 6 samples. This run is the baseline, because the S1 number (1,612 to 2,499 ms) includes a page load and ran under `wrangler dev`. A later run fails above 2 times the baseline's maximum.
+Built and proved in production on 2026-11-27. The git history holds the evidence. `src/integrations/kernel.ts` is the only Kernel client. `src/agent/browser/` holds the task and session rows and both prompts. `src/agent/tools/run-browser.ts` is the coordinator's tool, and `src/agent/tools/browser-worker.ts` holds `manage_browsers`, `playwright_execute`, `request_approval`, and `complete_browser_task`. S8b and S8c add their tools to `browserWorkerTools` and to `MODES.browser`. `fakeKernel()` in `test/helpers.ts` fakes Kernel at `fetch`. Extend its routes for `computer.batch` and the ref scripts.
+
 - [ ] Review: the owner checks the Browser tab, the takeover, and the `request_approval` card in production before S8b starts.
 
 #### S8b. Ref tools and computer actions
@@ -378,7 +368,8 @@ Migration 5 adds `browser_tasks`, `browser_sessions`, and `browser_images`. The 
 
 - That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b). Production is in Testing status today, so the owner relinks every 7 days until the app is published.
 - That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
-- That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
+- That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28). The first local run posted a comment to httpbin.org without asking, because the prompt let "a form that changes nothing outside the task" through. After the prompt fix it asked, locally and in production.
+- Why the first `GET /api/browser` after the S8a deploy returned a Cloudflare 500 page. The next calls returned 200. A Durable Object reset during the code update is the guess.
 - That the mask stops a value that model-written code reads from a filled field and re-encodes (S8c).
 - That Kernel's audit log does not keep the `code` body of a `playwright.execute` request. The docs say telemetry stores it and say nothing about the audit log (D27).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.

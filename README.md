@@ -4,11 +4,13 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S7 of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
+Steps S0 to S7 and S8a of the [plan](docs/plan.md) are done. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. It answers with Claude Opus 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
 
 The agent searches the web and reads pages through Exa. Each page it reads is written to the audit log. After you link Google on the Settings tab, it reads Gmail, Google Calendar and Google Contacts, saves Gmail drafts, sends email, and creates calendar events. Text that someone else wrote reaches the model inside an `<untrusted>` tag, with codes, keys and card numbers removed.
 
-The vault keeps your logins, cards and notes encrypted. When the agent needs one, it shows a form in web chat, or sends a link from Telegram, and you type the value there. The agent sees only a handle such as `{{vault:github}}`, and a stored value that shows up in chat or tool output is replaced with its handle. Nothing uses a vault value yet. The browser and sandbox tools that fill them in arrive in S8 and S9.
+The vault keeps your logins, cards and notes encrypted. When the agent needs one, it shows a form in web chat, or sends a link from Telegram, and you type the value there. The agent sees only a handle such as `{{vault:github}}`, and a stored value that shows up in chat or tool output is replaced with its handle. Nothing uses a vault value yet. Browser autofill arrives in S8c and the sandbox in S9.
+
+The agent hands browser work to a browser worker on Kernel. The Browser tab lists running tasks, with **Take over** to open the live browser for 10 minutes and **Stop** to end a task. The worker asks you, on Telegram and in web chat, before it posts, sends, buys, or deletes anything.
 
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
@@ -55,7 +57,7 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Email | Cloudflare Email Service `send_email` binding | | In use |
 | Web search | Exa over `fetch` | | In use |
 | Google | Gmail, Calendar and People REST APIs over `fetch`, tokens from Better Auth | | In use |
-| Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | Planned, S8 |
+| Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | In use |
 | Sandbox files | `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
 
 | Binding | Type | Purpose |
@@ -150,7 +152,7 @@ To deploy your own copy, follow these steps:
 3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**. CI runs `wrangler d1 migrations apply --remote` before each deploy, and that command fails with error 7403 when the token has no D1 permission.
 4. In AI Gateway, open the `default` gateway and store your Anthropic API key under **Provider Keys**. If the gateway does not exist yet, create it with that name.
 5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain.
-6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL.
+6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL. `BROWSER_MODEL` picks the browser worker's model. Leave it empty to use `MODEL`.
 7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
 8. In Google Cloud, enable the Gmail, Google Calendar and People APIs. On the OAuth consent screen, add yourself as a test user. Create an OAuth client of type **Web application** with the redirect URI `<your worker URL>/api/auth/callback/google`.
 9. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
@@ -168,6 +170,7 @@ To deploy your own copy, follow these steps:
    | `TELEGRAM_WEBHOOK_SECRET` | A random value from `openssl rand -hex 32`. |
    | `VAULT_MASTER_KEY` | A random value from `openssl rand -base64 32`. Losing it makes every vault secret unreadable. |
    | `EXA_API_KEY` | An API key from the Exa dashboard. |
+   | `KERNEL_API_KEY` | An API key from the Kernel dashboard. |
    | `GOOGLE_CLIENT_ID` | The client ID of the Google OAuth client. |
    | `GOOGLE_CLIENT_SECRET` | The client secret of the Google OAuth client. |
 
