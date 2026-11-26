@@ -1,4 +1,7 @@
+import type { JsonValue } from "@earendil-works/chord/json";
 import Kernel, { APIError } from "@onkernel/sdk";
+import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
+import { ACT_SCRIPT, SNAPSHOT_SCRIPT, TEXT_SCRIPT, WAIT_SCRIPT } from "./kernel-scripts";
 
 export type KernelError = "not_found" | "conflict" | "rate_limited" | "failed";
 
@@ -7,6 +10,16 @@ export type KernelResult<T> = { ok: true; value: T } | { ok: false; error: Kerne
 export type KernelBrowser = { sessionId: string; profileWriter: boolean; deleted: boolean };
 
 export type Executed = { success: true; result: unknown } | { success: false; error: string };
+
+const SCRIPTS = { snapshot: SNAPSHOT_SCRIPT, text: TEXT_SCRIPT, wait: WAIT_SCRIPT, act: ACT_SCRIPT } as const;
+
+export type ScriptName = keyof typeof SCRIPTS;
+
+export type ComputerAction = ComputerBatchParams.Action;
+
+export type Region = { x: number; y: number; width: number; height: number };
+
+export type Screenshot = { data: string; mimeType: string };
 
 export type CreateBrowser = {
 	profile: string;
@@ -26,6 +39,17 @@ export type Browsers = {
 	): Promise<KernelResult<KernelBrowser>>;
 	delete(sessionId: string): Promise<KernelResult<null>>;
 	execute(sessionId: string, code: string, timeoutSeconds: number): Promise<KernelResult<Executed>>;
+	script(
+		sessionId: string,
+		name: ScriptName,
+		input: JsonValue,
+		timeoutSeconds: number,
+	): Promise<KernelResult<Executed>>;
+	computer(sessionId: string, actions: ComputerAction[]): Promise<KernelResult<null>>;
+	screenshot(sessionId: string, region?: Region): Promise<KernelResult<Screenshot>>;
+	readClipboard(sessionId: string): Promise<KernelResult<string>>;
+	writeClipboard(sessionId: string, text: string): Promise<KernelResult<null>>;
+	mousePosition(sessionId: string): Promise<KernelResult<{ x: number; y: number }>>;
 	liveView(sessionId: string, ttlSeconds: number): Promise<KernelResult<string>>;
 };
 
@@ -62,6 +86,13 @@ const browser = (value: {
 	deleted: value.deleted_at !== undefined && value.deleted_at !== null,
 });
 
+function base64(bytes: Uint8Array): string {
+	let binary = "";
+	for (let start = 0; start < bytes.length; start += 0x8000)
+		binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+	return btoa(binary);
+}
+
 export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">): Browsers {
 	const kernel = new Kernel({
 		apiKey: env.KERNEL_API_KEY,
@@ -81,6 +112,18 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">): Browsers {
 		});
 		return created.id;
 	}
+
+	const execute = (sessionId: string, code: string, timeoutSeconds: number) =>
+		attempt(async (): Promise<Executed> => {
+			const response = await kernel.browsers.playwright.execute(
+				sessionId,
+				{ code, timeout_sec: timeoutSeconds },
+				{ maxRetries: 0, timeout: (timeoutSeconds + 15) * 1000 },
+			);
+			return response.success
+				? { success: true, result: response.result }
+				: { success: false, error: response.error ?? response.stderr ?? "the script failed" };
+		});
 
 	return {
 		create: (input) =>
@@ -110,16 +153,36 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">): Browsers {
 			const deleted = await attempt(() => kernel.browsers.deleteByID(sessionId));
 			return !deleted.ok && deleted.error !== "not_found" ? deleted : { ok: true, value: null };
 		},
-		execute: (sessionId, code, timeoutSeconds) =>
+		execute,
+		script: (sessionId, name, input, timeoutSeconds) =>
+			execute(sessionId, `const input = ${JSON.stringify(input)};\n${SCRIPTS[name]}`, timeoutSeconds),
+		computer: (sessionId, actions) =>
 			attempt(async () => {
-				const response = await kernel.browsers.playwright.execute(
+				await kernel.browsers.computer.batch(sessionId, { actions }, { maxRetries: 0 });
+				return null;
+			}),
+		screenshot: (sessionId, region) =>
+			attempt(async () => {
+				const response = await kernel.browsers.computer.captureScreenshot(
 					sessionId,
-					{ code, timeout_sec: timeoutSeconds },
-					{ maxRetries: 0, timeout: (timeoutSeconds + 15) * 1000 },
+					region === undefined ? {} : { region },
 				);
-				return response.success
-					? { success: true, result: response.result }
-					: { success: false, error: response.error ?? response.stderr ?? "the script failed" };
+				return {
+					data: base64(new Uint8Array(await response.arrayBuffer())),
+					mimeType: response.headers.get("Content-Type")?.split(";")[0] ?? "image/png",
+				};
+			}),
+		readClipboard: (sessionId) =>
+			attempt(async () => (await kernel.browsers.computer.readClipboard(sessionId)).text),
+		writeClipboard: (sessionId, text) =>
+			attempt(async () => {
+				await kernel.browsers.computer.writeClipboard(sessionId, { text }, { maxRetries: 0 });
+				return null;
+			}),
+		mousePosition: (sessionId) =>
+			attempt(async () => {
+				const { x, y } = await kernel.browsers.computer.getMousePosition(sessionId);
+				return { x, y };
 			}),
 		liveView: (sessionId, ttlSeconds) =>
 			attempt(

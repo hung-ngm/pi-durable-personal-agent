@@ -33,7 +33,18 @@ const SHARED_TOOLS = [
 	"run_browser",
 ];
 
-const BROWSER_TOOLS = ["manage_browsers", "playwright_execute", "request_approval", "complete_browser_task"];
+const BROWSER_TOOLS = [
+	"manage_browsers",
+	"playwright_execute",
+	"browser_snapshot",
+	"browser_text",
+	"browser_find",
+	"browser_wait_for",
+	"browser_act",
+	"computer_action",
+	"request_approval",
+	"complete_browser_task",
+];
 
 export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly MemorySection[] }> = {
 	chat: {
