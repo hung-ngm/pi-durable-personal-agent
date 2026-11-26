@@ -11,6 +11,8 @@ import {
 	type Context as RequestContext,
 } from "@earendil-works/pi-ai";
 import {
+	type ConversationId,
+	configure,
 	createRegistry,
 	defineExtension,
 	defineSignal,
@@ -18,12 +20,13 @@ import {
 	Harness,
 	hook,
 	LiveDoc,
+	SubmissionSettled,
 	type TaskId,
 	type ToolRegistration,
 	ToolTask,
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import { bool, obj } from "@earendil-works/pi-schema";
+import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
 import { inputChannel } from "../src/agent/intake";
 import { modelView, until } from "./helpers";
@@ -267,6 +270,194 @@ describe("inputChannel", () => {
 			const latest = () => toolResults(seen.slice(-1));
 			await until(() => latest().length === 2);
 			expect(latest()).toEqual(["channel web", "channel telegram"]);
+			await harness.close(context);
+		});
+	});
+});
+
+type Step = { tool: string; args: Record<string, string> } | string;
+
+function stepped(steps: Step[], seen: Seen[]) {
+	const faux = fauxProvider({ tokensPerSecond: 1_000 });
+	const step: FauxResponseStep = (request: RequestContext) => {
+		seen.push({ tools: modelView(request.messages).tools, messages: request.messages });
+		const next = steps.shift() ?? "unscripted";
+		return typeof next === "string"
+			? fauxAssistantMessage(next)
+			: fauxAssistantMessage([fauxToolCall(next.tool, next.args)], { stopReason: "toolUse" });
+	};
+	faux.setResponses(Array.from({ length: 32 }, () => step));
+	const models = createModels();
+	models.setProvider(faux.provider);
+	return { models, model: { provider: faux.provider.id, modelId: faux.getModel().id } };
+}
+
+const DelegateParameters = obj({ message: str(), taskId: opt(str()) });
+
+function delegateTool(
+	workers: DurableObjectStorage,
+	model: { provider: string; modelId: string },
+	workerTools: () => ToolRegistration[],
+) {
+	return defineTool({
+		name: "delegate",
+		description: "delegate",
+		parameters: DelegateParameters,
+		replay: "safe",
+		async execute({ message, taskId }, api, ctx) {
+			const state = await api.readSignal(SubmissionSettled, "answered", ctx);
+			if (state !== undefined && "value" in state) {
+				const settled = state.value;
+				if (settled.status !== "done" || settled.type !== "input")
+					return {
+						output: [
+							{
+								type: "text",
+								text: `worker ended ${settled.status} ${"reason" in settled ? settled.reason : ""}`,
+							},
+						],
+						isError: true,
+					};
+				const id = await api.memo<string>("task", ctx);
+				const answer = await api.commit((tx) => tx.entry(settled.answer), ctx);
+				const reply = answer?.model?.[0];
+				const words =
+					reply?.role === "assistant"
+						? reply.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+						: "";
+				return { output: [{ type: "text", text: `task ${id}: ${words}` }] };
+			}
+			const id = await api.memo("task", taskId ?? `t${api.taskId}`, ctx);
+			const known = workers.kv.get<ConversationId>(`worker:${id}`);
+			const conversationId =
+				known ??
+				(await api.commit(async (tx) => {
+					const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
+					await configure(tx, created.id, { model, tools: workerTools() });
+					return created.id;
+				}, ctx));
+			workers.kv.put(`worker:${id}`, conversationId);
+			const worker = await api.conversation(conversationId, ctx);
+			if (worker === undefined) throw new Error("worker conversation is missing");
+			await worker.submit(
+				{
+					type: "input",
+					content: message,
+					requestId: `browser:${api.taskId}`,
+					notify: { taskId: api.taskId, key: "answered" },
+				},
+				ctx,
+			);
+			return { sleep: { signals: [SubmissionSettled.key("answered")] } };
+		},
+	});
+}
+
+describe("Pi worker conversation behind a parked tool", () => {
+	it("continues the same worker on a second call with its task id, and the worker sees its earlier turns", async () => {
+		await runInDurableObject(env.USER_AGENT.getByName("proof-worker-continue"), async (_instance, state) => {
+			const runs: string[] = [];
+			const seen: Seen[] = [];
+			const { models, model } = stepped(
+				[
+					{ tool: "delegate", args: { message: "first assignment" } },
+					"worker answer one",
+					"coordinator one",
+					{ tool: "delegate", args: { message: "second assignment", taskId: "t-known" } },
+					"worker answer two",
+					"coordinator two",
+				],
+				seen,
+			);
+			const look = plain("look", runs);
+			const built = registry([delegateTool(state.storage, model, () => [look]), look]);
+			const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_continue_" });
+			const harness = await Harness.open(storage, { models, registry: built }, context);
+			harness.resume();
+			const root = await harness.root(context, { agent: { model } });
+
+			await (await root.submit({ type: "input", content: "go", requestId: "one" }, context)).wait(context);
+			const first = toolResults(seen).find((result) => result.startsWith("task ")) ?? "";
+			const firstId = first.slice(5, first.indexOf(":"));
+			expect(toolResults(seen)).toEqual([`task ${firstId}: worker answer one`]);
+			state.storage.kv.put("worker:t-known", state.storage.kv.get<ConversationId>(`worker:${firstId}`));
+
+			await (await root.submit({ type: "input", content: "again", requestId: "two" }, context)).wait(context);
+			const workerSecond = seen[4] ?? { tools: [], messages: [] };
+			const text = JSON.stringify(workerSecond.messages);
+			expect(text).toContain("first assignment");
+			expect(text).toContain("worker answer one");
+			expect(text).toContain("second assignment");
+			expect(text).not.toContain("coordinator one");
+			expect(workerSecond.tools).toEqual(["look"]);
+			expect(toolResults(seen.slice(-1))).toContain("task t-known: worker answer two");
+			await harness.close(context);
+		});
+	});
+
+	it("keeps the coordinator parked while the worker parks on an approval, survives an eviction, and resumes both", async () => {
+		const stub = env.USER_AGENT.getByName("proof-worker-approval");
+		const runs: string[] = [];
+		const seen: Seen[] = [];
+		const Decision = defineSignal({
+			name: "proof.worker-decision",
+			version: 1,
+			schema: obj({ allow: bool() }),
+		});
+		const gate = defineExtension({
+			name: "gate",
+			hooks: [
+				hook(ToolTask, {
+					beforeTool: async (call, api, hookContext) => {
+						if (call.name !== "risky") return undefined;
+						const decided = await api.readSignal(Decision, "k", hookContext);
+						if (decided === undefined) return { sleep: { signals: [Decision.key("k")] } };
+						return "value" in decided && decided.value.allow ? undefined : { block: "no" };
+					},
+				}),
+			],
+		});
+		const open = async (state: DurableObjectState, steps: Step[]) => {
+			const { models, model } = stepped(steps, seen);
+			const risky = plain("risky", runs);
+			const built = registry([delegateTool(state.storage, model, () => [risky]), risky]);
+			built.install(gate);
+			const storage = await openDurableObjectSqliteStorage(state.storage, { prefix: "proof_approval_" });
+			const harness = await Harness.open(storage, { models, registry: built }, context);
+			harness.resume();
+			return { harness, root: await harness.root(context, { agent: { model } }) };
+		};
+
+		const parked = await runInDurableObject(stub, async (_instance, state) => {
+			const { harness, root } = await open(state, [
+				{ tool: "delegate", args: { message: "buy it" } },
+				{ tool: "risky", args: {} },
+			]);
+			await root.submit({ type: "input", content: "go", requestId: "go" }, context);
+			let workerTask: TaskId | undefined;
+			let coordinator: string | undefined;
+			while (workerTask === undefined) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				const workerId = [...state.storage.kv.list<ConversationId>({ prefix: "worker:" })][0]?.[1];
+				if (workerId === undefined) continue;
+				const live = await harness.snapshot(LiveDoc, workerId, context);
+				workerTask = live?.tools?.find((slot) => slot.status === "sleeping")?.taskId;
+				coordinator = (await harness.snapshot(LiveDoc, root.id, context))?.tools?.[0]?.status;
+			}
+			await harness.close(context);
+			return { workerTask, coordinator };
+		});
+		expect(parked.coordinator).toBe("sleeping");
+		expect(runs).toEqual([]);
+		await evictDurableObject(stub);
+
+		await runInDurableObject(stub, async (_instance, state) => {
+			const { harness } = await open(state, ["bought", "the worker bought it"]);
+			expect(await harness.signal(parked.workerTask, Decision, "k", { allow: true }, context)).toBe(
+				"delivered",
+			);
+			await until(() => toolResults(seen.slice(-1)).some((text) => text.endsWith(": bought")));
+			expect(runs).toEqual(["risky"]);
 			await harness.close(context);
 		});
 	});
