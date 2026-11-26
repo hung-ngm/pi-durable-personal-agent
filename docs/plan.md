@@ -18,7 +18,8 @@ S0 to S7                  done (S5 and S6 await the owner's review)
 S8 browser
   S8a worker, run_browser   done, review-gated
   S8e no effects, browser card in chat   done, reviewed with S8a
-  S8b ref tools ─ S8c vault autofill   next
+  S8b ref tools, computer actions   done
+  S8c vault autofill   next
   S8d images (review-gated), needs only S8a
 S9 sandbox                 parallel to S8
 S10 activity page, README, deploy button   after S8 and S9
@@ -116,16 +117,10 @@ owner ─ chat or routine conversation (coordinator)
 web chat ─ browser card ─ live view iframe (watch, take over, full screen, stop)
 ```
 
-Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. The worker tools left:
+Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. The worker tools left:
 
 | Tool | Arguments | Backend | Risk |
 | --- | --- | --- | --- |
-| `browser_snapshot` | `session_id`, `ref?` | accessibility tree with refs | none |
-| `browser_text` | `session_id`, `ref?` | page text | none |
-| `browser_find` | `session_id`, a text or role query | matching refs | none |
-| `browser_wait_for` | `session_id`, a text, URL, title, value, or element condition | waits, then reports | none |
-| `browser_act` | `session_id`, 1 to 8 ref steps | runs them within 8 s, returns the next state cut to 4,000 characters | none |
-| `computer_action` | `session_id`, 1 to 20 actions: `click_mouse`, `move_mouse`, `type_text`, `press_key`, `scroll`, `drag_mouse`, `set_cursor`, `sleep` up to 2,000 ms, `write_clipboard`, `read_clipboard`, `screenshot`, `get_mouse_position` | Kernel computer controls | none |
 | `capture_browser_image` | `session_id`, `label`, `source` (`viewport`, `full_page`, `element`, `image_resource`) | a private image in R2 | none |
 | `vault_list` | none | built in S6 | none |
 | `fill_from_vault` | `browserSessionId`, `handle` | fills the form of the focused control. Returns `filledClaims`, `kind`, `origin`, `success`. | audit |
@@ -134,7 +129,6 @@ Rules for the tools left:
 
 - Every tool that takes a session id first checks that `browser_sessions` holds it for this worker's task.
 - Every text result goes through `untrusted(origin, text)`. `maskExtension` replaces vault values with handles.
-- The `browser_*` tools are fixed scripts sent through `playwright.execute`. S8b copies their argument schemas from the `@onkernel/browser-loop@0.12.0` tool declarations.
 - `fill_from_vault` reads the frame origin of the focused control and calls `openSecret(name, { kind: "browser", origin })`. A login needs a writable browser. The fill tags every input in the form with `data-vault-secret`. Every screenshot runs between two scripts that add and remove a style hiding `[data-vault-secret]` and password inputs. The remove runs after a failure too.
 
 #### S8a. Worker, `run_browser`, Kernel session (done, review-gated)
@@ -147,14 +141,12 @@ Proved in production on 2026-11-27. `src/integrations/kernel.ts` is the only Ker
 
 Proved in production on 2026-11-27. The chat socket's `browser` frame lists cards. A card opens its view once its browser is open or its task starts waiting. Watch to `KERNEL_PLAYING` took 4.1 to 7.2 s over 6 samples, and the mint is 0.3 to 1.0 s of that. Take over toggles read-only in place, and key presses reached a remote form field. A waiting task's card survives a reload, and **Stop** closes its browser. S8b and S8c add no card work.
 
-#### S8b. Ref tools and computer actions
+#### S8b. Ref tools and computer actions (done)
 
-- [ ] Depends on: S8e.
-- [ ] Files: `src/integrations/kernel.ts`, `src/integrations/kernel-scripts.ts`, `src/agent/tools/browser-worker.ts`, `src/agent/modes.ts`, `test/browser.test.ts`.
-- [ ] Change: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Each script is a string constant that takes one JSON argument. `browser_act` drops `expect` and `timeout_ms` from its steps and reports `dispatched`, `uncertain`, or `not_dispatched`. A `computer_action` screenshot reaches the model as an image part.
-- [ ] Unit: a stale ref returns an error that says to snapshot again. `browser_act` rejects a ninth step. `computer_action` rejects a `sleep` above 2,000 ms and a twenty-first action. A snapshot holding a vault value reaches the model with the handle, inside `<untrusted>`.
-- [ ] Live, in production: a task where `playwright_execute` is forbidden. Pass: the worker finishes with `browser_snapshot` and `browser_act`, and Workers Logs shows both.
-- [ ] Perf: `browser_act` with one click, 6 samples. Fail above twice the S8a warm maximum plus 1,000 ms.
+Proved in production on 2026-11-27. A task barred from `playwright_execute` finished with `browser_snapshot` and `browser_act`, both in Workers Logs. `browser_act` with one click took 324 to 384 ms over 6 samples, against a limit of 1,538 ms. A `computer_action` screenshot reached the model as an image.
+
+- The ref tools run fixed scripts from `src/integrations/kernel-scripts.ts`, picked by name through `deps.browsers.script`. Each takes a fresh snapshot before it resolves a ref, so a ref from the last snapshot works in the next call.
+- `captureScreenshot` in `browser-worker.ts` is the only screenshot path. S8c wraps it in the mask. Screenshots are not resized.
 
 #### S8c. Vault autofill and screenshot masking
 
@@ -215,6 +207,8 @@ Proved in production on 2026-11-27. The chat socket's `browser` frame lists card
 - That Exa's `/contents` cannot carry text out. The `audit` row records it and nothing blocks it.
 - That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
 - That an open live view survives its URL's 10-minute lifetime.
+- That a ref still names the same element after the page changes between two calls. Each ref tool takes a new snapshot first, and a changed page renumbers refs.
+- That a full-viewport screenshot stays under the model provider's image limit. Screenshots are not resized.
 - That a takeover on a phone accepts touch input. The pane's phone emulation sends mouse events, and Kernel's view ignored them.
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task.
 - That the mask stops a value that model-written code reads and re-encodes (S8c).

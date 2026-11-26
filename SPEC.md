@@ -149,6 +149,7 @@ Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not in
 - The main agent has `run_browser` and no other browser tool. The worker has no tool that messages the owner.
 - A second `run_browser` call with the same task id continues the same worker.
 - The worker's approval request pauses the task across an eviction, and an approval resumes it.
+- A ref missing from the page's current snapshot is refused with a request to snapshot again.
 - A login fill on a read-only browser is refused. A second saving browser is refused.
 - The chat socket lists a finished task that still holds an open browser. **Stop** closes that browser. No socket frame holds a live view URL.
 - An image in a reply reaches Telegram as a photo. The image route rejects a request without the owner's session.
