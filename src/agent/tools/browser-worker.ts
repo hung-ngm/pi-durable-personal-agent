@@ -1,7 +1,28 @@
-import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import type { Executed, KernelResult } from "../../integrations/kernel";
+import type { JsonValue } from "@earendil-works/chord/json";
+import { defineTool, type ToolExecutionApi, type ToolExecutionResult } from "@earendil-works/pi-durable";
+import {
+	arr,
+	bool,
+	int,
+	lit,
+	num,
+	obj,
+	oneOf,
+	opt,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-schema";
+import type {
+	ComputerAction,
+	Executed,
+	KernelResult,
+	Region,
+	Screenshot,
+	ScriptName,
+} from "../../integrations/kernel";
 import { closeSession, openSessions, openWriter, ownedSession, recordSession } from "../browser/sessions";
+import { findInSnapshot, interactive, limitDepth, REF_PATTERN, subtree } from "../browser/snapshot";
 import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
 import { text } from "./result";
@@ -19,11 +40,12 @@ const KERNEL_FAILURE = {
 	failed: "The Kernel request failed",
 } as const;
 
-const kernelFailure = (result: KernelResult<unknown> & { ok: false }) =>
-	text(
-		result.error === "failed" ? `${KERNEL_FAILURE.failed}: ${result.detail}.` : KERNEL_FAILURE[result.error],
-		true,
-	);
+type KernelFailure = KernelResult<unknown> & { ok: false };
+
+const failureMessage = (result: KernelFailure) =>
+	result.error === "failed" ? `${KERNEL_FAILURE.failed}: ${result.detail}.` : KERNEL_FAILURE[result.error];
+
+const kernelFailure = (result: KernelFailure) => text(failureMessage(result), true);
 
 const NOT_A_WORKER = "Only the browser worker can use this tool.";
 
@@ -47,16 +69,26 @@ function wrapped(code: string): string {
 	return `const value = await (async () => {\n${code}\n})();\nreturn { value: value === undefined ? null : value, url: page.url() };`;
 }
 
-function scriptOutput(executed: Executed): { url?: string; text: string; failed: boolean } {
-	if (!executed.success) return { text: executed.error, failed: true };
-	const result = executed.result;
-	const url =
-		typeof result === "object" && result !== null && "url" in result && typeof result.url === "string"
-			? result.url
-			: undefined;
-	const value = typeof result === "object" && result !== null && "value" in result ? result.value : result;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+const stringField = (value: Record<string, unknown>, key: string) =>
+	typeof value[key] === "string" ? value[key] : undefined;
+
+function scriptResult(executed: Executed): { url?: string; value: unknown } {
+	const result = executed.success ? executed.result : null;
+	const url = isRecord(result) ? stringField(result, "url") : undefined;
 	return {
 		...(url === undefined ? {} : { url }),
+		value: isRecord(result) && "value" in result ? result.value : result,
+	};
+}
+
+function scriptOutput(executed: Executed): { url?: string; text: string; failed: boolean } {
+	if (!executed.success) return { text: executed.error, failed: true };
+	const { value, ...rest } = scriptResult(executed);
+	return {
+		...rest,
 		text: typeof value === "string" ? value : (JSON.stringify(value) ?? "null"),
 		failed: false,
 	};
@@ -70,6 +102,592 @@ const nextActions = (sessionId: string) =>
 		`Use playwright_execute with session_id "${sessionId}" for inspection and interaction.`,
 		`Use manage_browsers with action "delete" and session_id "${sessionId}" when finished.`,
 	].join("\n");
+
+const SNAPSHOT_DEPTH = 15;
+const SNAPSHOT_TIMEOUT_SECONDS = 15;
+const ACT_BUDGET_MS = 4_500;
+const ACT_TIMEOUT_SECONDS = 8;
+const ACT_STATE_LIMIT = 4_000;
+
+const staleRef = (ref?: string) =>
+	`${ref === undefined ? "A ref" : `Ref ${ref}`} is stale or unknown. Call browser_snapshot again and use a ref from the new snapshot.`;
+
+const cut = (value: string, limit: number) =>
+	value.length > limit ? `${value.slice(0, limit)}\n[cut at ${limit} characters]` : value;
+
+const refProperty = (description = 'Element reference from browser_snapshot or browser_find, e.g. "e12".') =>
+	str({ minLength: 1, maxLength: 40, description });
+
+const FILTER = oneOf(["all", "interactive"]);
+
+const LEAF = union([
+	obj({
+		type: lit("text"),
+		text: str({
+			minLength: 1,
+			description: "Case-insensitive, whitespace-normalized accessible-text substring.",
+		}),
+		exists: opt(bool({ description: "Whether the matching content must exist (default true)." })),
+	}),
+	obj({
+		type: lit("role_name"),
+		role: opt(str({ description: "Exact accessibility role, e.g. button or textbox." })),
+		name: opt(str({ description: "Exact, case-sensitive accessible name." })),
+		exists: opt(bool({ description: "Whether the matching content must exist (default true)." })),
+	}),
+	obj({
+		type: lit("ref"),
+		ref: refProperty(),
+		value: opt(str({ description: "Exact element value." })),
+		checked: opt(union([bool(), lit("mixed")], { description: "Required checkbox/radio state." })),
+		selected: opt(bool({ description: "Required selected state." })),
+		expanded: opt(bool({ description: "Required expanded state." })),
+	}),
+	obj({
+		type: oneOf(["url", "title"]),
+		equals: opt(str({ description: "Exact URL or title." })),
+		contains: opt(str({ description: "Case-sensitive URL or title substring." })),
+		changed: opt(
+			bool({
+				description: "Whether the URL or title must differ from the value observed when this wait starts.",
+			}),
+		),
+	}),
+]);
+
+const EXPECTATION = union(
+	[
+		LEAF,
+		obj({ all: arr(LEAF, { minItems: 1, description: "Every leaf must match." }) }),
+		obj({ any: arr(LEAF, { minItems: 1, description: "At least one leaf must match." }) }),
+	],
+	{ description: "Semantic condition evaluated from browser observations." },
+);
+
+type Leaf = Static<typeof LEAF>;
+type Expectation = Static<typeof EXPECTATION>;
+
+const leavesOf = (expectation: Expectation): Leaf[] =>
+	"all" in expectation ? expectation.all : "any" in expectation ? expectation.any : [expectation];
+
+function leafProblem(leaf: Leaf): string | undefined {
+	switch (leaf.type) {
+		case "text":
+			return undefined;
+		case "role_name":
+			return leaf.role === undefined && leaf.name === undefined
+				? "A role_name condition needs a role or a name."
+				: undefined;
+		case "ref":
+			if (!REF_PATTERN.test(leaf.ref)) return staleRef(leaf.ref);
+			return [leaf.value, leaf.checked, leaf.selected, leaf.expanded].every((state) => state === undefined)
+				? "A ref condition needs value, checked, selected or expanded."
+				: undefined;
+		case "url":
+		case "title":
+			return leaf.equals === undefined && leaf.contains === undefined && leaf.changed === undefined
+				? `A ${leaf.type} condition needs equals, contains or changed.`
+				: undefined;
+	}
+}
+
+const ACT_STEP = union([
+	obj({
+		type: lit("click"),
+		ref: refProperty(),
+		button: opt(oneOf(["left", "right", "middle"])),
+		num_clicks: opt(int({ minimum: 1, maximum: 3 })),
+		modifiers: opt(arr(str(), { maxItems: 4, description: "Modifier keys, such as Shift or Control." })),
+	}),
+	obj({ type: lit("hover"), ref: refProperty() }),
+	obj({
+		type: lit("fill"),
+		ref: refProperty(),
+		value: union([str(), num(), bool()], {
+			description: "Value to set. Use a boolean for checkboxes, an option value or label for selects.",
+		}),
+	}),
+	obj({
+		type: lit("type"),
+		text: str({ maxLength: 4000, description: "Literal text typed at the current focus." }),
+	}),
+	obj({
+		type: lit("key"),
+		text: str({ minLength: 1, maxLength: 60, description: 'Key or chord, e.g. "Return", "ctrl+a".' }),
+		repeat: opt(int({ minimum: 1, maximum: 20 })),
+	}),
+	obj({ type: lit("scroll_to"), ref: refProperty() }),
+	obj({ type: lit("wait"), ms: opt(int({ minimum: 0, maximum: 4000, description: "Default 500." })) }),
+]);
+
+const HOLD_KEYS = opt(
+	arr(str(), { maxItems: 4, description: "Modifier keys to hold, such as Ctrl or Shift." }),
+);
+
+const COMPUTER_ACTION = union([
+	obj({
+		type: lit("click_mouse"),
+		x: num(),
+		y: num(),
+		button: opt(oneOf(["left", "right", "middle"])),
+		click_type: opt(oneOf(["down", "up", "click"])),
+		num_clicks: opt(int({ minimum: 1, maximum: 3 })),
+		hold_keys: HOLD_KEYS,
+	}),
+	obj({ type: lit("move_mouse"), x: num(), y: num(), hold_keys: HOLD_KEYS }),
+	obj({
+		type: lit("type_text"),
+		text: str({ maxLength: 4000 }),
+		delay: opt(int({ minimum: 0, maximum: 250, description: "Milliseconds between keystrokes." })),
+	}),
+	obj({
+		type: lit("press_key"),
+		keys: arr(str({ minLength: 1 }), {
+			minItems: 1,
+			maxItems: 10,
+			description: 'X11 key names or combinations, such as "Return", "Tab" or "Ctrl+t".',
+		}),
+		duration: opt(int({ minimum: 0, maximum: 2000, description: "Milliseconds to hold the keys." })),
+		hold_keys: HOLD_KEYS,
+	}),
+	obj({
+		type: lit("scroll"),
+		x: num(),
+		y: num(),
+		delta_x: opt(int({ minimum: -50, maximum: 50, description: "Wheel units; positive scrolls right." })),
+		delta_y: opt(int({ minimum: -50, maximum: 50, description: "Wheel units; positive scrolls down." })),
+		hold_keys: HOLD_KEYS,
+	}),
+	obj({
+		type: lit("drag_mouse"),
+		path: arr(arr(num(), { minItems: 2, maxItems: 2 }), {
+			minItems: 2,
+			maxItems: 50,
+			description: "Points [x, y] to drag through.",
+		}),
+		button: opt(oneOf(["left", "middle", "right"])),
+		delay: opt(int({ minimum: 0, maximum: 2000 })),
+		steps_per_segment: opt(int({ minimum: 1, maximum: 50 })),
+		step_delay_ms: opt(int({ minimum: 0, maximum: 250 })),
+		hold_keys: HOLD_KEYS,
+	}),
+	obj({ type: lit("set_cursor"), hidden: bool() }),
+	obj({ type: lit("sleep"), duration_ms: int({ minimum: 0, maximum: 2000 }) }),
+	obj({ type: lit("write_clipboard"), text: str({ maxLength: 4000 }) }),
+	obj({ type: lit("read_clipboard") }),
+	obj({
+		type: lit("screenshot"),
+		region: opt(
+			obj({
+				x: int({ minimum: 0 }),
+				y: int({ minimum: 0 }),
+				width: int({ minimum: 1 }),
+				height: int({ minimum: 1 }),
+			}),
+		),
+	}),
+	obj({ type: lit("get_mouse_position") }),
+]);
+
+type ComputerArgs = Static<typeof COMPUTER_ACTION>;
+
+function batchAction(action: ComputerArgs): ComputerAction | undefined {
+	switch (action.type) {
+		case "click_mouse": {
+			const { type, ...rest } = action;
+			return { type, click_mouse: rest };
+		}
+		case "move_mouse": {
+			const { type, ...rest } = action;
+			return { type, move_mouse: rest };
+		}
+		case "type_text": {
+			const { type, ...rest } = action;
+			return { type, type_text: rest };
+		}
+		case "press_key": {
+			const { type, ...rest } = action;
+			return { type, press_key: rest };
+		}
+		case "scroll": {
+			const { type, ...rest } = action;
+			return { type, scroll: rest };
+		}
+		case "drag_mouse": {
+			const { type, ...rest } = action;
+			return { type, drag_mouse: rest };
+		}
+		case "set_cursor": {
+			const { type, ...rest } = action;
+			return { type, set_cursor: rest };
+		}
+		case "sleep": {
+			const { type, ...rest } = action;
+			return { type, sleep: rest };
+		}
+		case "write_clipboard":
+		case "read_clipboard":
+		case "screenshot":
+		case "get_mouse_position":
+			return undefined;
+	}
+}
+
+function captureScreenshot(deps: BrowserDeps, sessionId: string, region: Region | undefined) {
+	return deps.browsers.screenshot(sessionId, region);
+}
+
+function present(snapshot: string, filter: "all" | "interactive", depth: number | undefined): string {
+	if (filter === "interactive")
+		return interactive(depth === undefined ? snapshot : limitDepth(snapshot, depth));
+	return limitDepth(snapshot, depth ?? SNAPSHOT_DEPTH);
+}
+
+type Owned = { task: { id: string }; session: { id: string } };
+
+type ScriptRun =
+	| { kind: "kernel"; failure: KernelFailure }
+	| { kind: "failed"; error: string }
+	| { kind: "ok"; url: string | undefined; origin: string; value: Record<string, unknown> };
+
+async function runScript(
+	deps: BrowserDeps,
+	owned: Owned,
+	name: ScriptName,
+	input: JsonValue,
+	timeoutSeconds: number,
+): Promise<ScriptRun> {
+	const executed = await deps.browsers.script(owned.session.id, name, input, timeoutSeconds);
+	if (!executed.ok) {
+		if (executed.error === "not_found") await closeSession(deps.db, owned.session.id, deps.now());
+		return { kind: "kernel", failure: executed };
+	}
+	if (!executed.value.success) return { kind: "failed", error: executed.value.error };
+	const { url, value } = scriptResult(executed.value);
+	await addDomain(deps.db, owned.task.id, url);
+	if (!isRecord(value)) return { kind: "failed", error: "The script returned no result." };
+	return { kind: "ok", url, origin: origin(url), value };
+}
+
+function runFailure(run: ScriptRun & { kind: "kernel" | "failed" }): ToolExecutionResult {
+	return run.kind === "kernel"
+		? kernelFailure(run.failure)
+		: text(`The script failed.\n${untrusted("browser", run.error, RESULT_LIMIT)}`, true);
+}
+
+const UNEXPECTED = text("Kernel returned an unexpected result. Call browser_snapshot again.", true);
+
+function pageSnapshot(run: ScriptRun & { kind: "ok" }) {
+	const title = stringField(run.value, "title");
+	const snapshot = stringField(run.value, "snapshot");
+	return title === undefined || snapshot === undefined ? undefined : { title, snapshot };
+}
+
+function actReport(
+	run: ScriptRun & { kind: "ok" },
+	total: number,
+	successor: { filter: "all" | "interactive"; depth: number | undefined },
+): ToolExecutionResult {
+	const steps = Array.isArray(run.value.steps) ? run.value.steps.filter(isRecord) : [];
+	const dispatched = steps.filter((step) => step.outcome === "dispatched").length;
+	const boundary = stringField(run.value, "boundary");
+	const detail = stringField(run.value, "detail");
+	const status =
+		dispatched === 0
+			? "not_dispatched"
+			: boundary === "action_failed" || boundary === "timeout"
+				? "uncertain"
+				: "dispatched";
+	const lines = [`browser_act: ${status}`, `dispatched_steps: ${dispatched} of ${total}`];
+	if (boundary !== undefined) lines.push(`boundary: ${boundary}`);
+	if (boundary === "stale_ref")
+		lines.push(staleRef(detail !== undefined && REF_PATTERN.test(detail) ? detail : undefined));
+	const page: string[] = [];
+	for (const step of steps)
+		if (step.outcome === "failed")
+			page.push(
+				`step ${typeof step.index === "number" ? step.index + 1 : "?"} ${stringField(step, "type") ?? ""} failed: ${stringField(step, "error") ?? "unknown error"}`,
+			);
+	if (boundary === "dialog" && detail !== undefined) page.push(`dialog, dismissed: ${detail}`);
+	const next = isRecord(run.value.successor) ? run.value.successor : {};
+	const title = stringField(next, "title");
+	const snapshot = stringField(next, "snapshot");
+	if (title === undefined || snapshot === undefined)
+		page.push(`successor unavailable: ${stringField(next, "error") ?? "no state"}. Call browser_snapshot.`);
+	else
+		page.push(
+			`successor: ${title} (${run.url ?? "unknown URL"})`,
+			"current state:",
+			cut(present(snapshot, successor.filter, successor.depth), ACT_STATE_LIMIT),
+		);
+	return text(
+		[...lines, untrusted(run.origin, page.join("\n"), RESULT_LIMIT)].join("\n"),
+		status === "not_dispatched",
+	);
+}
+
+const sessionId = str({ minLength: 1, description: "A session_id from manage_browsers." });
+
+function refTools(deps: BrowserDeps) {
+	return [
+		defineTool({
+			name: "browser_snapshot",
+			description:
+				"Return an accessibility snapshot of the page with element refs. Re-snapshot after navigation or when a ref is stale.",
+			parameters: obj({
+				session_id: sessionId,
+				filter: opt(FILTER),
+				ref: opt(refProperty("Restrict the snapshot to the subtree rooted at this element reference.")),
+				depth: opt(int({ minimum: 1, maximum: 50, description: "Maximum tree depth (default 15)." })),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				if (args.ref !== undefined && !REF_PATTERN.test(args.ref)) return text(staleRef(args.ref), true);
+				const run = await runScript(deps, owned, "snapshot", {}, SNAPSHOT_TIMEOUT_SECONDS);
+				if (run.kind !== "ok") return runFailure(run);
+				const page = pageSnapshot(run);
+				if (page === undefined) return UNEXPECTED;
+				const scoped = args.ref === undefined ? page.snapshot : subtree(page.snapshot, args.ref);
+				if (scoped === undefined) return text(staleRef(args.ref), true);
+				const shown = present(scoped, args.filter ?? "all", args.depth);
+				return text(
+					untrusted(run.origin, `title: ${page.title}\nurl: ${run.url ?? ""}\n\n${shown}`, RESULT_LIMIT),
+				);
+			},
+		}),
+		defineTool({
+			name: "browser_text",
+			description: "Return the visible text of the page, or of one element when ref is given.",
+			parameters: obj({
+				session_id: sessionId,
+				ref: opt(refProperty("Read only this element's text.")),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				if (args.ref !== undefined && !REF_PATTERN.test(args.ref)) return text(staleRef(args.ref), true);
+				const run = await runScript(deps, owned, "text", { ref: args.ref ?? null }, SNAPSHOT_TIMEOUT_SECONDS);
+				if (run.kind !== "ok") return runFailure(run);
+				if (run.value.found === false) return text(staleRef(args.ref), true);
+				const body = stringField(run.value, "text");
+				if (body === undefined) return UNEXPECTED;
+				return text(untrusted(run.origin, body, RESULT_LIMIT));
+			},
+		}),
+		defineTool({
+			name: "browser_find",
+			description: "Find elements that match a description and return their snapshot refs.",
+			parameters: obj({
+				session_id: sessionId,
+				query: str({
+					minLength: 1,
+					maxLength: 200,
+					description: 'Element description, e.g. "the cookie consent accept button".',
+				}),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				const run = await runScript(deps, owned, "snapshot", {}, SNAPSHOT_TIMEOUT_SECONDS);
+				if (run.kind !== "ok") return runFailure(run);
+				const page = pageSnapshot(run);
+				if (page === undefined) return UNEXPECTED;
+				const found = findInSnapshot(page.snapshot, args.query);
+				if (found.length === 0)
+					return text("No element matches the query. Call browser_snapshot to see the whole page.");
+				return text(
+					untrusted(
+						run.origin,
+						`title: ${page.title}\nurl: ${run.url ?? ""}\n\n${found.join("\n")}`,
+						RESULT_LIMIT,
+					),
+				);
+			},
+		}),
+		defineTool({
+			name: "browser_wait_for",
+			description:
+				"Wait for page text, element, URL, title, value, or state evidence without delivering input.",
+			parameters: obj({
+				session_id: sessionId,
+				expect: EXPECTATION,
+				timeout_ms: opt(
+					int({
+						minimum: 1,
+						maximum: 30_000,
+						description: "Polling timeout in milliseconds (default 2000).",
+					}),
+				),
+				poll_ms: opt(
+					int({
+						minimum: 10,
+						maximum: 1_000,
+						description: "Polling interval in milliseconds (default 250).",
+					}),
+				),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				const problem = leavesOf(args.expect)
+					.map(leafProblem)
+					.find((found) => found !== undefined);
+				if (problem !== undefined) return text(problem, true);
+				const timeoutMs = args.timeout_ms ?? 2_000;
+				const run = await runScript(
+					deps,
+					owned,
+					"wait",
+					{ expect: args.expect, timeoutMs, pollMs: args.poll_ms ?? 250 },
+					Math.ceil(timeoutMs / 1000) + 10,
+				);
+				if (run.kind !== "ok") return runFailure(run);
+				const status = stringField(run.value, "status");
+				const elapsed = typeof run.value.elapsedMs === "number" ? run.value.elapsedMs : timeoutMs;
+				if (status === "stale_ref") return text(staleRef(), true);
+				if (status !== "matched" && status !== "timed_out") return UNEXPECTED;
+				const page = untrusted(
+					run.origin,
+					`title: ${stringField(run.value, "title") ?? ""}\nurl: ${run.url ?? ""}`,
+				);
+				return text(
+					status === "matched"
+						? `browser_wait_for: matched after ${elapsed} ms\n${page}`
+						: `browser_wait_for: timed_out after ${elapsed} ms. The condition did not hold.\n${page}`,
+				);
+			},
+		}),
+		defineTool({
+			name: "browser_act",
+			description:
+				"Run 1 to 8 short dependent browser actions against current refs, within 8 seconds. The result says whether the steps were dispatched, names any boundary (navigation, dialog, new tab, stale ref, failure), then returns the successor state. Use current refs from browser_snapshot or browser_find; snapshot again after navigation, a stale ref, or an unavailable successor.",
+			parameters: obj({
+				session_id: sessionId,
+				steps: arr(ACT_STEP, { minItems: 1, maxItems: 8 }),
+				successor: opt(
+					obj({
+						filter: opt(FILTER),
+						depth: opt(int({ minimum: 1, maximum: 50 })),
+					}),
+				),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				const badRef = args.steps.find((step) => "ref" in step && !REF_PATTERN.test(step.ref));
+				if (badRef !== undefined && "ref" in badRef)
+					return text(`browser_act: not_dispatched\n${staleRef(badRef.ref)}`, true);
+				const run = await runScript(
+					deps,
+					owned,
+					"act",
+					{ steps: args.steps, budgetMs: ACT_BUDGET_MS },
+					ACT_TIMEOUT_SECONDS,
+				);
+				if (run.kind === "kernel")
+					return text(
+						`browser_act: uncertain\n${failureMessage(run.failure)} Call browser_snapshot before acting again.`,
+						true,
+					);
+				if (run.kind === "failed")
+					return text(
+						`browser_act: uncertain\nThe script failed, so some steps may have run. Call browser_snapshot before acting again.\n${untrusted("browser", run.error, RESULT_LIMIT)}`,
+						true,
+					);
+				return actReport(run, args.steps.length, {
+					filter: args.successor?.filter ?? "interactive",
+					depth: args.successor?.depth,
+				});
+			},
+		}),
+		defineTool({
+			name: "computer_action",
+			description:
+				"Last resort after playwright_execute and the ref tools: run 1 to 20 mouse, keyboard, clipboard and screenshot actions in order on one browser. Coordinates are pixels in the latest screenshot. Keep each sleep at or below 2000 ms. Put a screenshot last when you need to see the result; the last screenshot is attached as an image.",
+			parameters: obj({
+				session_id: sessionId,
+				actions: arr(COMPUTER_ACTION, { minItems: 1, maxItems: 20 }),
+			}),
+			async execute(args, api) {
+				const owned = await sessionFor(deps, api, args.session_id);
+				if ("error" in owned) return owned.error;
+				const id = owned.session.id;
+				const total = args.actions.length;
+				const notes: string[] = [];
+				const pending: ComputerAction[] = [];
+				let done = 0;
+				let image: Screenshot | undefined;
+				const stop = async (failure: KernelFailure) => {
+					if (failure.error === "not_found") await closeSession(deps.db, id, deps.now());
+					return text(
+						[`Ran ${done} of ${total} computer actions.`, failureMessage(failure), ...notes].join("\n"),
+						true,
+					);
+				};
+				const flush = async () => {
+					if (pending.length === 0) return undefined;
+					const actions = pending.splice(0);
+					const ran = await deps.browsers.computer(id, actions);
+					if (!ran.ok) return ran;
+					done += actions.length;
+					return undefined;
+				};
+				for (const [index, action] of args.actions.entries()) {
+					const queued = batchAction(action);
+					if (queued !== undefined) {
+						pending.push(queued);
+						continue;
+					}
+					const flushed = await flush();
+					if (flushed !== undefined) return stop(flushed);
+					const label = `action ${index + 1} ${action.type}`;
+					switch (action.type) {
+						case "write_clipboard": {
+							const written = await deps.browsers.writeClipboard(id, action.text);
+							if (!written.ok) return stop(written);
+							break;
+						}
+						case "read_clipboard": {
+							const read = await deps.browsers.readClipboard(id);
+							if (!read.ok) return stop(read);
+							notes.push(`${label}:\n${untrusted("clipboard", read.value)}`);
+							break;
+						}
+						case "get_mouse_position": {
+							const position = await deps.browsers.mousePosition(id);
+							if (!position.ok) return stop(position);
+							notes.push(`${label}: x ${position.value.x}, y ${position.value.y}`);
+							break;
+						}
+						case "screenshot": {
+							const shot = await captureScreenshot(deps, id, action.region);
+							if (!shot.ok) return stop(shot);
+							image = shot.value;
+							notes.push(`${label}: taken`);
+							break;
+						}
+						default:
+							break;
+					}
+					done += 1;
+				}
+				const flushed = await flush();
+				if (flushed !== undefined) return stop(flushed);
+				const summary = [`Ran ${total} computer action${total === 1 ? "" : "s"}.`, ...notes];
+				if (image !== undefined) summary.push("The last screenshot is attached.");
+				return {
+					output: [
+						{ type: "text", text: summary.join("\n") },
+						...(image === undefined
+							? []
+							: [{ type: "image" as const, data: image.data, mimeType: image.mimeType }]),
+					],
+				};
+			},
+		}),
+	];
+}
 
 export function browserWorkerTools(deps: BrowserDeps) {
 	return [
@@ -206,6 +824,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 				return output.failed ? text(`The script failed.\n${body}`, true) : text(body);
 			},
 		}),
+		...refTools(deps),
 		defineTool({
 			name: "request_approval",
 			description:
