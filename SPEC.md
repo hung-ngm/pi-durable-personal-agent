@@ -126,6 +126,7 @@ Pin every version exactly.
 - Give browser tools only to the browser worker. Give it no tool that messages the owner, changes memory, or changes a routine.
 - Check that a browser session belongs to the worker's task before every browser call.
 - Never put a Kernel live view URL in model input or in a chat socket frame. The web app mints it for the signed-in owner when a card opens its view.
+- The web app uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. `scripts/guard.ts` enforces it.
 - Never store or log a Telegram file download URL. It holds the bot token.
 - Keep to Telegram's limits: one message per second per chat, 20 per minute in a group, about 30 per second in total. Each channel states its limits in its `Channel` metadata. After a 429, wait for `retry_after` with an alarm.
 
