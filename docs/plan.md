@@ -94,6 +94,13 @@ New DO tables: `browser_tasks`, `browser_sessions`, `browser_images`, `sandbox_s
 - After a Better Auth upgrade, run `scripts/auth-migration.ts` to regenerate `migrations/0001_better_auth.sql`.
 - `wrangler tail` once showed a delivered alarm as `canceled`. Treat that as unexplained, not as a failure, until a run goes missing.
 
+**Kernel, from the production spike (2026-11-26)**
+- `@onkernel/sdk@0.154.0` runs in the deployed Durable Object. `playwright.execute` works both when the SDK routes it to the browser's `base_url` (`https://prod-iad-<host>.kernel.sh:8443/browser/kernel`), which it caches from a `create` or `retrieve` response in the same client, and through `api.onkernel.com` from a fresh client. `KERNEL_BROWSER_ROUTING_SUBRESOURCES` can stay unset.
+- A `playwright.execute` call wakes a browser in standby and restarts its timeout. A browser created with `timeout_seconds: 30` answered after 20 s idle (707 ms), and again 28 s after that, which is past the point where an unrestarted timeout deletes it (445 ms). It was still live.
+- A failed script comes back as HTTP 200 with `success: false`, `error`, and `stderr`. The tool must read `success`.
+- Refs from `page.ariaSnapshot({ mode: "ai" })` look like `f1e7`. A ref resolves with `page.locator("aria-ref=f1e7")` in the next request, and still resolves after a sibling is added. After the node is replaced, the ref waits for its full timeout and fails, and a new snapshot gives the same element a new ref. A tool that takes a ref must use a short timeout and turn that failure into "snapshot again".
+- Production timings: create 409 ms, `goto` and title 2,111 ms, warm `return 1` 295 to 298 ms, `ariaSnapshot` 371 to 401 ms, delete 260 ms.
+
 Baselines for S8 and S9, measured under `wrangler dev`:
 
 | Path | Samples | Range (ms) |
@@ -287,10 +294,10 @@ Migration 5 adds `browser_tasks`, `browser_sessions`, and `browser_images`. The 
 
 #### S8a. Worker, `run_browser`, and the Kernel session (review-gated)
 
-- [ ] Depends on: nothing left to build. `KERNEL_API_KEY` is already a production secret.
+- [x] Depends on: nothing left to build. The owner set `KERNEL_API_KEY` in production on 2026-11-26, after the spike found it missing.
 - [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/browser/tasks.ts`, `src/agent/browser/sessions.ts`, `src/agent/tools/run-browser.ts`, `src/agent/tools/browser-worker.ts`, `src/agent/db.ts` (migration 5), `src/agent/modes.ts` (`browser` mode, `run_browser` in the shared list), `src/agent/harness.ts` (`modeOf`, the worker and coordinator prompts, `deps.browser`), `src/agent/approvals/policy.ts` (`request_approval: "approve"`, `manage_browsers: "audit"`), `src/worker.ts` (`/api/browser`, `/api/browser/live-view`, `/api/browser/stop`), `web/src/browser.tsx`, `web/src/app.tsx` (Browser tab), `scripts/guard.ts` (`KERNEL_API_KEY` and the SDK import only in `kernel.ts`), `wrangler.jsonc` (`BROWSER_MODEL`), `test/browser.test.ts`, `test/pi-proofs.test.ts`, `test/helpers.ts` (the fake Kernel).
 - [x] Prove first, in `test/pi-proofs.test.ts`: a second `run_browser` call with the same `taskId` reaches the same conversation, and the worker's model input holds its earlier turns. A `run_browser` call survives an eviction while parked. An approval that parks the worker leaves the coordinator parked and resumes both.
-- [ ] Spike first, as one production commit that calls Kernel from the deployed DO and logs the answers. Does `playwright.execute` through the SDK work, or must `KERNEL_BROWSER_ROUTING_SUBRESOURCES` be empty so that calls stay on `api.onkernel.com`? Does a `playwright.execute` call wake a browser in standby? Does a ref from one request resolve in the next? Record the answers under "Facts the steps left rely on".
+- [x] Spike first, as one production commit that calls Kernel from the deployed DO and logs the answers. Does `playwright.execute` through the SDK work, or must `KERNEL_BROWSER_ROUTING_SUBRESOURCES` be empty so that calls stay on `api.onkernel.com`? Does a `playwright.execute` call wake a browser in standby? Does a ref from one request resolve in the next? Record the answers under "Facts the steps left rely on".
 - [ ] Change: the Kernel client with `maxRetries: 0` on `playwright.execute` and `computer.batch`. The `browser` mode and the worker conversation. `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, and `complete_browser_task`. The Browser tab lists running tasks with their titles, each with **Take over**, which opens a minted `control` live view URL with a 10-minute lifetime in a new tab, and **Stop**. All three routes reject a request without the owner's session.
 - [ ] Unit, with Kernel faked at `fetch`:
   - The coordinator's tool list holds `run_browser` and no other browser tool. The worker's list holds no `send_message`, memory, routine, Gmail, or calendar tool.
@@ -371,11 +378,8 @@ Migration 5 adds `browser_tasks`, `browser_sessions`, and `browser_images`. The 
 
 - That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b). Production is in Testing status today, so the owner relinks every 7 days until the app is published.
 - That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
-- That a `playwright.execute` call wakes a Kernel browser in standby and restarts its timeout. Kernel's standby page lists CDP, live view, and computer controls as activity, and not `playwright.execute`. The S8a spike settles it.
-- That a ref from `ariaSnapshot({ mode: "ai" })` still resolves after the page re-renders between two requests. Kernel documents the cross-request case only for a static page (S8a).
 - That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
 - That the mask stops a value that model-written code reads from a filled field and re-encodes (S8c).
-- That the SDK's per-browser routing works from a deployed Worker (S8a).
 - That Kernel's audit log does not keep the `code` body of a `playwright.execute` request. The docs say telemetry stores it and say nothing about the audit log (D27).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S10 should retry it.

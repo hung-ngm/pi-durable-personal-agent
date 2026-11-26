@@ -183,8 +183,6 @@ export default {
 		if (url.pathname === "/api/me") {
 			return Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) });
 		}
-		if (url.pathname === "/api/browser/spike" && request.method === "GET")
-			return Response.json(await env.USER_AGENT.getByName(owner.userId).kernelSpike());
 		if (url.pathname === "/api/google" && request.method === "GET")
 			return Response.json(await googleClient(env, owner.userId).link());
 		if (url.pathname === "/api/telegram/link-code" && request.method === "POST") {

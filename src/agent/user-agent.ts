@@ -14,7 +14,6 @@ import { decisionData, telegramClient } from "../channels/telegram";
 import { type ApprovalCard, parseClientFrame, serverFrame } from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
-import { kernelSpike } from "../integrations/kernel-spike";
 import { type Actor, signalAs } from "./actor";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import {
@@ -456,10 +455,6 @@ export class UserAgent extends DurableObject<Env> {
 			chatId: inbound.chatId,
 			entry: { inbound: inbound.id, channel: inbound.channel },
 		});
-	}
-
-	async kernelSpike(): Promise<Record<string, unknown>[]> {
-		return kernelSpike(this.env.KERNEL_API_KEY);
 	}
 
 	async memory(): Promise<Memory> {
