@@ -17,7 +17,7 @@ A failed Prod check stops all other work. Roll back with `wrangler rollback` onl
 S0 to S7                  done (S5 and S6 await the owner's review)
 S8 browser
   S8a worker, run_browser   done, review-gated
-  S8e browser card in chat  next, reviewed with S8a
+  S8e no effects, then the browser card in chat   next, reviewed with S8a
   S8b ref tools ─ S8c vault autofill
   S8d images (review-gated), needs only S8a
 S9 sandbox                 parallel to S8
@@ -44,6 +44,7 @@ Numbers match earlier commits. Rows for built decisions are gone.
 | D29 | Routine steps need no tap: a search, a vault login, a form that changes nothing outside the task. | D13 already lets a routine log in unattended. | A tap for every form submit. |
 | D30 | The model never sees a Kernel live view URL. Web chat mints a `control` URL with a 10-minute lifetime when a card opens its view, after it checks the owner's session. | A live view URL cannot be revoked, so it is a credential. | Returning the URL to the coordinator. |
 | D31 | The live browser lives in a card in web chat. A card exists while its task runs or holds an open browser. The view uses one `control` URL and switches watch and control with `KERNEL_SET_READ_ONLY`. The Browser tab goes away. | The owner never leaves the conversation. A task that waits for a takeover has finished as `failure` with its browser open, and the old tab listed only running tasks, so takeover was unreachable. | A Browser tab with the iframe. Opening the URL in a new browser tab, which pop-up blockers stop. Separate `read` and `control` URLs. |
+| D32 | The web app has no React effect hooks. Server data comes from stores read with `useSyncExternalStore`: a store's `subscribe` opens its fetch, socket, or timer, and its unsubscribe closes them. A value derived from props or state is computed during render. A DOM listener lives in a ref callback that returns its cleanup. A user action runs in its event handler. `scripts/guard.ts` refuses `useEffect`, `useLayoutEffect`, and `useInsertionEffect`. | An effect hides when work runs and what it waits on. A store has one owner for each connection and timer, and its state machine is plain TypeScript a test can call. `requestFullscreen()` and `iframe.focus()` need the click's user activation, which an effect has already lost. | Keeping effects for subscriptions only, a rule nobody can check. A data library such as TanStack Query, a new dependency for five fetches. |
 
 New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a new entry in `MIGRATIONS`.
 
@@ -63,6 +64,7 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - An input to a busy conversation queues in `pi.inbox` and runs after the current run answers. Never submit an owner message with `whenBusy: "steer"` or `"reject"`. A run parked in `beforeTool` is busy, so a message waits behind a pending approval or a browser task.
 - An approval makes only its own conversation busy.
 - The chat socket carries whole-list frames, `approvals` and `setups`, pushed by `UserAgent.#broadcast` when the rows change. The log renders them below the messages.
+- The web app had 10 `useEffect` calls at `7b174cb`: 4 in `app.tsx`, 2 in `memory.tsx`, 2 in `vault.tsx`, 1 in `settings.tsx`, 1 in `browser.tsx`. S8e removes them all (D32).
 - `dev_risky_echo` and `dev_vault_echo` exist only when `BETTER_AUTH_URL` is on `localhost`.
 
 **Tests**
@@ -141,10 +143,50 @@ Proved in production on 2026-11-27. `src/integrations/kernel.ts` is the only Ker
 
 - [ ] Review: the owner checks the S8e browser card, a takeover, and the `request_approval` card in production before S8b starts.
 
-#### S8e. Browser card in chat
+#### S8e. No effects, then the browser card in chat
+
+Two units, committed in this order. Unit 1 lands the ban with every caller migrated (D32). Unit 2 builds the card on it (D31).
 
 - [ ] Depends on: S8a. Lands before S8b.
-- [ ] Files: `src/channels/web-socket.ts`, `src/agent/user-agent.ts`, `src/agent/browser/tasks.ts`, `src/agent/browser/sessions.ts`, `src/agent/browser/instructions.ts`, `src/worker.ts`, `web/src/browser-card.tsx` (new), `web/src/app.tsx`, `web/src/style.css`, `web/src/browser.tsx` (deleted), `test/browser.test.ts`.
+- [ ] First test: a ref callback's returned cleanup runs on unmount and when the element changes, in React 19.2.9. The iframe listener rests on it.
+
+**Unit 1. Stores and the ban.**
+
+- [ ] Files: `web/src/store.ts` (new), `web/src/chat-store.ts` (new), `web/src/app.tsx`, `web/src/memory.tsx`, `web/src/settings.tsx`, `web/src/vault.tsx`, `scripts/guard.ts`.
+- [ ] Shapes:
+
+```ts
+type Store<T> = { get(): T; subscribe(listener: () => void): () => void };
+const useStore = <T,>(store: Store<T>) => useSyncExternalStore(store.subscribe, store.get);
+
+// fetches on first subscribe, then every pollMs while subscribed
+type Query<T> = Store<T | undefined> & { refresh(): Promise<void> };
+function query<T>(url: string, parse: (body: unknown) => T, pollMs?: number): Query<T>;
+
+// one tick per second while subscribed
+const clock: Store<number>;
+```
+
+- [ ] Change, one replacement per current effect:
+
+| Effect today | Replacement |
+| --- | --- |
+| `App` loads `/api/me` | `query("/api/me")`, `refresh()` after sign-in |
+| `Chat` opens the socket and reconnects | `chatStore` connects on first subscribe, reconnects with the same backoff, and holds `status`, `view`, `approvals`, `setups`, and `outbox`. `send` and `decide` are store methods. |
+| `Chat` prunes the outbox when a message is placed | `chatStore` prunes on each `view` or `ops` frame |
+| `TelegramLink` polls while a code is shown | a query with `pollMs: 3000`, rendered only while a code is shown. The expiry is read from `clock`. |
+| `PersonalInfo` resets its draft when `info` changes | render `dirty ? draft : fromInfo(info)` |
+| `MemoryPage` loads and polls every 5 s | `query("/api/memory", parse, 5000)` |
+| `SettingsPage` loads `/api/google` | `query("/api/google")` |
+| `VaultPage` loads items and the setup | two queries. The setup query exists only when `?setup=` is set. |
+
+- [ ] Change, guard: a rule refuses any identifier `useEffect`, `useLayoutEffect`, or `useInsertionEffect` in every file, so `React.useEffect` fails too. Show it failing on a probe file.
+- [ ] Unit: the guard probe. The existing tests pass unchanged.
+- [ ] Live: sign in, chat, link Telegram, edit Personal Info, and add and delete a vault item, each as before.
+
+**Unit 2. The browser card.**
+
+- [ ] Files: `src/channels/web-socket.ts`, `src/agent/user-agent.ts`, `src/agent/browser/tasks.ts`, `src/agent/browser/cards.ts` (new), `src/agent/browser/instructions.ts`, `src/agent/tools/run-browser.ts`, `src/worker.ts`, `web/src/chat-store.ts`, `web/src/viewer.ts` (new), `web/src/browser-card.tsx` (new), `web/src/app.tsx`, `web/src/style.css`, `web/src/browser.tsx` (deleted), `test/browser.test.ts`, `test/chat.test.ts`.
 - [ ] Shapes:
 
 ```ts
@@ -159,36 +201,38 @@ type BrowserCard = {
 // ServerFrame gains:
 | { type: "browser"; cards: BrowserCard[] }
 
-// web chat holds one open view per tab
-type View = {
-	taskId: string;
-	mode: "watch" | "control";
-	full: boolean;
-	link: "minting" | "connecting" | "playing" | "lost";
-} | null;
+// web/src/viewer.ts: one open view per tab, a store with plain transitions
+type Viewer =
+	| { kind: "closed" }
+	| { kind: "minting"; taskId: string; mode: Mode; full: boolean }
+	| { kind: "live"; taskId: string; mode: Mode; full: boolean; url: string; playing: boolean; toggles: boolean }
+	| { kind: "lost"; taskId: string; mode: Mode; full: boolean; why: string };
+type Mode = "watch" | "control";
 ```
 
 - [ ] Change, server:
-  - `browserCards(db)` returns tasks that are `running` or hold an `open` session. `deps.browserChanged()` pushes the `browser` frame after every task or session write, as `setupsChanged` does. A new socket gets the frame on connect.
+  - `browserCards(db)` returns tasks that are `running` or hold an `open` session.
+  - The DO pushes the `browser` frame on connect, and again when the frame changes. Pushes come after `run_browser` starts, finishes, or is cancelled, after every worker tool through an `afterTool` hook, and after **Stop**.
   - `stopBrowserTask` closes the browsers of a waiting task and leaves its status.
-  - A live view mint that gets `not_found` closes the session row, so a browser Kernel timed out drops its card.
-  - Delete `GET /api/browser`. `/browser` serves the chat. The coordinator rule says to press **Take over** on the task's card in web chat, at `${appUrl}/browser`.
+  - A mint that gets `not_found` closes the session row, so the card goes away.
+  - Delete `GET /api/browser`. `/browser` serves the chat. The coordinator rule says to press **Take over** on the task's card in web chat at `${appUrl}/browser`.
 - [ ] Change, web:
-  - Cards render in the log after the messages and before approval cards, so an approval sits under the view it is about. A card uses `.card` at full log width: the title, then "Working on example.com · 0:42" or "Waiting for you", then a 16:10 view with 8 px radius, then `.actions`.
-  - A card opens its view in watch mode when it appears or turns `waiting` while the socket is open. Opening a view closes any other. The initial frame opens nothing.
-  - Opening a view posts `/api/browser/live-view` and loads the URL with `readOnly=true`. The card reads `message` events only from the iframe's origin. `KERNEL_PLAYING` sets `playing`. `KERNEL_CONNECTION_FAILED`, `KERNEL_CONNECTION_TIMEOUT`, or `KERNEL_PAUSED` sets `lost`, which shows **Reconnect** to mint again.
-  - **Take over** posts `KERNEL_SET_READ_ONLY` `false` and focuses the iframe in the click handler. The card gets a 2 px border and "You have control", and shows **Hand back** and **Done**. **Hand back** sets read-only again. **Done** hands back and sends "I'm done in the browser." as a chat message. Without the `setReadOnly` capability, **Take over** reloads the URL without `readOnly`.
-  - **Full screen** calls `requestFullscreen()` on the view element, so the card's controls stay on top. The element also gets a fixed full-page class, which covers a refused request. **Exit** and `Escape` leave both.
-  - **Stop** posts `/api/browser/stop`.
+  - `chatStore` keeps `cards`. On each `browser` frame it calls `nextOpen(before, after)`. A card that is new, or that turned `waiting`, opens in watch mode. The initial frame opens nothing. A closed card closes its view.
+  - `viewer.open(taskId, mode)` posts `/api/browser/live-view` and moves `minting` to `live` or `lost`. A second open replaces the first. `reconnect()` mints again.
+  - The iframe's ref callback adds a `message` listener that accepts events only from that iframe's `contentWindow`. It feeds `viewer.receive(event)`: `KERNEL_CONNECTED` sets `toggles` from `capabilities`, `KERNEL_PLAYING` sets `playing`, and a failure, timeout, or pause moves to `lost`. The cleanup removes the listener.
+  - **Take over** runs in its click handler. It calls `viewer.setMode("control")`, posts `KERNEL_SET_READ_ONLY` `false` (or reloads the URL without `readOnly` when `toggles` is false), and focuses the iframe. **Hand back** sets read-only again. **Done** hands back and sends "I'm done in the browser." through `chatStore.send`.
+  - **Full screen** runs in its click handler. It calls `requestFullscreen()` on the view element and sets `full`, whose fixed full-page class covers a refused request. The view element's ref callback listens for `fullscreenchange` and `Escape` and clears `full`.
+  - A card uses `.card` at full log width: the title, then "Working on example.com · 0:42" (from `clock`) or "Waiting for you", then a 16:10 view with 8 px radius, then `.actions`. Cards render after the messages and before approval cards. Control mode adds a 2 px border and "You have control".
   - Remove the Browser tab and `web/src/browser.tsx`.
 - [ ] Unit:
-  - A socket gets a `browser` frame with the running task, then one without it after the task ends with no open browser.
-  - A task that finishes `failure` with its browser open stays in the frame as `waiting`. **Stop** deletes that browser and removes the card. The task keeps `failure`.
+  - A socket gets a `browser` frame with the running task, then one without it once the task ends with no open browser.
+  - A task that finishes `failure` with its browser open stays as `waiting`. **Stop** deletes that browser and removes the card. The task keeps `failure`.
   - No socket frame and no model request holds the live view URL.
-  - A mint whose browser Kernel no longer has returns an error and removes the card.
+  - A mint for a browser Kernel no longer has returns 409 and removes the card.
   - `GET /api/browser` returns 404.
-- [ ] Live, in production: ask for a task that waits on `request_approval`. Pass: the card opens and shows the page under 10 s, with the approval card below it. Press **Take over** and type in a page field. Pass: the text appears in the remote page. **Full screen**, then **Exit**. Pass: the view fills the window and returns. **Stop**. Pass: the card leaves, and the approval card says it was cancelled. Repeat the takeover on a phone-width window.
-- [ ] Perf: time from a card's view opening to `KERNEL_PLAYING`, 6 samples. Fail above 11,400 ms, twice the prototype's sample.
+  - `viewer` transitions, called directly: open, mint failure, `receive` of each Kernel event, a second open replacing the first.
+- [ ] Live, in production: ask for a task that waits on `request_approval`. Pass: the card opens and shows the page under 10 s, with the approval card below it. Press **Take over** and type in a page field. Pass: the text appears in the remote page. **Full screen**, then **Exit**. Pass: the view fills the window and returns. **Stop**. Pass: the card leaves, and the approval card says it was cancelled. Repeat the takeover at phone width.
+- [ ] Perf: time from opening a view to `KERNEL_PLAYING`, 6 samples. Fail above 11,400 ms, twice the prototype's sample.
 
 #### S8b. Ref tools and computer actions
 
