@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { PersonalInfo } from "../../src/agent/memory/personal-info";
 import type { ProfileFact } from "../../src/agent/memory/profile";
 import type { Memory } from "../../src/agent/memory/recall";
@@ -8,6 +8,7 @@ import type {
 	WorkstreamStatus,
 } from "../../src/agent/memory/workstreams";
 import type { Routine } from "../../src/agent/routines/routines";
+import { useQuery } from "./store";
 
 type MemoryData = Memory & { routines: Routine[] };
 
@@ -42,15 +43,13 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
 }
 
 function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: (error?: string) => void }) {
-	const [draft, setDraft] = useState<Record<string, string>>({});
-	const [dirty, setDirty] = useState(false);
-	useEffect(() => {
-		if (!dirty) setDraft(Object.fromEntries(FIELDS.map((name) => [name, info[name] ?? ""])));
-	}, [info, dirty]);
+	const [edited, setEdited] = useState<Record<string, string>>();
+	const draft = edited ?? Object.fromEntries(FIELDS.map((name) => [name, info[name] ?? ""]));
+	const dirty = edited !== undefined;
 	const save = async () => {
 		const body = Object.fromEntries(FIELDS.map((name) => [name, draft[name]?.trim() || null]));
 		const error = await send("PUT", "/api/memory/personal-info", body);
-		if (error === undefined) setDirty(false);
+		if (error === undefined) setEdited(undefined);
 		onSaved(error);
 	};
 	return (
@@ -60,10 +59,7 @@ function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: (err
 					<span className="muted">{LABELS[name]}</span>
 					<input
 						value={draft[name] ?? ""}
-						onChange={(event) => {
-							setDirty(true);
-							setDraft({ ...draft, [name]: event.target.value });
-						}}
+						onChange={(event) => setEdited({ ...draft, [name]: event.target.value })}
 					/>
 				</label>
 			))}
@@ -230,23 +226,12 @@ function WorkstreamCard({
 }
 
 export function MemoryPage() {
-	const [data, setData] = useState<MemoryData>();
+	const [data, memory] = useQuery<MemoryData>("/api/memory", { pollMs: 5000 });
 	const [error, setError] = useState<string>();
-
-	const load = useCallback(async () => {
-		const response = await fetch("/api/memory");
-		if (response.ok) setData((await response.json()) as MemoryData);
-	}, []);
-
-	useEffect(() => {
-		void load();
-		const timer = setInterval(load, 5000);
-		return () => clearInterval(timer);
-	}, [load]);
 
 	const changed = async (failure?: string) => {
 		setError(failure);
-		await load();
+		await memory.refresh();
 	};
 
 	if (data === undefined) return <div className="page" />;

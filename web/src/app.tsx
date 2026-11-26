@@ -1,38 +1,27 @@
-import { applyImmutable } from "@earendil-works/chord/delta";
-import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import {
-	type FormEvent,
-	type KeyboardEvent,
-	type RefObject,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
-import type { VaultSetup } from "../../src/agent/vault/types";
-import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import type { ApprovalCard } from "../../src/channels/web-socket";
 import { BrowserPage } from "./browser";
+import { chat, followLog } from "./chat-store";
 import { MemoryPage } from "./memory";
 import { SettingsPage } from "./settings";
+import { clock, query, store, useStore } from "./store";
 import { handleOf, VaultPage, VaultSetupCard } from "./vault";
 
-type Status = "connecting" | "open" | "offline";
-type Outgoing = { id: string; text: string };
 type Me = { email: string; telegramLinked: boolean };
 
+const me = query<Me | null>("/api/me", { fallback: null });
+const meWhileLinking = store(undefined, () => {
+	const timer = setInterval(() => void me.refresh(), 3000);
+	return () => clearInterval(timer);
+});
+
 export function App() {
-	const [me, setMe] = useState<Me | null>();
-	const refresh = useCallback(async () => {
-		const response = await fetch("/api/me");
-		setMe(response.ok ? ((await response.json()) as Me) : null);
-	}, []);
-	useEffect(() => {
-		void refresh();
-	}, [refresh]);
-	if (me === undefined) return null;
-	if (me === null) return <SignIn onSignedIn={refresh} />;
-	return <Chat me={me} refresh={refresh} />;
+	const current = useStore(me);
+	if (current === undefined) return null;
+	if (current === null) return <SignIn onSignedIn={me.refresh} />;
+	return <Chat me={current} />;
 }
 
 async function postJson(path: string, body: unknown): Promise<Response> {
@@ -110,29 +99,31 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
 type LinkCode = { code: string; url: string; username: string; expiresAt: number };
 
-function TelegramLink({ linked, refresh }: { linked: boolean; refresh: () => Promise<void> }) {
+function TelegramLink({ linked }: { linked: boolean }) {
 	const [link, setLink] = useState<LinkCode>();
-	useEffect(() => {
-		if (link === undefined || linked) return;
-		const timer = setInterval(() => {
-			if (Date.now() > link.expiresAt) setLink(undefined);
-			else void refresh();
-		}, 3000);
-		return () => clearInterval(timer);
-	}, [link, linked, refresh]);
-
 	if (linked) return <span className="status">Telegram linked</span>;
-	if (link === undefined) {
-		const start = async () => {
-			const response = await fetch("/api/telegram/link-code", { method: "POST" });
-			if (response.ok) setLink((await response.json()) as LinkCode);
-		};
-		return (
-			<button type="button" className="quiet" onClick={start}>
-				Link Telegram
-			</button>
-		);
-	}
+	const start = async () => {
+		const response = await fetch("/api/telegram/link-code", { method: "POST" });
+		if (response.ok) setLink((await response.json()) as LinkCode);
+	};
+	return link === undefined ? <LinkButton start={start} /> : <PendingLink link={link} start={start} />;
+}
+
+function LinkButton({ start }: { start: () => Promise<void> }) {
+	return (
+		<button type="button" className="quiet" onClick={start}>
+			Link Telegram
+		</button>
+	);
+}
+
+function PendingLink({ link, start }: { link: LinkCode; start: () => Promise<void> }) {
+	const expired = useStore(clock) > link.expiresAt;
+	return expired ? <LinkButton start={start} /> : <LinkCodeShown link={link} />;
+}
+
+function LinkCodeShown({ link }: { link: LinkCode }) {
+	useStore(meWhileLinking);
 	return (
 		<span className="status">
 			<a href={link.url} target="_blank" rel="noreferrer">
@@ -143,12 +134,8 @@ function TelegramLink({ linked, refresh }: { linked: boolean; refresh: () => Pro
 	);
 }
 
-function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
-	const [status, setStatus] = useState<Status>("connecting");
-	const [view, setView] = useState<ConversationView>();
-	const [approvals, setApprovals] = useState<ApprovalCard[]>([]);
-	const [setups, setSetups] = useState<VaultSetup[]>([]);
-	const [outbox, setOutbox] = useState<Outgoing[]>([]);
+function Chat({ me }: { me: Me }) {
+	const { status, view, approvals, setups, outbox: waiting } = useStore(chat);
 	const [draft, setDraft] = useState("");
 	const setupId = new URLSearchParams(location.search).get("setup");
 	const [page, setPage] = useState<"chat" | "memory" | "vault" | "browser" | "settings">(
@@ -160,54 +147,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					? "browser"
 					: "chat",
 	);
-	const socket = useRef<WebSocket>(undefined);
-	const outboxRef = useRef(outbox);
-	outboxRef.current = outbox;
-	const logRef = useRef<HTMLDivElement>(null);
-
-	useEffect(() => {
-		let retry = 0;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let stopped = false;
-		const connect = () => {
-			setStatus("connecting");
-			const ws = new WebSocket(
-				`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/chat`,
-			);
-			socket.current = ws;
-			ws.onopen = () => {
-				retry = 0;
-				setStatus("open");
-				for (const message of outboxRef.current) ws.send(frame(message));
-			};
-			ws.onmessage = (event) => {
-				const message = JSON.parse(event.data as string) as ServerFrame;
-				if (message.type === "approvals") setApprovals(message.approvals);
-				else if (message.type === "setups") setSetups(message.setups);
-				else if (message.type === "view") setView(message.view);
-				else setView((current) => applyImmutable(current, message.ops));
-				scrollToEnd(logRef);
-			};
-			ws.onclose = () => {
-				if (stopped) return;
-				setStatus("offline");
-				timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
-			};
-		};
-		connect();
-		return () => {
-			stopped = true;
-			clearTimeout(timer);
-			socket.current?.close();
-		};
-	}, []);
-
 	const entries = view?.entries ?? [];
-	const placed = new Set(entries.map(inboundOf).filter((id) => id !== undefined));
-	const waiting = outbox.filter((message) => !placed.has(`web:${message.id}`));
-	useEffect(() => {
-		if (waiting.length !== outbox.length) setOutbox(waiting);
-	}, [waiting, outbox]);
 
 	const live = view?.docs["pi.live"] as LiveState | undefined;
 	const streaming = live?.generation?.message?.content
@@ -218,15 +158,8 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 		event?.preventDefault();
 		const text = draft.trim();
 		if (text === "") return;
-		const message = { id: crypto.randomUUID(), text };
-		setOutbox((current) => [...current, message]);
+		chat.sendText(text);
 		setDraft("");
-		scrollToEnd(logRef);
-		if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(frame(message));
-	};
-	const decide = (approvalId: string, allow: boolean) => {
-		const decision: ClientFrame = { type: "decide", approvalId, allow };
-		socket.current?.send(JSON.stringify(decision));
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) send();
@@ -274,7 +207,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 						Settings
 					</button>
 				</nav>
-				<TelegramLink linked={me.telegramLinked} refresh={refresh} />
+				<TelegramLink linked={me.telegramLinked} />
 				<span className="status">
 					<span className={`dot ${status === "open" ? "open" : ""}`} />
 					{status === "open" ? "Connected" : status === "connecting" ? "Connecting" : "Offline, retrying"}
@@ -284,7 +217,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			{page === "vault" && <VaultPage setupId={setupId} />}
 			{page === "browser" && <BrowserPage />}
 			{page === "settings" && <SettingsPage />}
-			<div className="log" ref={logRef} hidden={page !== "chat"}>
+			<div className="log" ref={followLog} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
 				{entries.map((entry) => (
 					<Entry key={entry.id} entry={entry} />
@@ -303,7 +236,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					</p>
 				))}
 				{approvals.map((approval) => (
-					<Approval key={approval.id} approval={approval} decide={decide} />
+					<Approval key={approval.id} approval={approval} decide={chat.decide} />
 				))}
 				{setups.map((setup) => (
 					<VaultSetupCard key={setup.id} setup={setup} />
@@ -390,16 +323,4 @@ function Entry({ entry }: { entry: EntryRecord }) {
 			{viaTelegram && <span className="via">via Telegram</span>}
 		</p>
 	);
-}
-
-function inboundOf(entry: EntryRecord): string | undefined {
-	return (entry.data as MessageEntryData | undefined)?.inbound;
-}
-
-function scrollToEnd(log: RefObject<HTMLDivElement | null>): void {
-	requestAnimationFrame(() => log.current?.scrollTo({ top: log.current.scrollHeight }));
-}
-
-function frame(message: Outgoing): string {
-	return JSON.stringify({ type: "send", id: message.id, text: message.text } satisfies ClientFrame);
 }

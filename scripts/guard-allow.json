@@ -14,8 +14,8 @@
 		"src/channels/telegram.ts": 2,
 		"src/channels/web-socket.ts": 1,
 		"src/worker.ts": 1,
-		"web/src/app.tsx": 7,
-		"web/src/memory.tsx": 4
+		"web/src/app.tsx": 3,
+		"web/src/memory.tsx": 3
 	},
 	"migrations": {
 		"src/agent/db.ts#1": "d0b9adf2ef3469da",

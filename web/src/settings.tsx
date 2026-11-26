@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { GoogleLink } from "../../src/integrations/google-types";
+import { useQuery } from "./store";
 
 const LINK_ERRORS: Record<string, string> = {
 	SESSION_NOT_FRESH: "Sign out and in again, then unlink. Unlinking needs a sign-in from the last day.",
@@ -7,19 +8,11 @@ const LINK_ERRORS: Record<string, string> = {
 };
 
 export function SettingsPage() {
-	const [link, setLink] = useState<GoogleLink>();
+	const [link, google] = useQuery<GoogleLink>("/api/google");
 	const [error, setError] = useState<string | undefined>(() => {
 		const code = new URLSearchParams(location.search).get("error");
 		return code === null ? undefined : (LINK_ERRORS[code] ?? `Google linking failed: ${code}.`);
 	});
-
-	const load = useCallback(async () => {
-		const response = await fetch("/api/google");
-		if (response.ok) setLink(await response.json());
-	}, []);
-	useEffect(() => {
-		void load();
-	}, [load]);
 
 	const connect = async () => {
 		const response = await fetch("/api/auth/link-social", {
@@ -42,7 +35,7 @@ export function SettingsPage() {
 		setError(
 			response.ok ? undefined : (LINK_ERRORS[body.code ?? ""] ?? `Unlink failed (${response.status}).`),
 		);
-		await load();
+		await google.refresh();
 	};
 
 	return (
