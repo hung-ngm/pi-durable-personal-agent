@@ -498,6 +498,12 @@ export class UserAgent extends DurableObject<Env> {
 			{ status: "cancelled", message: "The owner stopped this task.", images: [] },
 			this.now(),
 		);
+		for (const approval of await pendingApprovals(this.#db)) {
+			const parked = await this.#harness.getTask(approval.taskId, context);
+			if (parked?.conversationId !== task.conversationId) continue;
+			const closed = await closeApproval(this.#db, approval.id, approval.hash, "cancelled", this.now());
+			if (closed !== undefined) await this.#approvalClosed(closed);
+		}
 		const worker = await this.#harness.conversation(task.conversationId, context);
 		await worker?.abort(context);
 		await closeTaskBrowsers(this.#deps, taskId);
