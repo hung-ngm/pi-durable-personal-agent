@@ -458,6 +458,10 @@ export class UserAgent extends DurableObject<Env> {
 		});
 	}
 
+	async kernelSpike(): Promise<Record<string, unknown>[]> {
+		return kernelSpike(this.env.KERNEL_API_KEY);
+	}
+
 	async memory(): Promise<Memory> {
 		return readMemory(this.#db);
 	}
@@ -554,10 +558,6 @@ export class UserAgent extends DurableObject<Env> {
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade") !== "websocket")
 			return new Response("Expected a WebSocket", { status: 426 });
-		if (this.ctx.storage.kv.get("kernel-spike-3") === undefined && !this.devTools()) {
-			this.ctx.storage.kv.put("kernel-spike-3", "started");
-			this.ctx.waitUntil(kernelSpike(this.env.KERNEL_API_KEY));
-		}
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
 		await this.#watch(server);
