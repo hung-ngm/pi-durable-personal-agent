@@ -88,7 +88,7 @@ Pin every version exactly.
 - The worker writes Playwright code first, uses actions on accessibility refs second, and uses mouse, keyboard, and screenshots last.
 - The agent uses web search and page fetch before the browser, and never uses the browser for general search.
 - Logins persist between tasks in one browser profile per user. Browsers are read-only on the profile by default, so tasks run in parallel. A sign-in uses the one browser that may save, deleted when the sign-in is done.
-- In web chat, each browser task that is running or still holds an open browser is a card in the conversation. The card shows the live browser. The owner can watch, go full screen, take over to click and type in it, hand back, and stop the task.
+- In web chat, each browser task that is running or still holds an open browser is a card in the conversation. The card shows the live browser, and opens on its own when the browser opens or the task starts waiting. The owner can watch, go full screen, take over to click and type in it, hand back, and stop the task.
 - The agent asks the owner to take over only for a CAPTCHA, 3-D Secure, a passkey, or a push approval, and only after one wait for Kernel's CAPTCHA solver. Never for typing a password. A missing login is a vault setup request. A one-time code is a question in chat.
 - A message sent during a task waits until the task ends.
 - The worker fills a vault secret into the form that holds the focused control. The server fills only when the origin of the frame that receives the secret is on its allowlist.
@@ -115,6 +115,7 @@ Pin every version exactly.
 
 - One `UserAgent` Durable Object owns all state for its user. D1 holds only the Better Auth tables and the Telegram link.
 - Build the tool registry inside the Durable Object, never at module scope.
+- A deploy resets every Durable Object onto the new code (`code_update_strategy: immediate`), so the Worker and the objects never run different versions.
 - Drive long work with alarms and Pi wake-ups. Do not wait in memory.
 - Use the incoming message id as the Pi `requestId`. For Telegram it is the `update_id`.
 - Give every outgoing side effect an `api.memo` key. Write an intent row before the call.
