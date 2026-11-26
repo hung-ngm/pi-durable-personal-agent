@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { BrowserTask } from "../../src/agent/browser/tasks";
+import { useQuery } from "./store";
 
 const POLL_MS = 3000;
 
@@ -12,18 +13,9 @@ async function post(path: string, taskId: string): Promise<Response> {
 }
 
 export function BrowserPage() {
-	const [tasks, setTasks] = useState<BrowserTask[]>();
+	const [tasks, browser] = useQuery<BrowserTask[]>("/api/browser", { pollMs: POLL_MS });
+	const load = browser.refresh;
 	const [error, setError] = useState<string>();
-
-	const load = useCallback(async () => {
-		const response = await fetch("/api/browser");
-		if (response.ok) setTasks(await response.json());
-	}, []);
-	useEffect(() => {
-		void load();
-		const timer = setInterval(() => void load(), POLL_MS);
-		return () => clearInterval(timer);
-	}, [load]);
 
 	const takeOver = async (task: BrowserTask) => {
 		setError(undefined);

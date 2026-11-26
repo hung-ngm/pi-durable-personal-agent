@@ -1,5 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import type { VaultItem, VaultKind, VaultSetup } from "../../src/agent/vault/types";
+import { useQuery } from "./store";
 
 const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
 const KINDS: VaultKind[] = ["login", "card", "note"];
@@ -169,28 +170,26 @@ export function VaultSetupCard({ setup }: { setup: VaultSetup }) {
 	return <VaultForm setup={setup} onSaved={() => undefined} onDismiss={() => void dismiss(setup.id)} />;
 }
 
+function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Promise<void> }) {
+	const [setup, request] = useQuery<VaultSetup | null>(`/api/vault/setups/${encodeURIComponent(setupId)}`, {
+		fallback: null,
+	});
+	if (setup === undefined) return null;
+	if (setup === null) return <p className="empty">This request is already closed.</p>;
+	return (
+		<VaultForm
+			setup={setup}
+			onSaved={onSaved}
+			onDismiss={() => void dismiss(setup.id).then(request.refresh)}
+		/>
+	);
+}
+
 export function VaultPage({ setupId }: { setupId: string | null }) {
-	const [items, setItems] = useState<VaultItem[]>();
-	const [setup, setSetup] = useState<VaultSetup | null>();
+	const [items, vault] = useQuery<VaultItem[]>("/api/vault");
 	const [adding, setAdding] = useState(0);
 	const [error, setError] = useState<string>();
-
-	const load = useCallback(async () => {
-		const response = await fetch("/api/vault");
-		if (!response.ok) return;
-		const listed: VaultItem[] = await response.json();
-		setItems(listed);
-	}, []);
-	useEffect(() => {
-		void load();
-	}, [load]);
-	useEffect(() => {
-		if (setupId === null) return;
-		void fetch(`/api/vault/setups/${encodeURIComponent(setupId)}`).then(async (response) => {
-			const found: VaultSetup | null = response.ok ? await response.json() : null;
-			setSetup(found);
-		});
-	}, [setupId]);
+	const load = vault.refresh;
 
 	const remove = async (name: string) => {
 		const response = await fetch(`/api/vault/items/${encodeURIComponent(name)}`, { method: "DELETE" });
@@ -204,14 +203,7 @@ export function VaultPage({ setupId }: { setupId: string | null }) {
 			{setupId !== null && (
 				<section>
 					<h2>Requested by the agent</h2>
-					{setup === null && <p className="empty">This request is already closed.</p>}
-					{setup && (
-						<VaultForm
-							setup={setup}
-							onSaved={load}
-							onDismiss={() => void dismiss(setup.id).then(() => setSetup(null))}
-						/>
-					)}
+					<SetupRequest setupId={setupId} onSaved={load} />
 				</section>
 			)}
 			<section>

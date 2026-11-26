@@ -9,6 +9,7 @@ const STEP_LABEL = /(^|_)[sS]\d+[a-z]?(_|$)|^[sS]\d+[a-z]?[A-Z]/;
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
 const D1_MIGRATIONS = "migrations";
+const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -353,6 +354,11 @@ function check(file: string): Violation[] {
 							? `${site.what} is not allowed in src/. ${site.why}`
 							: `${site.what} belongs in ${site.only.join(", ")}. ${site.why}`,
 					);
+		if (file.startsWith("web/src/") && ts.isIdentifier(node) && EFFECT_HOOKS.has(node.text))
+			report(
+				node.getStart(source),
+				`${node.text} is banned (D32). Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler.`,
+			);
 		if (shipped && isCast(node)) casts += 1;
 	});
 
