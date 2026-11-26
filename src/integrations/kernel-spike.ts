@@ -51,7 +51,9 @@ export async function kernelSpike(apiKey: string): Promise<Line[]> {
 
 		const snapshot = await execute(control, "return await page.ariaSnapshot({ mode: 'ai' });");
 		const tree = String(snapshot.value?.result ?? "");
-		const ref = /\[ref=(e\d+)\]/.exec(tree.split("\n").find((line) => line.includes("link")) ?? tree)?.[1];
+		const ref = /\[ref=([a-z0-9]+)\]/.exec(
+			tree.split("\n").find((line) => line.includes("paragraph")) ?? tree,
+		)?.[1];
 		log("snapshot", { ms: snapshot.ms, error: snapshot.error, ref, tree: tree.slice(0, 600) });
 		if (ref !== undefined) {
 			const resolve = (label: string) =>
