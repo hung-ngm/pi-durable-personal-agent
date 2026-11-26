@@ -16,6 +16,7 @@
 		"AI_GATEWAY_ACCOUNT_ID": "4dd3eeb8b05f9d857a2dc1f301432671",
 		"AI_GATEWAY_ID": "default",
 		"MODEL": "claude-opus-5-5",
+		"BROWSER_MODEL": "",
 		"EMAIL_FROM": "agent@pidurableagent.app"
 	},
 	"durable_objects": {

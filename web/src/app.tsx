@@ -12,6 +12,7 @@ import {
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { VaultSetup } from "../../src/agent/vault/types";
 import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import { BrowserPage } from "./browser";
 import { MemoryPage } from "./memory";
 import { SettingsPage } from "./settings";
 import { handleOf, VaultPage, VaultSetupCard } from "./vault";
@@ -150,8 +151,14 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 	const [outbox, setOutbox] = useState<Outgoing[]>([]);
 	const [draft, setDraft] = useState("");
 	const setupId = new URLSearchParams(location.search).get("setup");
-	const [page, setPage] = useState<"chat" | "memory" | "vault" | "settings">(
-		setupId !== null ? "vault" : location.pathname === "/settings" ? "settings" : "chat",
+	const [page, setPage] = useState<"chat" | "memory" | "vault" | "browser" | "settings">(
+		setupId !== null
+			? "vault"
+			: location.pathname === "/settings"
+				? "settings"
+				: location.pathname === "/browser"
+					? "browser"
+					: "chat",
 	);
 	const socket = useRef<WebSocket>(undefined);
 	const outboxRef = useRef(outbox);
@@ -254,6 +261,13 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 					</button>
 					<button
 						type="button"
+						className={page === "browser" ? "tab active" : "tab"}
+						onClick={() => setPage("browser")}
+					>
+						Browser
+					</button>
+					<button
+						type="button"
 						className={page === "settings" ? "tab active" : "tab"}
 						onClick={() => setPage("settings")}
 					>
@@ -268,6 +282,7 @@ function Chat({ me, refresh }: { me: Me; refresh: () => Promise<void> }) {
 			</header>
 			{page === "memory" && <MemoryPage />}
 			{page === "vault" && <VaultPage setupId={setupId} />}
+			{page === "browser" && <BrowserPage />}
 			{page === "settings" && <SettingsPage />}
 			<div className="log" ref={logRef} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}

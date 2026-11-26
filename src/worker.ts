@@ -107,6 +107,27 @@ async function vault(request: Request, path: string, agent: DurableObjectStub<Us
 	return new Response("Not found", { status: 404 });
 }
 
+const TASK_ID_PATTERN = /^[A-Za-z0-9-]{1,100}$/;
+
+async function browser(
+	request: Request,
+	path: string,
+	agent: DurableObjectStub<UserAgent>,
+): Promise<Response> {
+	if (path === "/api/browser" && request.method === "GET") return Response.json(await agent.browserTasks());
+	if (request.method !== "POST") return new Response("Not found", { status: 404 });
+	const { taskId } = await readJsonObject(request);
+	if (typeof taskId !== "string" || !TASK_ID_PATTERN.test(taskId))
+		return Response.json({ error: "taskId: expected a browser task id" }, { status: 400 });
+	if (path === "/api/browser/live-view") {
+		const minted = await agent.browserLiveView(taskId);
+		return "url" in minted ? Response.json(minted) : Response.json(minted, { status: 409 });
+	}
+	if (path === "/api/browser/stop")
+		return new Response(null, { status: (await agent.stopBrowserTask(taskId)) ? 204 : 404 });
+	return new Response("Not found", { status: 404 });
+}
+
 async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return unauthorized();
 	const body: unknown = await request.json().catch(() => null);
@@ -203,6 +224,11 @@ export default {
 			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
 				return new Response("Forbidden", { status: 403 });
 			return vault(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
+		}
+		if (url.pathname === "/api/browser" || url.pathname.startsWith("/api/browser/")) {
+			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
+				return new Response("Forbidden", { status: 403 });
+			return browser(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
 		}
 		if (url.pathname === "/api/chat") {
 			const origin = request.headers.get("Origin");

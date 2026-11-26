@@ -14,6 +14,7 @@ import { decisionData, telegramClient } from "../channels/telegram";
 import { type ApprovalCard, parseClientFrame, serverFrame } from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
+import { kernelClient } from "../integrations/kernel";
 import { type Actor, signalAs } from "./actor";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import {
@@ -26,9 +27,12 @@ import {
 } from "./approvals/approvals";
 import { Decision } from "./approvals/gate";
 import { settleAudit, startAudit } from "./audit";
+import { openSessions } from "./browser/sessions";
+import { type BrowserTask, completeTask, getTask, listTasks } from "./browser/tasks";
 import { type Db, openDb } from "./db";
 import {
 	type AgentDeps,
+	browserModel,
 	buildRegistry,
 	devToolsEnabled,
 	gatewayModels,
@@ -62,6 +66,7 @@ import {
 	runRequestId,
 } from "./routines/routines";
 import { Answer } from "./tools/owner";
+import { closeTaskBrowsers } from "./tools/run-browser";
 import { dismissSetup, pendingSetup, pendingSetups, type SetupRow } from "./vault/setups";
 import { type AddResult, type AddVaultItem, handle, type VaultItem, type VaultSetup } from "./vault/types";
 import { Vault } from "./vault/vault";
@@ -79,6 +84,15 @@ const CLOSED_LABEL: Record<Approval["status"], string> = {
 };
 
 const APPROVAL_CUT = 3000;
+
+const LIVE_VIEW_SECONDS = 600;
+const BROWSER_TASK_LIMIT = 20;
+
+async function profileName(userId: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
+	const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	return `pda-${hex.slice(0, 40)}`;
+}
 
 function approvalText(approval: Approval): string {
 	const args =
@@ -115,6 +129,7 @@ export class UserAgent extends DurableObject<Env> {
 	#vault!: Vault;
 	#access!: ModelAccess;
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
+	#deps!: AgentDeps;
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -174,8 +189,12 @@ export class UserAgent extends DurableObject<Env> {
 			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 			web: exaClient(this.env),
 			google: googleClient(this.env, this.#ownerId),
+			browsers: kernelClient(this.env),
+			browserProfile: await profileName(this.#ownerId),
+			browserModel: browserModel(this.env, this.#access),
 			devTools: this.devTools(),
 		};
+		this.#deps = deps;
 		const { registry, toolsFor } = buildRegistry(deps);
 		this.#toolsFor = toolsFor;
 		this.#harness = await Harness.open(
@@ -455,6 +474,34 @@ export class UserAgent extends DurableObject<Env> {
 			chatId: inbound.chatId,
 			entry: { inbound: inbound.id, channel: inbound.channel },
 		});
+	}
+
+	async browserTasks(): Promise<BrowserTask[]> {
+		return listTasks(this.#db, BROWSER_TASK_LIMIT);
+	}
+
+	async browserLiveView(taskId: string): Promise<{ url: string } | { error: string }> {
+		const task = await getTask(this.#db, taskId);
+		if (task?.status !== "running") return { error: "This task is not running." };
+		const [session] = await openSessions(this.#db, taskId);
+		if (session === undefined) return { error: "This task has no open browser." };
+		const minted = await this.#deps.browsers.liveView(session.id, LIVE_VIEW_SECONDS);
+		return minted.ok ? { url: minted.value } : { error: "Kernel did not open a live view. Try again." };
+	}
+
+	async stopBrowserTask(taskId: string): Promise<boolean> {
+		const task = await getTask(this.#db, taskId);
+		if (task === undefined) return false;
+		await completeTask(
+			this.#db,
+			taskId,
+			{ status: "cancelled", message: "The owner stopped this task.", images: [] },
+			this.now(),
+		);
+		const worker = await this.#harness.conversation(task.conversationId, context);
+		await worker?.abort(context);
+		await closeTaskBrowsers(this.#deps, taskId);
+		return true;
 	}
 
 	async memory(): Promise<Memory> {

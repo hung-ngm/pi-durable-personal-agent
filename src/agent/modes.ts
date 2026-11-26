@@ -1,4 +1,4 @@
-export type Mode = "chat" | "routine";
+export type Mode = "chat" | "routine" | "browser";
 
 export type MemorySection = "personal_info" | "profile" | "workstreams";
 
@@ -30,7 +30,10 @@ const SHARED_TOOLS = [
 	"calendar_check_availability",
 	"calendar_create_event",
 	"contacts_search",
+	"run_browser",
 ];
+
+const BROWSER_TOOLS = ["manage_browsers", "playwright_execute", "request_approval", "complete_browser_task"];
 
 export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly MemorySection[] }> = {
 	chat: {
@@ -38,4 +41,5 @@ export const MODES: Record<Mode, { tools: readonly string[]; sections: readonly 
 		sections: ["personal_info", "profile", "workstreams"],
 	},
 	routine: { tools: SHARED_TOOLS, sections: ["personal_info", "profile"] },
+	browser: { tools: BROWSER_TOOLS, sections: ["personal_info"] },
 };
