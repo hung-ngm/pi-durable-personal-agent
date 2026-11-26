@@ -2,8 +2,6 @@ import Kernel from "@onkernel/sdk";
 
 type Line = Record<string, unknown>;
 
-const log = (step: string, fields: Line) => console.log(JSON.stringify({ spike: "kernel", step, ...fields }));
-
 async function timed<T>(run: () => Promise<T>): Promise<{ ms: number; value?: T; error?: string }> {
 	const started = performance.now();
 	try {
@@ -17,7 +15,12 @@ async function timed<T>(run: () => Promise<T>): Promise<{ ms: number; value?: T;
 	}
 }
 
-export async function kernelSpike(apiKey: string): Promise<void> {
+export async function kernelSpike(apiKey: string): Promise<Line[]> {
+	const lines: Line[] = [];
+	const log = (step: string, fields: Line) => {
+		lines.push({ step, ...fields });
+		console.log(JSON.stringify({ spike: "kernel", step, ...fields }));
+	};
 	const routed = new Kernel({ apiKey, maxRetries: 0 });
 	const created = await timed(() =>
 		routed.browsers.create({ stealth: true, headless: false, timeout_seconds: 30 }),
@@ -28,7 +31,7 @@ export async function kernelSpike(apiKey: string): Promise<void> {
 		baseUrl: created.value?.base_url?.replace(/\?.*/, ""),
 	});
 	const id = created.value?.session_id;
-	if (id === undefined) return;
+	if (id === undefined) return lines;
 	try {
 		const execute = (client: Kernel, code: string) =>
 			timed(() => client.browsers.playwright.execute(id, { code, timeout_sec: 20 }, { maxRetries: 0 }));
@@ -86,4 +89,5 @@ export async function kernelSpike(apiKey: string): Promise<void> {
 		const deleted = await timed(() => routed.browsers.deleteByID(id));
 		log("delete", { ms: deleted.ms, error: deleted.error });
 	}
+	return lines;
 }
