@@ -30,6 +30,7 @@
 		"@earendil-works/pi-ai": "1.6.0",
 		"@earendil-works/pi-durable": "1.6.0",
 		"@earendil-works/pi-schema": "1.6.0",
+		"@onkernel/sdk": "0.154.0",
 		"better-auth": "1.7.28",
 		"react": "19.2.9",
 		"react-dom": "19.2.9"

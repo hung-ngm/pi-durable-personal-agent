@@ -54,7 +54,7 @@
 			}
 		},
 		{
-			"includes": ["src/agent/tool-timing.ts"],
+			"includes": ["src/agent/tool-timing.ts", "src/integrations/kernel-spike.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {
