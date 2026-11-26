@@ -19,14 +19,16 @@ A failed Prod check stops all other work. Roll back with `wrangler rollback` onl
 S0 to S6                                   done (S5 and S6 await the owner's review)
  └─ S5 approvals + audit
      ├─ S6 vault
-     │   ├─ S8 browser                     review-gated
+     │   ├─ S8 browser
+     │   │   S8a worker and run_browser (review-gated) ─ S8b ref tools ─ S8c vault autofill
+     │   │                                         └─ S8d images (review-gated)
      │   └─ S9 sandbox
      └─ S7 web and Google tools
          S7a web tools ─ S7b Google link and read tools ─ S7c Google write tools
 S10 activity page, README, deploy button   after S5 to S9
 ```
 
-S7, S8, and S9 touch disjoint files and can run in parallel. S7a, S7b, and S7c land in that order. A review-gated step deploys like any other, and the next step waits for the owner's review of the production result.
+S8 and S9 can run in parallel. They share four files, `src/agent/modes.ts`, `src/agent/approvals/policy.ts`, `src/agent/db.ts`, and `scripts/guard.ts`, and each adds only its own entries there. S8a, S8b, and S8c land in that order. S8d needs only S8a.
 
 ## Decisions for the steps left
 
@@ -35,7 +37,7 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | # | Decision | Why | Rejected |
 | --- | --- | --- | --- |
 | D6 | One `audit` table is both the audit log and the side-effect intent log. A row is inserted as `started` before the call. A `started` row found again for the same memo key means a crash mid-call, and it becomes `outcome_unknown`. | The audit row and the intent row are the same fact. | Two tables that must stay in sync. |
-| D8 | The model gets structured browser actions (navigate, snapshot, click, type, submit, fill_from_vault, screenshot), run through Kernel's HTTPS `playwright.execute`. | Arbitrary code cannot be classified as risky. An open CDP socket pins the DO and keeps the browser billing. | `@onkernel/browser-loop`. It needs Node and `sharp`. |
+| D8 | The browser worker gets OpenInstinct's tools: `playwright_execute` with model-written code first, the ref tools second, and `computer_action` last. Every one runs over Kernel's HTTPS API. | The owner wants the browser to work as OpenInstinct's does. Model-written Playwright code finishes a page in one call where fixed actions take several. | Fixed actions only, with a submit classifier in code. It was the earlier D8, and it gave a code-level guard that this design gives up. `@onkernel/browser-loop`, which needs Node and `sharp`. |
 | D9 | Vault values never enter the sandbox. Sandbox code sends the handle in a request header, and the outbound Worker swaps in the value only for an origin on that secret's allowlist. It runs `mask()` over the headers and body of the response to a swapped request. | A vault secret must never appear in the sandbox. A host that echoes request headers would otherwise put the value in stdout, `/workspace`, and the R2 backup. | Secrets as sandbox environment variables. |
 | D10 | A new sandbox host is approved through a gated tool, `sandbox_allow_host`. Egress to an unknown host fails fast with 403. | One approval mechanism. | Holding the outbound request open until the owner answers. |
 | D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2. | Container snapshots expire after 30 days and never pick up a new image. | Snapshots as the only durable layer. |
@@ -47,8 +49,15 @@ The numbers match earlier commits. Rows for built decisions are gone.
 | D21 | `gmail_send` and `calendar_create_event` are `"approve"`. `gmail_create_draft` and `web_fetch` are `"audit"`. Every other S7 tool reads only and has no `POLICY` entry. Chat and routine conversations get the same S7 tools. | OpenInstinct has no gate, so it gives scheduled runs read-only Google tools. Our gate asks the owner, so a routine can ask to send. A draft lets a routine prepare mail overnight without an approval that expires. `web_fetch` can carry model-readable text to any host, so it leaves a trail. | Read-only routines. Approving drafts. |
 | D22 | Each Google write takes its id from `api.memo`. The calendar event id is 32 hex characters, and a 409 on insert means the event exists, so the tool fetches it. The Gmail `Message-ID` is `<pda-{id}@{EMAIL_FROM domain}>`, which Gmail replaces on send (S7c). Both tools keep `replay: "unsafe"`. | OpenInstinct derives the same ids from `session:callId`. `api.memo` is this repository's form of that key. | `replay: "safe"` for the calendar tool. A rerun passes the gate again, and that path is unproven. |
 | D23 | A Telegram approval message carries buttons only when it shows every argument. Above the 3,000-character cut it carries a link to the web card and no buttons. | An approval covers the exact action the owner saw. A long email body is cut today, and the buttons still work. | A cap on the email body. |
+| D24 | A browser worker does the browsing, in its own conversation and on its own model. The coordinator reaches it only through `run_browser`, and only the coordinator talks to the owner. | OpenInstinct's design. Snapshots and scripts stay out of the chat context, a task can continue under its `taskId`, and the worker's tool list holds no way to message anyone. | Browser tools on the main agent. |
+| D25 | Browsers are read-only on the owner's profile by default. A login needs a writer created with `save_changes: true`, one at a time, deleted after sign-in. | OpenInstinct's rule. Kernel replaces the whole profile on each save, and the last save wins. Read-only browsers let a routine and a chat task run at once. | One browser at a time for the whole Durable Object. |
+| D26 | `src/integrations/kernel.ts` uses `@onkernel/sdk@0.154.0`, as SPEC says, with `maxRetries: 0` on `playwright.execute` and `computer.batch`. | OpenInstinct's calls port almost line for line. S1 proved that the SDK bundles and runs in a Durable Object. | Raw `fetch`. It was right for seven endpoints and is not for the fifteen that the worker's tools use. |
+| D27 | `fill_from_vault` runs OpenInstinct's steps inside `playwright.execute` scripts: classify the form, check the frame origin, tag the inputs, write from the frame. Browsers are created without telemetry. | The origin check and the write happen in one frame. Kernel stores script text only when telemetry is on. | OpenInstinct's CDP socket from the server, which pins the Durable Object. Kernel's vault `fill` API, which keeps a second copy of each secret and has no destination allowlist. |
+| D28 | The worker calls `request_approval` before a purchase, a message to another person, a destructive change, or another consequential action. The tool is `"approve"` in `POLICY`, so the existing gate, cards, expiry, and audit apply. The worker decides when to call it. | OpenInstinct's rule, with the owner's tap in place of a chat reply. Model-written code cannot be classified in code, so the prompt carries the rule, as it does in OpenInstinct. | A submit classifier with a server-read preview. It fits fixed actions only. Passing the authorization as text through the coordinator, which gives no tap and no audit row. |
+| D29 | Routine steps need no tap: a search, a login with a vault secret, a form that changes nothing outside the task. | OpenInstinct's coordinator works on routine, reversible steps without asking. D13 already lets a routine log in unattended. | A tap for every form submit, as SPEC read before. |
+| D30 | The model never sees a Kernel live view URL. It sends the owner `${appUrl}/browser`. That page mints a `control` URL with a 10-minute lifetime after it checks the owner's session. | A Kernel live view URL cannot be revoked, so it is a credential. A URL in a tool result stays in history and in Telegram. The vault setup link works the same way. | OpenInstinct returns the URL to the coordinator, which passes it to the user. |
 
-New DO tables: `browser_sessions`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
+New DO tables: `browser_tasks`, `browser_sessions`, `browser_images`, `sandbox_sessions`, `sandbox_hosts`. Each one is a new entry in `MIGRATIONS`.
 
 **Risky tool flow.** A new risky tool needs only a `POLICY` entry in `src/agent/approvals/policy.ts`: `"approve"` gates it on the owner, and `"audit"` only records it. `approvalGate` in `src/agent/approvals/gate.ts` does the rest. It keys the approval and the `Decision` signal on the SHA-256 of canonical `{tool, args}`, memoizes a 30-minute deadline, notifies the owner on the web card and in Telegram, and blocks a denied or expired call. It is installed last in `buildRegistry`, so no later hook can rewrite arguments. A decision reaches `UserAgent.receive` as `{ kind: "decision" }` and goes through `signalAs`, the only caller of `harness.signal()` that `scripts/guard.ts` allows.
 
@@ -172,14 +181,164 @@ Gmail replaces the `Message-ID` header of a message sent through the API with it
 
 Review: the owner approved the email card and the event card on 2026-11-26, as canonical JSON. D21 stands, so routines can ask to send.
 
-### S8. Browser (review-gated)
+### S8. Browser
 
-- [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/tools/browser.ts`, `web/` (live view link).
-- [ ] Change: one Kernel profile per owner and the D8 actions. Submit and purchase are risky. `fill_from_vault` takes a handle and the origin the model expects. The server reads the origin of the focused frame, requires it to equal that argument, and calls `openSecret` with the `browser` sink (D12, D14). The fill script checks `self.origin` again before it writes. Every input in the filled form is tagged, masked in every screenshot, and left out of every snapshot, as are password inputs. A live view link lets the owner take over.
-- [ ] Unit: with Kernel faked at `fetch`, autofill refuses an origin off the allowlist and a frame whose origin differs from the page's. A snapshot of a filled form holds no value. A screenshot request carries the mask style whenever a filled field exists. Submit pauses for approval, and a click on a plain link does not.
-- [ ] Live: log in to a test site with a vault login, close the session, start a new task, and confirm the login persisted. Open the live view.
-- [ ] Perf: one action round trip, failing above 2x the baseline.
-- [ ] README limit: submit detection classifies the target element on the host. It is a guard, not a proof.
+S8 ports OpenInstinct's browser design: `refs/OpenInstinct/agent/tools/run_browser.ts`, `agent/subagents/browser-agent/`, and `agent/instructions/content/worker-coordination.md`. The main agent is the coordinator. It gives one bounded assignment to a browser worker and reads back a structured result. Only the worker has browser tools, and the worker never messages the owner.
+
+```
+owner ─ chat or routine conversation (coordinator)
+           └─ run_browser({ message, taskId? })          parks until the worker settles
+                 └─ worker conversation, mode "browser"   one per taskId, keeps its context
+                       ├─ manage_browsers, playwright_execute, browser_*, computer_action
+                       ├─ vault_list, fill_from_vault
+                       ├─ capture_browser_image ─> R2 ─> /artifacts/:id
+                       ├─ request_approval ─> approval gate ─> owner
+                       └─ complete_browser_task({ status, message, images })
+```
+
+The coordinator's tool:
+
+| Tool | Arguments | Result | Risk |
+| --- | --- | --- | --- |
+| `run_browser` | `message`, `taskId?` | `taskId`, `status` (`success` or `failure`), `message`, and up to 4 `images` | none |
+
+The worker's tools, with OpenInstinct's names, arguments, and limits:
+
+| Tool | Arguments | Backend | Risk |
+| --- | --- | --- | --- |
+| `manage_browsers` | `action` (`create`, `update`, `list`, `get`, `delete`), `save_changes?`, `session_id?`, `start_url?`, `timeout_seconds?` 900 to 259,200, `viewport_width?`, `viewport_height?` | Kernel browsers and the owner's profile | audit for `create` |
+| `playwright_execute` | `session_id`, `code`, `timeout_sec` up to 20 | Kernel `playwright.execute` | none |
+| `browser_snapshot` | `session_id`, `ref?` | accessibility tree with refs | none |
+| `browser_text` | `session_id`, `ref?` | page text | none |
+| `browser_find` | `session_id`, a text or role query | matching refs | none |
+| `browser_wait_for` | `session_id`, a text, URL, title, value, or element condition | waits, then reports | none |
+| `browser_act` | `session_id`, 1 to 8 ref steps | runs the steps within 8 seconds, returns the next state cut to 4,000 characters | none |
+| `computer_action` | `session_id`, 1 to 20 actions: `click_mouse`, `move_mouse`, `type_text`, `press_key`, `scroll`, `drag_mouse`, `set_cursor`, `sleep` up to 2,000 ms, `write_clipboard`, `read_clipboard`, `screenshot`, `get_mouse_position` | Kernel computer controls | none |
+| `capture_browser_image` | `session_id`, `label`, `source` (`viewport`, `full_page`, `element`, `image_resource`) | a private image in R2 | none |
+| `vault_list` | none | the tool S6 built. OpenInstinct calls it `list_vault`. | none |
+| `fill_from_vault` | `browserSessionId`, `handle` | fills the form that holds the focused control. Returns `filledClaims`, `kind`, `origin`, `success`. | audit |
+| `request_approval` | `site`, `action`, `details`, `total?` | parks on the owner's decision | approve |
+| `complete_browser_task` | `status`, `message`, `images` up to 4 | ends the assignment | none |
+
+OpenInstinct takes the five `browser_*` tools and `playwright_execute` from `@onkernel/browser-loop`, which needs Node, `sharp`, and a CDP socket. S8 writes them again as fixed scripts sent through `playwright.execute`. Refs come from `page.ariaSnapshot({ mode: "ai" })`, and a later call finds the element with `page.locator("aria-ref=...")`. S8b copies the argument schemas from the `@onkernel/browser-loop@0.12.0` tool declarations.
+
+S8 keeps five differences from OpenInstinct. Each one is already built or is forced by the platform.
+
+| Topic | OpenInstinct | S8 | Why |
+| --- | --- | --- | --- |
+| Consequential actions | The worker stops and reports. The coordinator asks in chat and resumes the worker with the authorization as text. | The worker calls `request_approval`, and the owner taps **Approve** or **Deny**. | SPEC requires a tap that covers the exact action. The gate and its cards exist. |
+| Vault origins | One saved origin per login. A card fills on any origin. | The D14 allowlist for every kind. | S6 built it. |
+| Autofill transport | A CDP socket from the server. | The same steps inside one `playwright.execute` script (D27). | A socket pins the Durable Object. |
+| Live view | The Kernel URL passes through both models to the user. | The worker reports that takeover is needed. The coordinator sends `${appUrl}/browser` (D30). | The URL cannot be revoked. |
+| A message during a task | The coordinator stays free and can cancel the worker. | The message waits until the worker settles. The owner stops a task with **Stop** on the Browser tab. | D18. A parked tool call keeps its conversation busy. |
+
+S8 leaves out `fill_from_link`, the address and contact vault kinds, and the per-event trace timeline. Personal Info covers names and addresses, and the worker recalls it.
+
+Rules:
+
+- A worker conversation is an ordinary conversation that a `browser_tasks` row points to, as a routine's conversation is. `modeOf` returns `"browser"` for it. `MODES.browser` lists the worker tools and recalls only Personal Info. `run_browser` leaves the `chat` and `routine` lists unchanged otherwise, and no browser tool is in them.
+- `run_browser` creates the row and the conversation on its first call, submits `message` with `notify`, and parks on `SubmissionSettled`. A call with a known `taskId` submits to the same conversation, so the worker keeps its context and its browser. The tool is `replay: "safe"`, and the request id is `browser:{tool task id}`.
+- The result is the row that `complete_browser_task` wrote. A worker that settles without it gives `failure` with its final text. A `message` must start with `Task:` and at most 10 words, which becomes the row's title.
+- The worker runs on `BROWSER_MODEL`, which defaults to `MODEL`. OpenInstinct uses a smaller model for the worker.
+- Browsers start read-only on the owner's profile, so tasks can run in parallel. A login needs a browser created with `save_changes: true`. One such writer exists at a time, enforced by a partial unique index on `browser_sessions`, with Kernel's list of active browsers as the check for orphans. The worker deletes the writer after sign-in, and the delete saves the profile.
+- Every tool that takes a session id first checks that `browser_sessions` holds it for this worker's task.
+- Every browser is created with `stealth: true`, headful, with no telemetry. The page URL in each tool result gives the visited domains for the task row.
+- Every text result goes through `untrusted(origin, text)`. `maskExtension` replaces vault values in tool output with their handles.
+- `fill_from_vault` reads the origin of the frame that holds the focused control and calls `openSecret(name, { kind: "browser", origin })`. A login needs a writable browser. The fill tags every input in the form with `data-vault-secret`. Every screenshot, from `computer_action` or `capture_browser_image`, runs between two scripts that add and remove a style that hides `[data-vault-secret]` and password inputs. The remove runs after a failure too.
+- A task ends `cancelled` when the owner presses **Stop**. `run_browser` then returns `failure`, and its `cancel` hook aborts the worker conversation and deletes the task's browsers.
+
+The worker's prompt is `browser-agent/instructions.md` with the Link section removed. The coordinator gets `worker-coordination.md` and the routing rules from `interactive.md`: use `web_search` and `web_fetch` first, never browse a general search engine, treat a sign-in form with no saved login as `request_vault_setup`, ask for a one-time code in chat, and offer takeover only for a CAPTCHA, 3-D Secure, a passkey, or a push approval. One paragraph changes. Before a purchase, a message to another person, a destructive change, or another consequential action, the worker calls `request_approval` with the site, the action, and the terms. For a purchase the terms are the merchant, item, quantity, option, and total. An approval covers that total or a lower one. A higher total or a changed term needs a new call.
+
+```ts
+type BrowserTask = {
+	id: string;
+	conversationId: ConversationId;
+	title: string;
+	status: "running" | "success" | "failure" | "error" | "cancelled";
+	message: string | null;
+	images: string[]; // browser_images ids, at most 4
+	domains: string[];
+	startedAt: number;
+	completedAt: number | null;
+};
+
+type BrowserSession = {
+	id: string; // Kernel session_id
+	taskId: string;
+	writer: boolean;
+	status: "open" | "closed";
+	openedAt: number;
+};
+
+type BrowserImage = {
+	id: string;
+	taskId: string;
+	label: string;
+	mediaType: string;
+	byteSize: number;
+	sha256: string;
+	key: string; // R2 key, browser-images/{id}
+	source: "viewport" | "full_page" | "element" | "image_resource";
+};
+```
+
+Migration 5 adds `browser_tasks`, `browser_sessions`, and `browser_images`. The Kernel profile name is `pda-` plus the first 40 hex characters of the SHA-256 of the user id.
+
+#### S8a. Worker, `run_browser`, and the Kernel session (review-gated)
+
+- [ ] Depends on: nothing left to build. `KERNEL_API_KEY` is already a production secret.
+- [ ] Files: `package.json` (`@onkernel/sdk@0.154.0`), `src/integrations/kernel.ts`, `src/agent/browser/tasks.ts`, `src/agent/browser/sessions.ts`, `src/agent/tools/run-browser.ts`, `src/agent/tools/browser-worker.ts`, `src/agent/db.ts` (migration 5), `src/agent/modes.ts` (`browser` mode, `run_browser` in the shared list), `src/agent/harness.ts` (`modeOf`, the worker and coordinator prompts, `deps.browser`), `src/agent/approvals/policy.ts` (`request_approval: "approve"`, `manage_browsers: "audit"`), `src/worker.ts` (`/api/browser`, `/api/browser/live-view`, `/api/browser/stop`), `web/src/browser.tsx`, `web/src/app.tsx` (Browser tab), `scripts/guard.ts` (`KERNEL_API_KEY` and the SDK import only in `kernel.ts`), `wrangler.jsonc` (`BROWSER_MODEL`), `test/browser.test.ts`, `test/pi-proofs.test.ts`, `test/helpers.ts` (the fake Kernel).
+- [ ] Prove first, in `test/pi-proofs.test.ts`: a second `run_browser` call with the same `taskId` reaches the same conversation, and the worker's model input holds its earlier turns. A `run_browser` call survives an eviction while parked. An approval that parks the worker leaves the coordinator parked and resumes both.
+- [ ] Spike first, as one production commit that calls Kernel from the deployed DO and logs the answers. Does `playwright.execute` through the SDK work, or must `KERNEL_BROWSER_ROUTING_SUBRESOURCES` be empty so that calls stay on `api.onkernel.com`? Does a `playwright.execute` call wake a browser in standby? Does a ref from one request resolve in the next? Record the answers under "Facts the steps left rely on".
+- [ ] Change: the Kernel client with `maxRetries: 0` on `playwright.execute` and `computer.batch`. The `browser` mode and the worker conversation. `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, and `complete_browser_task`. The Browser tab lists running tasks with their titles, each with **Take over**, which opens a minted `control` live view URL with a 10-minute lifetime in a new tab, and **Stop**. All three routes reject a request without the owner's session.
+- [ ] Unit, with Kernel faked at `fetch`:
+  - The coordinator's tool list holds `run_browser` and no other browser tool. The worker's list holds no `send_message`, memory, routine, Gmail, or calendar tool.
+  - `run_browser` returns the worker's `status` and `message`. A worker that never calls `complete_browser_task` gives `failure`.
+  - A second call with the `taskId` reuses the worker and its open browser.
+  - `manage_browsers` refuses a second writer and refuses a session id that belongs to another task.
+  - `request_approval` pauses the worker. The DO is evicted. An approval resumes it, and the result names the approved terms. A denial tells the worker to stop.
+  - A message that the owner sends during a task gets its reply after `run_browser` returns.
+  - **Stop** ends the task `cancelled` and deletes its browser.
+  - No tool result and no history entry holds a Kernel live view URL.
+- [ ] Live, in production: ask in web chat for the top story title on `https://news.ycombinator.com`. Pass: the reply names a story on the page, the Browser tab showed the task while it ran, and the Kernel dashboard shows no active browser afterward. Ask the agent to post a comment on a test page with a form. Pass: Telegram shows the site, the action, and the text before anything is posted. Start a task that stays on `https://example.com`, press **Take over**, click in the page, and press **Stop**.
+- [ ] Live, routine: a routine runs a browser task and reports the result on Telegram with nobody in the chat.
+- [ ] Perf: `playwright_execute` wall time for a script that returns `1`, from the `tool-timing` log in production, 6 samples. This run is the baseline, because the S1 number (1,612 to 2,499 ms) includes a page load and ran under `wrangler dev`. A later run fails above 2 times the baseline's maximum.
+- [ ] Review: the owner checks the Browser tab, the takeover, and the `request_approval` card in production before S8b starts.
+
+#### S8b. Ref tools and computer actions
+
+- [ ] Depends on: S8a.
+- [ ] Files: `src/integrations/kernel.ts`, `src/integrations/kernel-scripts.ts`, `src/agent/tools/browser-worker.ts`, `src/agent/modes.ts`, `test/browser.test.ts`.
+- [ ] Change: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, and `computer_action`. Each script is a string constant that takes one JSON argument. `browser_act` drops any `expect` and `timeout_ms` from its steps, as OpenInstinct does, and reports `dispatched`, `uncertain`, or `not_dispatched`. A `computer_action` screenshot reaches the model as an image part.
+- [ ] Unit: a stale ref returns an error that tells the worker to snapshot again. `browser_act` rejects a ninth step. `computer_action` rejects a `sleep` above 2,000 ms and a twenty-first action. A snapshot that holds a vault value reaches the model with the handle, inside `<untrusted>`.
+- [ ] Live, in production: a task on a page where `playwright_execute` is told not to be used. Pass: the worker finishes it with `browser_snapshot` and `browser_act`, and `wrangler tail` shows both.
+- [ ] Perf: `browser_act` with one click, 6 samples, failing above 2 times the S8a baseline's maximum plus 1,000 ms for the next-state snapshot.
+
+#### S8c. Vault autofill and screenshot masking
+
+- [ ] Depends on: S8b, for the `computer_action` screenshot.
+- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/integrations/kernel-scripts.ts`, `src/agent/approvals/policy.ts` (`fill_from_vault: "audit"`), `src/agent/modes.ts` (`vault_list` and `fill_from_vault` in `browser`), `scripts/guard.ts` (`openSecret` also in `src/agent/tools/browser-worker.ts`), `test/browser.test.ts`.
+- [ ] Change: `fill_from_vault` as two requests. The probe reads the focused control's frame origin, classifies the form's controls, and tags them. It holds no secret. The fill runs after `openSecret` accepts that origin, checks `self.origin` again in the frame, and writes. Port the control rules from `lib/autofill/login.ts` and `native.ts`: a login never fills `autocomplete="new-password"` or `"one-time-code"`, and a card maps to the `cc-*` tokens. A note fills the focused control. The mask wraps every screenshot.
+- [ ] Unit:
+  - A focused frame whose origin is off the allowlist is refused, and no second request is sent. The same holds when the top page's origin is on the allowlist and the frame's is not.
+  - A login on a read-only browser is refused with the instruction to create a writer.
+  - The result, the history, the audit row, and the logs hold no value. The fake Kernel is the only place the value appears.
+  - The create request carries no telemetry.
+  - `browser_snapshot` and `browser_text` after a fill hold the handle or nothing for the tagged fields.
+  - A screenshot sends the add-mask script before the capture and the remove-mask script after it, also when the capture fails.
+- [ ] Live, in production: store a login for `https://the-internet.herokuapp.com` with its public test account. Ask the agent to log in there. Pass: the reply reports the secure area, with no approval card. Ask for a screenshot of the login form after a fill. Pass: the password field is covered. Start a new task that opens `/secure`. Pass: the page loads without a login, so the profile kept the cookie.
+- [ ] Perf: `fill_from_vault`, 6 samples. It makes two requests, so a run fails above 4 times the S8a baseline's maximum.
+
+#### S8d. Browser images (review-gated)
+
+- [ ] Depends on: S8a. It can run beside S8b and S8c.
+- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/agent/browser/images.ts`, `src/worker.ts` (`/artifacts/:id`), `src/agent/reply.ts` and `src/channels/` (Telegram `sendPhoto` and `sendMediaGroup`), `web/src/app.tsx` (render `![label](/artifacts/id)`), `test/browser.test.ts`, `test/telegram.test.ts`.
+- [ ] Change: `capture_browser_image` reserves a `browser_images` row under the memoized id, captures, checks the media type, and writes the bytes to R2 with their SHA-256. `image_resource` downloads through `browsers.fetch`, so the profile's cookies apply. The coordinator passes each image on as `![label](/artifacts/id)`. The Telegram reply removes those references and attaches the images, at most 4, as one group. `/artifacts/:id` needs the owner's session.
+- [ ] Unit: a capture stores one object, also when the tool reruns. `/artifacts/:id` returns 401 without a session. A reply with two references sends one media group and text without the references. A fifth image is rejected. An image id that no row holds is dropped from the reply.
+- [ ] Live, in production: ask on Telegram for a photo of a named product on a shop page. Pass: the photo arrives as an image, and the same reply in web chat shows it inline.
+- [ ] Perf: `capture_browser_image` for a viewport, 6 samples, failing above 3 times the S8a baseline's maximum.
+- [ ] Review: the owner checks image delivery on Telegram and the web before S10 starts.
+- [ ] README limits. The worker decides when an action is consequential, as in OpenInstinct, so `request_approval` is a rule in its prompt and not a guard in code. `playwright_execute` runs code that the model writes, so a page that tricks the worker can make it read a filled field. The mask covers the value in its plain, JSON, URL, hex, and base64 forms and no others. A vault value passes through Kernel's API inside a script.
 
 ### S9. Sandbox
 
@@ -203,12 +362,21 @@ Review: the owner approved the email card and the event card on 2026-11-26, as c
 1. **The allowlist as the approval (D13).** SPEC no longer asks before each use of a vault secret. The other choice is a tap for every login, which stops unattended routines. The owner can reverse this in the S6 review, before S8 builds on it.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Messaging anyone else means Gmail until another channel exists. The recommendation is to accept that and keep the risk rule in `policy.ts` for later channels.
 3. **Gmail label changes and calendar edits.** OpenInstinct has `gmail-update` (archive, read, star). SPEC lists read, draft, and send, so S7 leaves it out. Adding it later needs the `gmail.modify` scope and a relink. The same holds for editing or deleting a calendar event. The recommendation is to ship S7 without them and decide after a week of use.
+4. **The cost of matching OpenInstinct (D8, D28).** The earlier design refused a submit control in code and showed the owner the form before it was sent. The worker now runs model-written code, so the worker's prompt decides when to call `request_approval`. A page that tricks the worker can make it act without asking. The owner accepted this on 2026-11-27. The earlier design stays the fallback if a week of use shows a missed approval.
+5. **Messages during a browser task.** OpenInstinct's coordinator stays free while the worker runs. Here a message waits until the worker settles, and **Stop** on the Browser tab ends a task. The other choice makes `run_browser` return at once and deliver the result as a new input, which needs a second path for routines. The recommendation is to ship the parked call and measure how long tasks take.
+6. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. OpenInstinct runs the worker on a smaller, faster model. The recommendation is to start on the default and try a smaller model once S8b works.
 
 ## Unproven
 
 - That an unverified OAuth app in production status keeps its refresh token past 7 days with the restricted Gmail scopes (S7b). Production is in Testing status today, so the owner relinks every 7 days until the app is published.
 - That Exa's `/contents` call cannot be used to carry text out. A fetched URL can hold any text the model can read. The `audit` row records it and nothing blocks it (D21).
-- A CDP WebSocket on port 8443 from a deployed DO. Local workerd does not apply Cloudflare's outbound port rules (S8).
+- That a `playwright.execute` call wakes a Kernel browser in standby and restarts its timeout. Kernel's standby page lists CDP, live view, and computer controls as activity, and not `playwright.execute`. The S8a spike settles it.
+- That a ref from `ariaSnapshot({ mode: "ai" })` still resolves after the page re-renders between two requests. Kernel documents the cross-request case only for a static page (S8a).
+- That a later `run_browser` call can submit to a worker conversation whose first call has ended, with its context intact (S8a).
+- That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
+- That the mask stops a value that model-written code reads from a filled field and re-encodes (S8c).
+- That the SDK's per-browser routing works from a deployed Worker (S8a).
+- That Kernel's audit log does not keep the `code` body of a `playwright.execute` request. The docs say telemetry stores it and say nothing about the audit log (D27).
 - That `update_id` alone is a safe dedupe key. Telegram picks the next id at random after a week with no updates. Keying on `update_id` plus `message_id` would close it. S5 left this open.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records the send as `failed` and does not retry it, so the web card is the only notice. S10 should retry it.
 - One-click deploy with a container (S10).

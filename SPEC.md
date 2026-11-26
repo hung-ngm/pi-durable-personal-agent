@@ -33,6 +33,7 @@ Pin every version exactly.
 
 - The user chats in a web app over a WebSocket.
 - The user texts the agent in a private chat with a Telegram bot. Images go to R2.
+- A reply can carry up to 4 images from a browser task. Telegram shows them as photos, and web chat shows them inline.
 - The same message delivered twice creates one task.
 - A new channel, such as Linq, is one implementation of the `Channel` interface.
 
@@ -61,7 +62,9 @@ Pin every version exactly.
 
 ### Approvals
 
-- The agent asks before it sends an email, writes to the calendar, messages anyone except the user, submits a form or a purchase in the browser, or lets the sandbox reach a new host.
+- The agent asks before it sends an email, writes to the calendar, messages anyone except the user, or lets the sandbox reach a new host.
+- In the browser, the agent asks before a purchase, a message to another person, a destructive change, or another consequential action. It does not ask before a routine step such as a search or a sign-in.
+- A purchase request names the merchant, item, quantity, option, and total. An approval covers that total or a lower one. A higher total or a changed term needs a new request.
 - Using a vault secret needs no tap. The owner approves a secret's origins once, in the web app, when they add it. Each use writes an audit row.
 - The user taps **Approve** or **Deny** in the web app or on the bot's Telegram message.
 - An approval covers the exact action the user saw. If the arguments change, the agent must ask again.
@@ -87,11 +90,19 @@ Pin every version exactly.
 
 ### Browser
 
+The browser works as OpenInstinct's does.
+
 - The agent does tasks on real websites in a Kernel browser.
-- Logins persist between tasks in a browser profile for each user.
-- The user can open a live view and take over.
-- The server fills vault secrets into a page only when the origin of the frame that receives them is on that secret's allowlist.
-- Screenshots sent to the model have secret fields masked. Page snapshots leave out the values of filled fields and password fields.
+- A browser worker does the browsing. The main agent gives it one bounded assignment with `run_browser` and gets back a status, a message, and up to 4 images. A later call with the same task id continues that worker with its browser and its context.
+- Only the worker has browser tools. The worker never messages the user. It returns blockers to the main agent, which owns every question to the user.
+- The worker writes Playwright code for a page first. It uses actions on accessibility refs second, and mouse, keyboard, and screenshots last.
+- The agent uses web search and page fetch before the browser, and never uses the browser for general search.
+- Logins persist between tasks in a browser profile for each user. Browsers are read-only on the profile by default, so tasks run in parallel. A sign-in uses the one browser that may save, and that browser is deleted when the sign-in is done.
+- The user can open a live view and take over. The agent offers it only for a CAPTCHA, 3-D Secure, a passkey, or a push approval, and only after one wait for Kernel's CAPTCHA solver. It never offers it for typing a password. A missing login is a vault setup request, and a one-time code is a question in chat.
+- The user can stop a running browser task in the web app. A message sent during a task waits until the task ends.
+- The worker fills a vault secret into the form that holds the focused control. The server fills only when the origin of the frame that receives the secret is on that secret's allowlist.
+- Screenshots have the fields of a filled form and password fields hidden. The worker's rules forbid reading a filled field.
+- The worker can save an image of a page, an element, or a picture on the page. Images are private to the user.
 
 ### Linux sandbox
 
@@ -110,7 +121,7 @@ Pin every version exactly.
 
 ### Activity
 
-- The user sees the audit log, pending approvals, routines, browser sessions, and sandbox sessions on one page.
+- The user sees the audit log, pending approvals, routines, browser tasks with their results and visited sites, and sandbox sessions on one page.
 
 ## Rules
 
@@ -124,12 +135,15 @@ Pin every version exactly.
 - Do the approval gate with Pi's `beforeTool` hook, a signal, and an approval row keyed on a hash of the tool name and the arguments.
 - Reject a Telegram webhook request whose `X-Telegram-Bot-Api-Secret-Token` header does not equal `TELEGRAM_WEBHOOK_SECRET`.
 - Answer only the linked user's private chat. Drop every other Telegram update.
+- Give browser tools only to the browser worker. Give the worker no tool that messages the user, changes memory, or changes a routine.
+- Check that a browser session belongs to the worker's task before every browser call.
+- Never put a Kernel live view URL in model input. The web app creates it for the signed-in user.
 - Never store or log a Telegram file download URL. It contains the bot token.
 - Keep to Telegram's sending limits: one message per second in one chat, 20 messages per minute in a group, and about 30 messages per second in total. Each channel states its limits in its `Channel` metadata. After a 429, wait for `retry_after` with an alarm.
 
 ## Out of scope
 
-Linq and iMessage until access exists, password import from a browser, logins that use only a one-time code, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
+Linq and iMessage until access exists, Link checkout, address and contact vault items, password import from a browser, logins that use only a one-time code, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
 
 ## Done means
 
@@ -141,8 +155,13 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 - A denied or expired request blocks the tool and writes an audit row.
 - A message sent while a request is pending leaves the request pending and gets its reply after the decision.
 - A signal from anyone except the user is refused.
-- A vault secret never appears in model input, history, tool output, screenshots, or the sandbox.
-- Autofill refuses a page whose origin is not on the allowlist. A handle in any other tool argument reaches its destination as plain text.
+- A vault secret never appears in model input, history, the output of a fixed tool, screenshots, or the sandbox. Code that the browser worker writes can read a page, so its output is masked for the value and its common encodings.
+- The main agent has `run_browser` and no other browser tool. The worker has no tool that messages the user.
+- A second `run_browser` call with the same task id continues the same worker.
+- The worker's approval request pauses the task. The Durable Object is evicted. An approval resumes the task.
+- A login fill on a read-only browser is refused. A second saving browser is refused.
+- An image reference in a reply reaches Telegram as a photo. The image route rejects a request without the owner's session.
+- Autofill refuses a frame whose origin is not on the allowlist. A handle in any other tool argument reaches its destination as plain text.
 - No route and no tool returns a stored secret value.
 - After the owner saves a secret from the form in web chat, the value appears nowhere in model input, history, WebSocket frames, audit rows, or logs. The model's next turn sees the handle.
 - A setup request from a Telegram message produces a link and no form in web chat.
@@ -155,7 +174,8 @@ Tests run on Workers with `@cloudflare/vitest-plugin`. They check behavior, not 
 ## Configuration
 
 - Secrets: `KERNEL_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VAULT_MASTER_KEY`, `CF_AIG_TOKEN`, and `EXA_API_KEY`.
-- Variables: `BETTER_AUTH_URL`, `AI_GATEWAY_ACCOUNT_ID`, `AI_GATEWAY_ID`, `MODEL`, `OWNER_EMAIL`, and `EMAIL_FROM`.
+- Variables: `BETTER_AUTH_URL`, `AI_GATEWAY_ACCOUNT_ID`, `AI_GATEWAY_ID`, `MODEL`, `BROWSER_MODEL`, `OWNER_EMAIL`, and `EMAIL_FROM`.
+- `BROWSER_MODEL` is the browser worker's model. It defaults to `MODEL`.
 - `AI_GATEWAY_ID` is `default`. AI Gateway creates that gateway on the first authenticated request.
 - Deploy: GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - Bindings: the `USER_AGENT` Durable Object with a SQLite migration, the `Sandbox` Durable Object with its container image, D1 `DB`, R2 `FILES`, a `send_email` binding named `EMAIL`, and a cron trigger at `*/5 * * * *`.
