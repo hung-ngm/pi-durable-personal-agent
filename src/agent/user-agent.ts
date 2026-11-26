@@ -554,8 +554,8 @@ export class UserAgent extends DurableObject<Env> {
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade") !== "websocket")
 			return new Response("Expected a WebSocket", { status: 426 });
-		if (this.ctx.storage.kv.get("kernel-spike") === undefined && !this.devTools()) {
-			this.ctx.storage.kv.put("kernel-spike", "started");
+		if (this.ctx.storage.kv.get("kernel-spike-2") === undefined && !this.devTools()) {
+			this.ctx.storage.kv.put("kernel-spike-2", "started");
 			this.ctx.waitUntil(kernelSpike(this.env.KERNEL_API_KEY));
 		}
 		const { 0: client, 1: server } = new WebSocketPair();
