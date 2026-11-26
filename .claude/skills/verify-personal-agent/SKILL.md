@@ -118,8 +118,10 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
-2026-11-25, commit `c78812c`. Local: launch, doctor, and [features/vault.md](features/vault.md) `vault-setup` and `vault-mask`, then cleanup. Production: doctor, `vault-setup` from web chat and from a Telegram link, with the owner typing the values, then cleanup.
+2026-11-27, commit `7a57a4b`. Local: chat, Telegram link code and expiry, Personal Info draft, profile add and delete, vault add and delete, and the browser card with a real Kernel browser. Production: the browser card (watch, takeover with key presses, full screen, Stop on a waiting and on a running task, phone width), then cleanup.
 
-Earlier, commit `25d7a11`, local: [features/memory.md](features/memory.md) `profile-add` and `profile-delete`.
+Earlier, commit `c78812c`: [features/vault.md](features/vault.md) `vault-setup` and `vault-mask`, local and production.
 
-Not yet run by anyone following this skill: a sign-in from a signed-out browser (local or production), chat, Personal Info, workstreams, reminders, and the Telegram link. The first run of each should correct its feature file where the page differs.
+The browser pane's `type` action inserts text without key events, so it does not reach a Kernel live view. Use `key` presses inside the view. A Durable Object can run the previous code after a deploy unless `code_update_strategy` is `immediate`. Check that a socket gets the frames the new code sends.
+
+Not yet run by anyone following this skill: a sign-in from a signed-out browser, workstreams, reminders, and touch input in a takeover on a phone.
