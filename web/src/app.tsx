@@ -2,7 +2,7 @@ import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ApprovalCard } from "../../src/channels/web-socket";
-import { BrowserPage } from "./browser";
+import { BrowserCardView } from "./browser-card";
 import { chat, followLog } from "./chat-store";
 import { MemoryPage } from "./memory";
 import { SettingsPage } from "./settings";
@@ -135,17 +135,11 @@ function LinkCodeShown({ link }: { link: LinkCode }) {
 }
 
 function Chat({ me }: { me: Me }) {
-	const { status, view, approvals, setups, outbox: waiting } = useStore(chat);
+	const { status, view, approvals, setups, outbox: waiting, cards } = useStore(chat);
 	const [draft, setDraft] = useState("");
 	const setupId = new URLSearchParams(location.search).get("setup");
-	const [page, setPage] = useState<"chat" | "memory" | "vault" | "browser" | "settings">(
-		setupId !== null
-			? "vault"
-			: location.pathname === "/settings"
-				? "settings"
-				: location.pathname === "/browser"
-					? "browser"
-					: "chat",
+	const [page, setPage] = useState<"chat" | "memory" | "vault" | "settings">(
+		setupId !== null ? "vault" : location.pathname === "/settings" ? "settings" : "chat",
 	);
 	const entries = view?.entries ?? [];
 
@@ -194,13 +188,6 @@ function Chat({ me }: { me: Me }) {
 					</button>
 					<button
 						type="button"
-						className={page === "browser" ? "tab active" : "tab"}
-						onClick={() => setPage("browser")}
-					>
-						Browser
-					</button>
-					<button
-						type="button"
 						className={page === "settings" ? "tab active" : "tab"}
 						onClick={() => setPage("settings")}
 					>
@@ -215,7 +202,6 @@ function Chat({ me }: { me: Me }) {
 			</header>
 			{page === "memory" && <MemoryPage />}
 			{page === "vault" && <VaultPage setupId={setupId} />}
-			{page === "browser" && <BrowserPage />}
 			{page === "settings" && <SettingsPage />}
 			<div className="log" ref={followLog} hidden={page !== "chat"}>
 				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
@@ -234,6 +220,9 @@ function Chat({ me }: { me: Me }) {
 					<p key={message.id} className="msg user pending">
 						{message.text}
 					</p>
+				))}
+				{cards?.map((card) => (
+					<BrowserCardView key={card.id} card={card} />
 				))}
 				{approvals.map((approval) => (
 					<Approval key={approval.id} approval={approval} decide={chat.decide} />

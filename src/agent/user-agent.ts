@@ -27,8 +27,8 @@ import {
 } from "./approvals/approvals";
 import { Decision } from "./approvals/gate";
 import { settleAudit, startAudit } from "./audit";
-import { openSessions } from "./browser/sessions";
-import { type BrowserTask, completeTask, getTask, listTasks } from "./browser/tasks";
+import { closeSession, openSessions } from "./browser/sessions";
+import { browserCards, completeTask, getTask } from "./browser/tasks";
 import { type Db, openDb } from "./db";
 import {
 	type AgentDeps,
@@ -86,7 +86,6 @@ const CLOSED_LABEL: Record<Approval["status"], string> = {
 const APPROVAL_CUT = 3000;
 
 const LIVE_VIEW_SECONDS = 600;
-const BROWSER_TASK_LIMIT = 20;
 
 async function profileName(userId: string): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
@@ -130,6 +129,7 @@ export class UserAgent extends DurableObject<Env> {
 	#access!: ModelAccess;
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
 	#deps!: AgentDeps;
+	#lastBrowserFrame: string | undefined;
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -185,6 +185,7 @@ export class UserAgent extends DurableObject<Env> {
 			approvalClosed: (approval) => this.#approvalClosed(approval),
 			vault: this.#vault,
 			setupsChanged: () => this.#broadcast(this.#setupsFrame()),
+			browserChanged: () => this.#broadcastBrowser(),
 			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
 			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 			web: exaClient(this.env),
@@ -424,6 +425,17 @@ export class UserAgent extends DurableObject<Env> {
 		return serverFrame({ type: "setups", setups: await pendingSetups(this.#db, "web") });
 	}
 
+	async #browserFrame(): Promise<string> {
+		return serverFrame({ type: "browser", cards: await browserCards(this.#db) });
+	}
+
+	async #broadcastBrowser(): Promise<void> {
+		const frame = await this.#browserFrame();
+		if (frame === this.#lastBrowserFrame) return;
+		this.#lastBrowserFrame = frame;
+		await this.#broadcast(Promise.resolve(frame));
+	}
+
 	async #broadcastApprovals(): Promise<void> {
 		await this.#broadcast(this.#approvalsFrame());
 	}
@@ -476,37 +488,40 @@ export class UserAgent extends DurableObject<Env> {
 		});
 	}
 
-	async browserTasks(): Promise<BrowserTask[]> {
-		return listTasks(this.#db, BROWSER_TASK_LIMIT);
-	}
-
 	async browserLiveView(taskId: string): Promise<{ url: string } | { error: string }> {
-		const task = await getTask(this.#db, taskId);
-		if (task?.status !== "running") return { error: "This task is not running." };
 		const [session] = await openSessions(this.#db, taskId);
 		if (session === undefined) return { error: "This task has no open browser." };
 		const minted = await this.#deps.browsers.liveView(session.id, LIVE_VIEW_SECONDS);
-		return minted.ok ? { url: minted.value } : { error: "Kernel did not open a live view. Try again." };
+		if (minted.ok) return { url: minted.value };
+		if (minted.error === "not_found") {
+			await closeSession(this.#db, session.id, this.now());
+			await this.#broadcastBrowser();
+			return { error: "This browser has closed." };
+		}
+		return { error: "Kernel did not open a live view. Try again." };
 	}
 
 	async stopBrowserTask(taskId: string): Promise<boolean> {
 		const task = await getTask(this.#db, taskId);
 		if (task === undefined) return false;
-		await completeTask(
-			this.#db,
-			taskId,
-			{ status: "cancelled", message: "The owner stopped this task.", images: [] },
-			this.now(),
-		);
-		for (const approval of await pendingApprovals(this.#db)) {
-			const parked = await this.#harness.getTask(approval.taskId, context);
-			if (parked?.conversationId !== task.conversationId) continue;
-			const closed = await closeApproval(this.#db, approval.id, approval.hash, "cancelled", this.now());
-			if (closed !== undefined) await this.#approvalClosed(closed);
+		if (task.status === "running") {
+			await completeTask(
+				this.#db,
+				taskId,
+				{ status: "cancelled", message: "The owner stopped this task.", images: [] },
+				this.now(),
+			);
+			for (const approval of await pendingApprovals(this.#db)) {
+				const parked = await this.#harness.getTask(approval.taskId, context);
+				if (parked?.conversationId !== task.conversationId) continue;
+				const closed = await closeApproval(this.#db, approval.id, approval.hash, "cancelled", this.now());
+				if (closed !== undefined) await this.#approvalClosed(closed);
+			}
+			const worker = await this.#harness.conversation(task.conversationId, context);
+			await worker?.abort(context);
 		}
-		const worker = await this.#harness.conversation(task.conversationId, context);
-		await worker?.abort(context);
 		await closeTaskBrowsers(this.#deps, taskId);
+		await this.#broadcastBrowser();
 		return true;
 	}
 
@@ -635,6 +650,7 @@ export class UserAgent extends DurableObject<Env> {
 		socket.send(serverFrame({ type: "view", view: watch.value }));
 		socket.send(await this.#approvalsFrame());
 		socket.send(await this.#setupsFrame());
+		socket.send(await this.#browserFrame());
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
 			try {

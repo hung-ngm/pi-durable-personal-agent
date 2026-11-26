@@ -15,6 +15,7 @@ import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
 import type { Approval } from "./approvals/approvals";
 import { approvalGate } from "./approvals/gate";
+import { browserCardsExtension } from "./browser/cards";
 import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
 import { taskForConversation } from "./browser/tasks";
 import type { Db } from "./db";
@@ -75,6 +76,7 @@ export type AgentDeps = {
 	approvalClosed(approval: Approval): Promise<void>;
 	vault: Vault;
 	setupsChanged(): Promise<void>;
+	browserChanged(): Promise<void>;
 	appUrl: string;
 	mailDomain: string;
 	web: Web;
@@ -165,6 +167,7 @@ export function buildRegistry(deps: AgentDeps) {
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	registry.install(toolTiming());
+	registry.install(browserCardsExtension(deps, MODES.browser.tools));
 	registry.install(
 		maskExtension(
 			deps.vault.mask,

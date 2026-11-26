@@ -114,7 +114,6 @@ async function browser(
 	path: string,
 	agent: DurableObjectStub<UserAgent>,
 ): Promise<Response> {
-	if (path === "/api/browser" && request.method === "GET") return Response.json(await agent.browserTasks());
 	if (request.method !== "POST") return new Response("Not found", { status: 404 });
 	const { taskId } = await readJsonObject(request);
 	if (typeof taskId !== "string" || !TASK_ID_PATTERN.test(taskId))

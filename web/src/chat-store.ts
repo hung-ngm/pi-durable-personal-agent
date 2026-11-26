@@ -1,7 +1,9 @@
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
+import type { BrowserCard } from "../../src/agent/browser/tasks";
 import type { VaultSetup } from "../../src/agent/vault/types";
 import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import { syncCards } from "./live-view";
 import { store } from "./store";
 
 export type Status = "connecting" | "open" | "offline";
@@ -12,6 +14,7 @@ export type ChatState = {
 	approvals: ApprovalCard[];
 	setups: VaultSetup[];
 	outbox: Outgoing[];
+	cards?: BrowserCard[];
 };
 
 let socket: WebSocket | undefined;
@@ -34,7 +37,11 @@ const state = store<ChatState>({ status: "connecting", approvals: [], setups: []
 			const message: ServerFrame = JSON.parse(String(event.data));
 			if (message.type === "approvals") patch({ approvals: message.approvals });
 			else if (message.type === "setups") patch({ setups: message.setups });
-			else {
+			else if (message.type === "browser") {
+				const before = self.get().cards;
+				patch({ cards: message.cards });
+				if (before !== undefined) syncCards(before, message.cards);
+			} else {
 				const view = message.type === "view" ? message.view : applyImmutable(self.get().view, message.ops);
 				patch({ view, outbox: unplaced(self.get().outbox, view) });
 			}

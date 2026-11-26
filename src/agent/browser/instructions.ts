@@ -4,9 +4,9 @@ export const COORDINATOR_RULES = (appUrl: string) =>
 		"Give browser work to the browser worker with run_browser: one bounded outcome, the exact target URL when known, every relevant non-secret detail, and the owner's constraints. The worker does not see this conversation. Begin every message with `Task: <a summary of at most 10 words>`, a blank line, then the full assignment. Keep the summary free of credentials and personal details, and reuse it when you continue the same worker. Pass taskId to continue a worker with its browser and context, for example after the owner answers its question.",
 		"Treat success as achieved only when its message names a verified outcome. Treat failure as a blocker or an incomplete outcome. Describe browser state only as the worker reported it.",
 		"When the worker needs a login that the vault lacks, call request_vault_setup with the login kind and the exact origin, and give the owner its result. Never treat a sign-in form as a takeover. When a one-time code blocks the worker, ask the owner for it in chat, then continue the same worker with the code.",
-		`When the worker reports a CAPTCHA that Kernel's solver did not clear, 3-D Secure, a passkey, or a push approval, ask the owner to open ${appUrl}/browser and press Take over on the task. Never offer takeover for typing a password.`,
+		`When the worker reports a CAPTCHA that Kernel's solver did not clear, 3-D Secure, a passkey, or a push approval, ask the owner to press Take over on the task's card in web chat at ${appUrl}/browser. Never offer takeover for typing a password.`,
 		"The worker asks the owner itself before a purchase, a message to another person, a destructive change, or another consequential action, so pass on the owner's intent and budget without asking again.",
-		"A message the owner sends while a browser task runs waits until the task ends. The owner can stop a task on the Browser page.",
+		"A message the owner sends while a browser task runs waits until the task ends. The owner can stop a task from its card in web chat.",
 	].join("\n");
 
 export const WORKER_PROMPT = [

@@ -41,6 +41,39 @@ export async function taskForConversation(
 	return row === undefined ? undefined : toTask(row);
 }
 
+export type BrowserCard = {
+	id: string;
+	title: string;
+	domains: string[];
+	startedAt: number;
+	state: "working" | "waiting";
+	browser: boolean;
+};
+
+const OPEN_BROWSER =
+	"EXISTS (SELECT 1 FROM browser_sessions WHERE browser_sessions.task_id = browser_tasks.id AND browser_sessions.status = 'open')";
+
+export async function browserCards(db: Db): Promise<BrowserCard[]> {
+	const rows = await db.all<{
+		id: string;
+		title: string;
+		domains: string;
+		startedAt: number;
+		status: string;
+		browser: number;
+	}>(
+		`SELECT id, title, domains, started_at AS startedAt, status, ${OPEN_BROWSER} AS browser FROM browser_tasks WHERE status = 'running' OR ${OPEN_BROWSER} ORDER BY started_at`,
+	);
+	return rows.map((row) => ({
+		id: row.id,
+		title: row.title,
+		domains: words(row.domains),
+		startedAt: row.startedAt,
+		state: row.status === "running" ? "working" : "waiting",
+		browser: row.browser === 1,
+	}));
+}
+
 export async function listTasks(db: Db, limit: number): Promise<BrowserTask[]> {
 	return (await db.all<Row>(`${SELECT} ORDER BY started_at DESC LIMIT ?`, limit)).map(toTask);
 }
