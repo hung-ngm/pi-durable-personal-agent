@@ -28,14 +28,18 @@ export function BrowserPage() {
 	const takeOver = async (task: BrowserTask) => {
 		setError(undefined);
 		const tab = window.open("", "_blank");
+		if (tab === null) {
+			setError("Your browser blocked the new tab. Allow pop-ups for this site, then press Take over again.");
+			return;
+		}
 		const response = await post("/api/browser/live-view", task.id);
 		const body: { url?: string; error?: string } = await response.json().catch(() => ({}));
-		if (response.ok && body.url !== undefined && tab !== null) {
+		if (response.ok && body.url !== undefined) {
 			tab.opener = null;
 			tab.location.href = body.url;
 			return;
 		}
-		tab?.close();
+		tab.close();
 		setError(body.error ?? `Could not open the browser (${response.status}).`);
 	};
 

@@ -296,6 +296,11 @@ describe("browser worker", () => {
 		await until(() => telegram.sent().includes("Stopped as asked."));
 
 		expect(kernel.active()).toEqual([]);
+		expect(
+			await withDb(session.userId, (db) => db.all<{ status: string }>("SELECT status FROM approvals")),
+		).toEqual([{ status: "cancelled" }]);
+		const edit = telegram.calls.find((call) => call.method === "editMessageText");
+		expect(edit?.body.text).toContain("Cancelled. Nothing ran.");
 		const [task] = await tasks();
 		expect(task?.status).toBe("cancelled");
 		expect((await toolResults("run_browser"))[0]).toContain(

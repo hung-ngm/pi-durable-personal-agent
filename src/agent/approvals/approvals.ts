@@ -85,7 +85,7 @@ export async function closeApproval(
 	db: Db,
 	id: string,
 	hash: string,
-	status: Decided,
+	status: Exclude<ApprovalStatus, "pending">,
 	now: number,
 ): Promise<Approval | undefined> {
 	const changed = await db.runCounted(
