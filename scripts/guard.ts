@@ -202,6 +202,21 @@ const SITES: Site[] = [
 		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "EXA_API_KEY",
 	},
 	{
+		what: "KERNEL_API_KEY",
+		only: ["src/integrations/kernel.ts"],
+		why: "The Kernel key is read where the Kernel client is built, and nowhere else.",
+		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "KERNEL_API_KEY",
+	},
+	{
+		what: "the Kernel SDK",
+		only: ["src/integrations/kernel.ts"],
+		why: "Kernel is reached through one client, which sets retries and timeouts and never returns a live view URL to a tool.",
+		matches: (node) =>
+			ts.isImportDeclaration(node) &&
+			ts.isStringLiteral(node.moduleSpecifier) &&
+			node.moduleSpecifier.text.startsWith("@onkernel/"),
+	},
+	{
 		what: "a Google token call",
 		only: ["src/integrations/google.ts"],
 		why: "Google tokens stay inside the Google client. A tool gets deps.google and never a token (D19).",

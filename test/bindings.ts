@@ -8,5 +8,6 @@ export const TEST_BINDINGS = {
 	GOOGLE_CLIENT_ID: "test-google-client",
 	GOOGLE_CLIENT_SECRET: "test-google-secret",
 	EXA_API_KEY: "test-exa-key",
+	KERNEL_API_KEY: "test-kernel-key",
 	VAULT_MASTER_KEY: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
 };

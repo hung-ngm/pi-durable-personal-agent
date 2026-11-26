@@ -22,6 +22,8 @@ type Script = { responses: ScriptStep[]; next: number };
 function step(storage: DurableObjectStorage): FauxResponseStep {
 	return (request, options) => {
 		storage.kv.put("last-request", JSON.stringify(request.messages));
+		const log = storage.kv.get<string[]>("requests") ?? [];
+		storage.kv.put("requests", [...log, JSON.stringify(request.messages)]);
 		const script = storage.kv.get<Script>("script") ?? { responses: [], next: 0 };
 		const next = script.responses[script.next] ?? "unscripted";
 		storage.kv.put("script", { ...script, next: script.next + 1 });
@@ -61,6 +63,10 @@ export class UserAgent extends ProductionUserAgent {
 
 	script(responses: ScriptStep[]): void {
 		this.ctx.storage.kv.put("script", { responses, next: 0 } satisfies Script);
+	}
+
+	requests(): string[] {
+		return this.ctx.storage.kv.get<string[]>("requests") ?? [];
 	}
 
 	lastRequest(): string {

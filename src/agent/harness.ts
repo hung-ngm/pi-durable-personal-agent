@@ -8,17 +8,22 @@ import {
 	hook,
 	type ModelRef,
 	section,
+	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
+import type { Browsers } from "../integrations/kernel";
 import type { Approval } from "./approvals/approvals";
 import { approvalGate } from "./approvals/gate";
+import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
+import { taskForConversation } from "./browser/tasks";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
 import { type MemorySection, MODES, type Mode } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
+import { browserWorkerTools } from "./tools/browser-worker";
 import { calendarTools } from "./tools/calendar";
 import { contactsTools } from "./tools/contacts";
 import { devTools } from "./tools/dev";
@@ -26,6 +31,7 @@ import { gmailTools } from "./tools/gmail";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
+import { runBrowserTools } from "./tools/run-browser";
 import { UNTRUSTED_RULE } from "./tools/untrusted";
 import { vaultTools } from "./tools/vault";
 import { webTools } from "./tools/web";
@@ -48,6 +54,15 @@ export function gatewayModels(env: Env): ModelAccess {
 	return { models, model: { provider: "cloudflare-ai-gateway", modelId: env.MODEL }, thinkingLevel: "low" };
 }
 
+export function browserModel(env: Pick<Env, "BROWSER_MODEL">, access: ModelAccess): BrowserModel {
+	return {
+		model: env.BROWSER_MODEL === "" ? access.model : { ...access.model, modelId: env.BROWSER_MODEL },
+		thinkingLevel: access.thinkingLevel,
+	};
+}
+
+export type BrowserModel = { model: ModelRef; thinkingLevel: ModelThinkingLevel };
+
 export type SendOutcome = "sent" | "telegram_not_linked" | string;
 
 export type AgentDeps = {
@@ -64,6 +79,9 @@ export type AgentDeps = {
 	mailDomain: string;
 	web: Web;
 	google: Google;
+	browsers: Browsers;
+	browserProfile: string;
+	browserModel: BrowserModel;
 	devTools: boolean;
 };
 
@@ -88,7 +106,10 @@ const PERSONA = [
 	UNTRUSTED_RULE,
 ].join("\n\n");
 
+const WORKER_PERSONA = [WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n");
+
 async function modeOf(db: Db, conversationId: ConversationId): Promise<Mode> {
+	if ((await taskForConversation(db, conversationId)) !== undefined) return "browser";
 	return (await routineForConversation(db, conversationId)) === undefined ? "chat" : "routine";
 }
 
@@ -103,7 +124,14 @@ export function buildRegistry(deps: AgentDeps) {
 		defineExtension({
 			name: "persona",
 			sections: [
-				section("persona", () => PERSONA, { tag: false }),
+				section(
+					"persona",
+					async (input) =>
+						(await modeOf(deps.db, input.conversationId)) === "browser"
+							? WORKER_PERSONA
+							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
+					{ tag: false },
+				),
 				modeSection("personal_info", personalInfoSection),
 				modeSection("profile", profileSection),
 				modeSection("workstreams", workstreamsSection),
@@ -121,7 +149,7 @@ export function buildRegistry(deps: AgentDeps) {
 		}),
 	);
 	const dev = deps.devTools ? devTools(deps) : [];
-	const tools = [
+	const tools: ToolRegistration[] = [
 		...memoryTools(deps),
 		...routineTools(deps),
 		...ownerTools(deps),
@@ -130,6 +158,8 @@ export function buildRegistry(deps: AgentDeps) {
 		...gmailTools(deps),
 		...calendarTools(deps),
 		...contactsTools(deps),
+		...runBrowserTools({ ...deps, workerTools: () => toolsFor("browser") }),
+		...browserWorkerTools(deps),
 		...dev,
 	];
 	registry.install(defineExtension({ name: "assistant", tools }));
@@ -142,7 +172,7 @@ export function buildRegistry(deps: AgentDeps) {
 		),
 	);
 	registry.install(approvalGate({ ...deps, mask: deps.vault.mask }));
-	const toolsFor = (mode: Mode) =>
+	const toolsFor = (mode: Mode): ToolRegistration[] =>
 		[...MODES[mode].tools, ...(mode === "chat" ? dev.map((tool) => tool.name) : [])].map((name) => {
 			const tool = tools.find((candidate) => candidate.name === name);
 			if (tool === undefined) throw new Error(`Mode ${mode} names an unregistered tool ${name}`);

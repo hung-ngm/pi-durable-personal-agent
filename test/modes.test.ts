@@ -86,6 +86,7 @@ describe("conversation modes", () => {
 			"calendar_check_availability",
 			"calendar_create_event",
 			"contacts_search",
+			"run_browser",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
@@ -133,6 +134,7 @@ describe("conversation modes", () => {
 			"calendar_check_availability",
 			"calendar_create_event",
 			"contacts_search",
+			"run_browser",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());

@@ -4,9 +4,11 @@ export type Risk = "approve" | "audit";
 
 export const POLICY: Readonly<Record<string, Risk>> = {
 	calendar_create_event: "approve",
+	manage_browsers: "audit",
 	dev_risky_echo: "approve",
 	gmail_create_draft: "audit",
 	gmail_send: "approve",
+	request_approval: "approve",
 	send_message: "audit",
 	web_fetch: "audit",
 };
