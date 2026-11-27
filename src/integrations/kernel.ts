@@ -111,11 +111,27 @@ function base64(bytes: Uint8Array): string {
 	return btoa(binary);
 }
 
-export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">): Browsers {
+function kernelPath(input: string | URL | Request): string {
+	const url = new URL(input instanceof Request ? input.url : input);
+	return url.pathname.replace(/^(\/browsers\/)[^/]+/, "$1:id").replace(/^(\/profiles\/)[^/]+/, "$1:name");
+}
+
+export type KernelCall = { kernel: string; status: number; ms: number };
+
+export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: KernelCall) => void): Browsers {
 	const kernel = new Kernel({
 		apiKey: env.KERNEL_API_KEY,
 		maxRetries: 2,
-		fetch: (input, init) => fetch(input, init),
+		fetch: async (input, init) => {
+			const started = performance.now();
+			const response = await fetch(input, init);
+			timed({
+				kernel: `${init?.method ?? "GET"} ${kernelPath(input)}`,
+				status: response.status,
+				ms: Math.round(performance.now() - started),
+			});
+			return response;
+		},
 	});
 
 	async function profileId(name: string): Promise<string> {

@@ -65,6 +65,7 @@ import {
 	recordOutcome,
 	runRequestId,
 } from "./routines/routines";
+import { logTiming } from "./tool-timing";
 import { Answer } from "./tools/owner";
 import { closeTaskBrowsers } from "./tools/run-browser";
 import { dismissSetup, pendingSetup, pendingSetups, type SetupRow } from "./vault/setups";
@@ -190,7 +191,7 @@ export class UserAgent extends DurableObject<Env> {
 			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 			web: exaClient(this.env),
 			google: googleClient(this.env, this.#ownerId),
-			browsers: kernelClient(this.env),
+			browsers: kernelClient(this.env, logTiming),
 			browserProfile: await profileName(this.#ownerId),
 			browserModel: browserModel(this.env, this.#access),
 			devTools: this.devTools(),
