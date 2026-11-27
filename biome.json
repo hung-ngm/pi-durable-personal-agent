@@ -60,6 +60,16 @@
 			}
 		},
 		{
+			"includes": ["web/src/components/ui/**"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"useSemanticElements": "off"
+					}
+				}
+			}
+		},
+		{
 			"includes": ["src/agent/tool-timing.ts"],
 			"linter": {
 				"rules": {
