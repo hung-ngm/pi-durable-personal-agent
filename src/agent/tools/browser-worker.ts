@@ -518,6 +518,17 @@ const NO_FOCUS =
 const PAGE_CHANGED =
 	"The page changed between finding the fields and filling them, so nothing was written. Focus the field again, then call fill_from_vault again.";
 
+const FILLED_SESSION =
+	"A vault secret was filled in this browser, so playwright_execute is off for it. Use browser_snapshot, browser_act and the other browser tools, or delete it and create a new browser.";
+
+async function vaultFilled(deps: BrowserDeps, sessionId: string): Promise<boolean> {
+	const row = await deps.db.get<{ found: number }>(
+		"SELECT 1 AS found FROM audit WHERE action = 'fill_from_vault' AND json_extract(detail, '$.session_id') = ? LIMIT 1",
+		sessionId,
+	);
+	return row !== undefined;
+}
+
 const FILL_FAILED = "The fill did not complete. Call browser_snapshot to see the form, then try again.";
 
 function fillReport(fields: {
@@ -1076,6 +1087,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 			async execute(args, api) {
 				const owned = await sessionFor(deps, api, args.session_id);
 				if ("error" in owned) return owned.error;
+				if (await vaultFilled(deps, owned.session.id)) return text(FILLED_SESSION, true);
 				const executed = await deps.browsers.execute(
 					owned.session.id,
 					wrapped(args.code),
