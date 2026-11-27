@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { WorkstreamContent } from "../shared/contracts";
 import {
 	FORGET_CONFLICT,
 	findWorkstreams,
@@ -9,7 +10,6 @@ import {
 	recallWorkstreams,
 	SAVE_CONFLICT,
 	saveWorkstream,
-	type WorkstreamContent,
 } from "../src/agent/memory/workstreams";
 import {
 	fakeTelegram,

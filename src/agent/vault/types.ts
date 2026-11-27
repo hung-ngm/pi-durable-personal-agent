@@ -1,7 +1,6 @@
 import type { VaultItem } from "../../../shared/contracts";
 import type { AddVaultItem, VaultPayload } from "./parse";
 
-export type { VaultItem, VaultKind, VaultSetup } from "../../../shared/contracts";
 export type { AddVaultItem, VaultPayload };
 
 export type AddResult =

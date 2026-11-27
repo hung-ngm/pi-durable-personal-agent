@@ -3,7 +3,8 @@ import { env } from "cloudflare:workers";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ApprovalCard, ServerFrame } from "../src/channels/web-socket";
+import type { ApprovalCard, ServerFrame } from "../shared/contracts";
+
 import { type Session, script as scriptFor, signIn } from "./helpers";
 import type { ScriptStep } from "./worker";
 

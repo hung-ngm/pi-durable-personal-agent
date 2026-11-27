@@ -1,7 +1,7 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { VaultSetup } from "../../../shared/contracts";
 import type { ChannelId } from "../../channels/channel";
 import type { Db } from "../db";
-import type { VaultSetup } from "./types";
 
 export type SetupStatus = "pending" | "saved" | "dismissed";
 

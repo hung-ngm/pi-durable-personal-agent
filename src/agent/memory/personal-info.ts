@@ -71,8 +71,6 @@ export const PersonalInfoPatchSchema = obj({
 	countryCode: opt(PERSONAL_INFO_FIELDS.countryCode),
 });
 
-export type { PersonalInfo } from "../../../shared/contracts";
-
 type PersonalInfoPatch = Static<typeof PersonalInfoPatchSchema>;
 
 const EMPTY_PERSONAL_INFO: PersonalInfo = {

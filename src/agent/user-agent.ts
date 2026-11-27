@@ -11,15 +11,17 @@ import {
 	type Wake,
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import type {
+	ApprovalCard,
+	EntryPage,
+	Memory,
+	PersonalInfo,
+	Routine,
+	VaultItem,
+	VaultSetup,
+} from "../../shared/contracts";
 import { decisionData, telegramClient } from "../channels/telegram";
-import {
-	type ApprovalCard,
-	type EntryPage,
-	type EntryPageQuery,
-	parseClientFrame,
-	parseFrom,
-	serverFrame,
-} from "../channels/web-socket";
+import { type EntryPageQuery, parseClientFrame, parseFrom, serverFrame } from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
@@ -49,9 +51,9 @@ import {
 	type SendOutcome,
 } from "./harness";
 import { type Inbound, MESSAGE_ENTRY, type MessageInbound, modelText } from "./intake";
-import { type PersonalInfo, updatePersonalInfo } from "./memory/personal-info";
+import { updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
-import { type Memory, readMemory } from "./memory/recall";
+import { readMemory } from "./memory/recall";
 import {
 	type ForgetWorkstreamInput,
 	type ForgetWorkstreamResult,
@@ -70,7 +72,6 @@ import {
 	listRoutines,
 	markStarted,
 	nextDueAt,
-	type Routine,
 	recordOutcome,
 	runRequestId,
 } from "./routines/routines";
@@ -78,7 +79,7 @@ import { logTiming } from "./tool-timing";
 import { Answer } from "./tools/owner";
 import { closeTaskBrowsers } from "./tools/run-browser";
 import { dismissSetup, pendingSetup, pendingSetups, type SetupRow } from "./vault/setups";
-import { type AddResult, type AddVaultItem, handle, type VaultItem, type VaultSetup } from "./vault/types";
+import { type AddResult, type AddVaultItem, handle } from "./vault/types";
 import { Vault } from "./vault/vault";
 
 const context = BACKGROUND_CONTEXT;

@@ -1,9 +1,9 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Memory, PersonalInfo } from "../shared/contracts";
 import { openDb } from "../src/agent/db";
-import type { PersonalInfo } from "../src/agent/memory/personal-info";
-import type { Memory } from "../src/agent/memory/recall";
+
 import {
 	fakeTelegram,
 	lastModelView,

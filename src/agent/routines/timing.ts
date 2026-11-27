@@ -1,7 +1,5 @@
 import type { Timing } from "../../../shared/contracts";
 
-export type { MissedRunRule, Timing } from "../../../shared/contracts";
-
 const DAY_MS = 86_400_000;
 const SEARCH_DAYS = 14;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

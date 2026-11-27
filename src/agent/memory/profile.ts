@@ -6,8 +6,6 @@ import { parser, trimmed } from "./parse";
 export const MAX_FACT_LENGTH = 300;
 export const MAX_FACTS = 100;
 
-export type { ProfileFact } from "../../../shared/contracts";
-
 const FactText = str({
 	maxLength: MAX_FACT_LENGTH,
 	description: "One stable fact or preference, in a sentence.",

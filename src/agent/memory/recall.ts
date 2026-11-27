@@ -4,8 +4,6 @@ import { hasPersonalInfo, readPersonalInfo } from "./personal-info";
 import { listFacts } from "./profile";
 import { listWorkstreams, recallWorkstreams } from "./workstreams";
 
-export type { Memory } from "../../../shared/contracts";
-
 export async function readMemory(db: Db): Promise<Memory> {
 	const [personalInfo, profile, workstreams] = await Promise.all([
 		readPersonalInfo(db),

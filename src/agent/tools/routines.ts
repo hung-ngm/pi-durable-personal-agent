@@ -1,8 +1,9 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
+import type { Routine, Timing } from "../../../shared/contracts";
 import type { AgentDeps } from "../harness";
-import { createRoutine, deleteRoutine, listRoutines, type Routine } from "../routines/routines";
-import { type Timing, validTimeZone } from "../routines/timing";
+import { createRoutine, deleteRoutine, listRoutines } from "../routines/routines";
+import { validTimeZone } from "../routines/timing";
 import { text } from "./result";
 
 const TimingSchema = union([
