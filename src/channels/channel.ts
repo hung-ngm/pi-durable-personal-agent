@@ -18,6 +18,7 @@ export type ReplyImage = { label: string; mediaType: string; bytes: Uint8Array }
 export type Channel = {
 	id: ChannelId;
 	limits: ChannelLimits;
+	chunk(text: string): string[];
 	send(to: string, text: string): Promise<SendResult>;
 	sendImages?(to: string, images: ReplyImage[]): Promise<SendResult>;
 };

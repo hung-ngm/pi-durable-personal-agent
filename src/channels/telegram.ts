@@ -1,4 +1,5 @@
 import type { Channel, ChannelLimits, ReplyImage, SendResult } from "./channel";
+import { chunkMarkdown, telegramHtml, telegramPlain } from "./telegram-html";
 
 const API = "https://api.telegram.org";
 
@@ -146,8 +147,17 @@ export function telegramClient(token: string) {
 		return status >= 400 && status < 500 ? { kind: "rejected", detail } : { kind: "unknown", detail };
 	};
 
-	const send = (chatId: string, text: string): Promise<SendResult> =>
-		deliver("sendMessage", { chat_id: chatId, text });
+	const send = async (chatId: string, markdown: string): Promise<SendResult> => {
+		const formatted = await deliver("sendMessage", {
+			chat_id: chatId,
+			text: telegramHtml(markdown),
+			parse_mode: "HTML",
+		});
+		if (formatted.kind !== "rejected" || !formatted.detail.startsWith("400")) return formatted;
+		return deliver("sendMessage", { chat_id: chatId, text: telegramPlain(markdown) });
+	};
+
+	const chunk = (markdown: string) => chunkMarkdown(markdown, TELEGRAM_LIMITS.maxTextLength);
 
 	const sendImages = (chatId: string, images: ReplyImage[]): Promise<SendResult> => {
 		const form = new FormData();
@@ -171,7 +181,7 @@ export function telegramClient(token: string) {
 		return deliver("sendMediaGroup", form);
 	};
 
-	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, send, sendImages };
+	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, chunk, send, sendImages };
 
 	return {
 		channel,
