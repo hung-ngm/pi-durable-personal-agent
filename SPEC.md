@@ -9,6 +9,7 @@ Pin every version exactly.
 - Package manager: [Bun](https://bun.com/docs).
 - Agent runtime: `@earendil-works/pi-durable@1.6.0`. Storage written by 1.6 cannot roll back to 1.5.
 - Platform: Cloudflare Workers with `nodejs_compat` and `wrangler@4.168.0`.
+- Web app: a React 19 single-page app, built with Vite and served from the Worker's static assets. It uses Tailwind CSS 4 and shadcn/ui in the `base-nova` style, which builds on Base UI. Pin `shadcn@4.23.1`, `tailwindcss@4.3.5`, and `@base-ui/react@1.9.0`.
 - App state: one SQLite-backed Durable Object per user, `UserAgent`.
 - Auth: [`better-auth@1.7.28`](https://better-auth.com/docs) on D1.
 - Models: Claude Opus 5.5 (`claude-opus-5-5`) through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider. The gateway bills the owner's Anthropic key (BYOK).
@@ -31,6 +32,14 @@ Pin every version exactly.
 - A reply can carry up to 4 images from a browser task. Telegram shows them as photos. Web chat shows them inline.
 - The same message delivered twice creates one task.
 - A new channel, such as Linq, is one implementation of the `Channel` interface.
+
+### Web app
+
+- The web app has four pages, each with its own URL: chat at `/`, `/memory`, `/vault`, and `/settings`. The back button moves between them.
+- The chat keeps its scroll position while another page shows.
+- Every page works at 375 px wide with no horizontal scrolling.
+- The web app follows the system light or dark setting.
+- The owner links Telegram and Google on the Settings page.
 
 ### Sign-in
 
@@ -129,7 +138,8 @@ Pin every version exactly.
 - Give browser tools only to the browser worker. Give it no tool that messages the owner, changes memory, or changes a routine.
 - Check that a browser session belongs to the worker's task before every browser call.
 - Never put a Kernel live view URL in model input or in a chat socket frame. The web app mints it for the signed-in owner when a card opens its view.
-- The web app uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. `scripts/guard.ts` enforces it.
+- Code under `web/src`, copied shadcn components included, uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. A dependency may use effects inside its own package. `scripts/guard.ts` enforces it.
+- The web UI is built from shadcn/ui components, copied into `web/src/components/ui` with the pinned `shadcn` CLI and composed into the shadcn AI Elements patterns. Code outside that folder renders no raw `button`, `input`, `select`, `textarea`, or `table` element. `scripts/guard.ts` enforces it.
 - No HTML from the model reaches the web page. Markdown becomes a tree of the supported subset, and React renders the tree. A link renders only for an `http` or `https` URL or `/artifacts/<id>`. An image renders only for `/artifacts/<id>`. `scripts/guard.ts` refuses `dangerouslySetInnerHTML` and `innerHTML` in `web/src`.
 - `shared/` holds code that runs in both the Worker and the browser. It imports nothing from `src/`, `web/`, or `test/`.
 - Telegram replies use HTML parse mode. No chunk splits a tag. A chunk Telegram refuses with a 400 is sent once more as plain text.
@@ -142,32 +152,13 @@ Linq and iMessage until access exists, Link checkout, address and contact vault 
 
 ## Done means
 
-Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not internals. [docs/plan.md](docs/plan.md) has the build order.
+Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not internals. [docs/plan.md](docs/plan.md) has the build order. This list holds only what is not yet proven. The tests in `test/` keep every item already proven, and the git history records each one.
 
-- A duplicate Telegram update creates one task. A wrong or missing secret header is rejected.
-- Web chat pages back past the watch window to the first entry. A request for older entries without the owner's session is refused. A reconnect receives only the entries it missed.
-- Markdown with an HTML or `javascript:` payload renders as inert text. An unclosed code block renders as code while it streams.
-- A Telegram update from anyone but the linked owner is dropped.
-- A risky tool pauses. The Durable Object is evicted. An approval resumes the tool, which runs once with the original arguments.
-- A denied or expired request blocks the tool and writes an audit row.
-- A message sent while a request is pending leaves it pending and gets its reply after the decision.
-- A signal from anyone but the owner is refused.
-- A vault secret never appears in model input, history, fixed tool output, screenshots, or the sandbox. Output of worker-written code is masked for the value and its common encodings.
-- The main agent has `run_browser` and no other browser tool. The worker has no tool that messages the owner.
-- A second `run_browser` call with the same task id continues the same worker.
-- The worker's approval request pauses the task across an eviction, and an approval resumes it.
-- A ref missing from the page's current snapshot is refused with a request to snapshot again.
-- A login fill on a read-only browser is refused. A second saving browser is refused.
-- The chat socket lists a finished task that still holds an open browser. **Stop** closes that browser. No socket frame holds a live view URL.
-- An image in a reply reaches Telegram as a photo. The image route rejects a request without the owner's session.
-- Autofill refuses a frame whose origin is not on the allowlist. A handle in any other tool argument arrives as plain text.
-- No route and no tool returns a stored secret value.
-- After a save from the web chat form, the value appears nowhere in model input, history, WebSocket frames, audit rows, or logs. The next turn sees the handle.
-- A setup request from Telegram produces a link and no form in web chat.
-- The route that adds a secret rejects a request without the owner's session.
-- A routine fires after eviction and follows its missed-run rule.
-- A crash during a send gives `outcome_unknown` with no retry.
+- A vault secret never appears in the sandbox, and a response that repeats it reaches the sandbox with the handle.
 - A sandbox file survives a stop and restart.
+- A file under `web/src` outside `components/ui` that renders a raw `button`, `input`, `select`, `textarea`, or `table` fails `bun run guard`.
+- Each web page opens at its own URL, and the back button returns to the page before it.
+- Paging back in web chat, and an answer streaming while the owner reads older messages, each move the first visible message by at most 1 px.
 - In production, the owner signs in with an email code, chats, approves one email to themselves over Telegram, runs one browser task and takes it over from its chat card, and runs one sandbox command.
 
 ## Configuration
