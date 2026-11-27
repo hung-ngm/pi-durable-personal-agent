@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
-import type { VaultItem, VaultKind, VaultSetup } from "../../src/agent/vault/types";
-import { useQuery } from "./store";
+import type { VaultItem, VaultKind, VaultSetup } from "../../../src/agent/vault/types";
+import { useQuery } from "../lib/store";
 
 const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
 const KINDS: VaultKind[] = ["login", "card", "note"];

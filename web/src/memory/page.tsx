@@ -1,14 +1,14 @@
 import { useState } from "react";
-import type { PersonalInfo } from "../../src/agent/memory/personal-info";
-import type { ProfileFact } from "../../src/agent/memory/profile";
-import type { Memory } from "../../src/agent/memory/recall";
+import type { PersonalInfo } from "../../../src/agent/memory/personal-info";
+import type { ProfileFact } from "../../../src/agent/memory/profile";
+import type { Memory } from "../../../src/agent/memory/recall";
 import type {
 	WorkstreamContent,
 	WorkstreamRecord,
 	WorkstreamStatus,
-} from "../../src/agent/memory/workstreams";
-import type { Routine } from "../../src/agent/routines/routines";
-import { useQuery } from "./store";
+} from "../../../src/agent/memory/workstreams";
+import type { Routine } from "../../../src/agent/routines/routines";
+import { useQuery } from "../lib/store";
 
 type MemoryData = Memory & { routines: Routine[] };
 

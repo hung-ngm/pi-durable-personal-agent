@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { GoogleLink } from "../../src/integrations/google-types";
-import { useQuery } from "./store";
+import type { GoogleLink } from "../../../src/integrations/google-types";
+import { useQuery } from "../lib/store";
 
 const LINK_ERRORS: Record<string, string> = {
 	SESSION_NOT_FRESH: "Sign out and in again, then unlink. Unlinking needs a sign-in from the last day.",

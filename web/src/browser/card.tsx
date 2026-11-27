@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { BrowserCard } from "../../src/agent/browser/tasks";
-import { chat } from "./chat-store";
+import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import { chat } from "../chat/store";
+import { clock, useStore } from "../lib/store";
 import {
 	attachFrame,
 	attachShell,
@@ -11,7 +12,6 @@ import {
 	setMode,
 	viewer,
 } from "./live-view";
-import { clock, useStore } from "./store";
 import type { Viewer } from "./viewer";
 
 type Shown = Exclude<Viewer, { kind: "closed" }>;

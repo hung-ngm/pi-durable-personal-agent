@@ -1,10 +1,10 @@
 import { type FormEvent, type KeyboardEvent, useState } from "react";
-import { ChatLog } from "./chat-log";
-import { chat } from "./chat-store";
-import { MemoryPage } from "./memory";
-import { SettingsPage } from "./settings";
-import { clock, query, store, useStore } from "./store";
-import { VaultPage } from "./vault";
+import { chat } from "./chat/store";
+import { ChatLog } from "./chat/thread";
+import { clock, query, store, useStore } from "./lib/store";
+import { MemoryPage } from "./memory/page";
+import { SettingsPage } from "./settings/page";
+import { VaultPage } from "./vault/page";
 
 type Me = { email: string; telegramLinked: boolean };
 

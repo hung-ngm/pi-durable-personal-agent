@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowserCard } from "../src/agent/browser/tasks";
-import { nextOpen, reduce, type Viewer, type ViewerEvent } from "../web/src/viewer";
+import { nextOpen, reduce, type Viewer, type ViewerEvent } from "../web/src/browser/viewer";
 
 const URL_A = "https://prod-iad-1.kernel.sh:8443/view?token=t";
 const run = (...events: ViewerEvent[]): Viewer =>
