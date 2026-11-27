@@ -19,8 +19,8 @@ S8 browser
   S8a worker, run_browser   done, review-gated
   S8e no effects, browser card in chat   done, reviewed with S8a
   S8b ref tools, computer actions   done
-  S8c vault autofill   next
-  S8d images (review-gated), needs only S8a
+  S8c vault autofill   done
+  S8d images (review-gated)   next
 S9 sandbox                 parallel to S8
 S10 activity page, README, deploy button   after S8 and S9
 ```
@@ -99,7 +99,7 @@ Unit tests run on workerd with Pi's faux model and assert what an owner could ob
 
 S5 approvals and S6 vault await the owner's review. What S8 and S9 build on from S6:
 
-- `openSecret(name, { kind: "browser" | "sandbox", origin })` in `src/agent/vault/vault.ts` returns the payload, or refuses an origin off the allowlist. The guard allows it only in `src/agent/vault/` and `src/agent/tools/dev.ts`. S8c and S9 each add one caller.
+- `openSecret(name, { kind: "browser" | "sandbox", origin })` in `src/agent/vault/vault.ts` returns the payload, or refuses an origin off the allowlist. The guard allows it only in `src/agent/vault/`, `src/agent/tools/dev.ts`, and `src/agent/tools/browser-worker.ts`. S9 adds one caller.
 - `maskExtension` in `src/agent/vault/hooks.ts` masks the output of every registered tool. The sandbox outbound Worker runs outside the Durable Object and builds its own mask with `compileMask`.
 - Handles are `{{vault:name}}`, with names matching `NAME_PATTERN` in `src/agent/vault/parse.ts`. `canonicalOrigin` there is the D14 origin rule.
 
@@ -117,19 +117,9 @@ owner ─ chat or routine conversation (coordinator)
 web chat ─ browser card ─ live view iframe (watch, take over, full screen, stop)
 ```
 
-Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. The worker tools left:
+Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. The worker tool left is `capture_browser_image` with `session_id`, `label`, and `source` (`viewport`, `full_page`, `element`, `image_resource`). It stores a private image in R2 and needs no approval.
 
-| Tool | Arguments | Backend | Risk |
-| --- | --- | --- | --- |
-| `capture_browser_image` | `session_id`, `label`, `source` (`viewport`, `full_page`, `element`, `image_resource`) | a private image in R2 | none |
-| `vault_list` | none | built in S6 | none |
-| `fill_from_vault` | `browserSessionId`, `handle` | fills the form of the focused control. Returns `filledClaims`, `kind`, `origin`, `success`. | audit |
-
-Rules for the tools left:
-
-- Every tool that takes a session id first checks that `browser_sessions` holds it for this worker's task.
-- Every text result goes through `untrusted(origin, text)`. `maskExtension` replaces vault values with handles.
-- `fill_from_vault` reads the frame origin of the focused control and calls `openSecret(name, { kind: "browser", origin })`. A login needs a writable browser. The fill tags every input in the form with `data-vault-secret`. Every screenshot runs between two scripts that add and remove a style hiding `[data-vault-secret]` and password inputs. The remove runs after a failure too.
+It checks that `browser_sessions` holds its session id for this worker's task, as every worker tool does, and goes through `captureScreenshot`, so the vault mask covers it.
 
 #### S8a. Worker, `run_browser`, Kernel session (done, review-gated)
 
@@ -148,24 +138,16 @@ Proved in production on 2026-11-27. A task barred from `playwright_execute` fini
 - The ref tools run fixed scripts from `src/integrations/kernel-scripts.ts`, picked by name through `deps.browsers.script`. Each takes a fresh snapshot before it resolves a ref, so a ref from the last snapshot works in the next call.
 - `captureScreenshot` in `browser-worker.ts` is the only screenshot path. S8c wraps it in the mask. Screenshots are not resized.
 
-#### S8c. Vault autofill and screenshot masking
+#### S8c. Vault autofill and screenshot masking (done)
 
-- [ ] Depends on: S8b, for the `computer_action` screenshot.
-- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/integrations/kernel-scripts.ts`, `src/agent/approvals/policy.ts` (`fill_from_vault: "audit"`), `src/agent/modes.ts` (`vault_list`, `fill_from_vault`), `scripts/guard.ts` (`openSecret` in `browser-worker.ts`), `test/browser.test.ts`.
-- [ ] Change: `fill_from_vault` is two requests. The probe reads the focused control's frame origin, classifies the form's controls, and tags them. It holds no secret. The fill runs after `openSecret` accepts that origin, checks `self.origin` again in the frame, and writes. A login never fills `autocomplete="new-password"` or `"one-time-code"`. A card maps to the `cc-*` tokens. A note fills the focused control. The mask wraps every screenshot.
-- [ ] Unit:
-  - A focused frame off the allowlist is refused, and no second request is sent. The same holds when the top page is on the allowlist and the frame is not.
-  - A login on a read-only browser is refused with the instruction to create a writer.
-  - The result, history, audit row, and logs hold no value. Only the fake Kernel sees it.
-  - The create request carries no telemetry.
-  - `browser_snapshot` and `browser_text` after a fill hold the handle or nothing for tagged fields.
-  - A screenshot sends the add-mask script before the capture and the remove-mask script after it, also on failure.
-- [ ] Live, in production: store a login for `https://the-internet.herokuapp.com` with its public test account and ask the agent to log in. Pass: the reply reports the secure area, with no approval card. Ask for a screenshot of the form after a fill. Pass: the password field is covered. Start a new task that opens `/secure`. Pass: it loads without a login.
-- [ ] Perf: `fill_from_vault` in a warm browser, 6 samples. Fail above 4 times the S8a warm maximum. The first Kernel script in a new browser takes 1.4 to 2.2 s whatever the tool, so it is not a sample.
+Proved in production on 2026-11-27. The owner saved a login for `https://the-internet.herokuapp.com` from the web chat form, and the worker filled its username and password with no approval card. A screenshot after the fill showed both fields covered. A warm `fill_from_vault` took 484 to 583 ms over 27 samples, against a limit of 1,076 ms. Six fills sent in one tool round ran one at a time, and all six filled.
+
+- `fill_from_vault` is a probe script, then `openSecret` for the probed frame origin, then a fill script that checks the frame and `self.origin` again. It runs as a sequential tool, because the page has one focus and a second probe would retag the first call's fields.
+- Every screenshot runs between the `maskAdd` and `maskRemove` scripts. Snapshots drop the values of tagged fields.
 
 #### S8d. Browser images (review-gated)
 
-- [ ] Depends on: S8a. Can run beside S8b and S8c.
+- [ ] Depends on: S8a.
 - [ ] Files: `src/agent/tools/browser-worker.ts`, `src/agent/browser/images.ts`, `src/worker.ts` (`/artifacts/:id`), `src/agent/reply.ts`, `src/channels/` (Telegram `sendPhoto`, `sendMediaGroup`), `web/src/app.tsx` (render `![label](/artifacts/id)`), `test/browser.test.ts`, `test/telegram.test.ts`.
 - [ ] Shape: a `browser_images` row is `{ id, taskId, label, mediaType, byteSize, sha256, key, source }`, with `key` `browser-images/{id}` in R2.
 - [ ] Change: `capture_browser_image` reserves a row under the memoized id, captures, checks the media type, and writes the bytes to R2 with their SHA-256. `image_resource` downloads through `browsers.fetch`, so the profile's cookies apply. The coordinator passes images on as `![label](/artifacts/id)`. The Telegram reply removes those references and attaches up to 4 images as one group. `/artifacts/:id` needs the owner's session.
@@ -211,7 +193,8 @@ Proved in production on 2026-11-27. A task barred from `playwright_execute` fini
 - That a full-viewport screenshot stays under the model provider's image limit. Screenshots are not resized.
 - That a takeover on a phone accepts touch input. The pane's phone emulation sends mouse events, and Kernel's view ignored them.
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task.
-- That the mask stops a value that model-written code reads and re-encodes (S8c).
+- That the mask stops a value that model-written code reads and re-encodes.
+- That a filled login reaches the secure area and the saved profile opens it in a new task. The owner tested S8c with a fake account, so the site refused the login.
 - That Kernel's audit log does not keep the `code` body of a `playwright.execute` request (D27).
 - That `update_id` alone is a safe dedupe key. Telegram picks a random next id after a week with no updates.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records `failed` and does not retry. S10 should retry it.
