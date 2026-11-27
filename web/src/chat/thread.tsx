@@ -18,6 +18,7 @@ import type { BrowserCard } from "../../../src/agent/browser/tasks";
 import type { VaultSetup } from "../../../src/agent/vault/types";
 import type { ApprovalCard } from "../../../src/channels/web-socket";
 import { BrowserCardView } from "../browser/card";
+import { viewer } from "../browser/live-view";
 import { store, useStore } from "../lib/store";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
@@ -96,6 +97,8 @@ export function Thread({
 	setups: VaultSetup[];
 }) {
 	const { atBottom, readTo } = useStore(scroll);
+	const shown = useStore(viewer);
+	const browserFull = shown.kind !== "closed" && shown.full;
 	const rows = view === undefined ? [] : rowsOf(view.items);
 	const newest = newestOf(rows);
 	const { running, streaming, failure } = liveOf(view?.docs["pi.live"]);
@@ -107,7 +110,12 @@ export function Thread({
 	return (
 		<MessageScrollerProvider autoScroll>
 			<MessageScroller className="min-h-0 flex-1">
-				<MessageScrollerViewport preserveScrollOnPrepend onScroll={onScroll}>
+				<MessageScrollerViewport
+					preserveScrollOnPrepend
+					onScroll={onScroll}
+					data-browser-full={browserFull || undefined}
+					className="data-browser-full:contain-none data-browser-full:mask-none"
+				>
 					{view !== undefined && !empty && <EdgeRow edge={edgeOf(view.items)} />}
 					<MessageScrollerContent className="py-4">
 						{empty && (
