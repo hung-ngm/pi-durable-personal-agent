@@ -12,9 +12,11 @@ import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
 export { Sandbox } from "../src/sandbox/sandbox-do";
 export { default } from "../src/worker";
 
+export type ToolCall = { tool: string; args: JsonObject };
 export type ScriptStep =
 	| string
-	| { tool: string; args: JsonObject }
+	| ToolCall
+	| { tools: ToolCall[] }
 	| { hangUntilAborted: true }
 	| { providerError: true };
 type Script = { responses: ScriptStep[]; next: number };
@@ -30,6 +32,11 @@ function step(storage: DurableObjectStorage): FauxResponseStep {
 		if (typeof next === "string") return fauxAssistantMessage(next);
 		if ("tool" in next)
 			return fauxAssistantMessage([fauxToolCall(next.tool, next.args)], { stopReason: "toolUse" });
+		if ("tools" in next)
+			return fauxAssistantMessage(
+				next.tools.map((call) => fauxToolCall(call.tool, call.args)),
+				{ stopReason: "toolUse" },
+			);
 		if ("providerError" in next)
 			return fauxAssistantMessage("", { stopReason: "error", errorMessage: "scripted failure" });
 		return new Promise((_resolve, reject) => {

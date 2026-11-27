@@ -34,7 +34,7 @@ import {
 	webhook,
 	withDb,
 } from "./helpers";
-import type { ScriptStep } from "./worker";
+import type { ScriptStep, ToolCall } from "./worker";
 
 const OWNER_TG = 7171;
 
@@ -759,7 +759,7 @@ const GITHUB_LOGIN: AddVaultItem = {
 	origins: ["https://github.com"],
 	payload: { kind: "login", username: "octo", password: LOGIN_PASSWORD },
 };
-const fillFromVault = (handle = "{{vault:github}}"): ScriptStep => ({
+const fillFromVault = (handle = "{{vault:github}}"): ToolCall => ({
 	tool: "fill_from_vault",
 	args: { session_id: "kb1", handle },
 });
@@ -1006,6 +1006,49 @@ describe("vault autofill and screenshot masks", () => {
 		expect(text(result as Message)).toBe(
 			"The page changed between finding the fields and filling them, so nothing was written. Focus the field again, then call fill_from_vault again.",
 		);
+	});
+
+	it("runs parallel fills one at a time, so a later probe cannot retag an earlier fill's fields", async () => {
+		await owner().addVaultItem(GITHUB_LOGIN);
+		let tagged: unknown;
+		kernel.onExecute((code) => {
+			const call = scriptCall(code);
+			if (call.name === "probe") {
+				tagged = call.input.nonce;
+				return {
+					value: {
+						status: "ok",
+						origin: "https://github.com",
+						frame: { index: 0, url: LOGIN_URL },
+						roles: ["username", "password"],
+					},
+					url: LOGIN_URL,
+				};
+			}
+			const mine = call.input.nonce === tagged;
+			return {
+				value: { filledClaims: mine ? ["username", "password"] : [], success: mine },
+				url: LOGIN_URL,
+			};
+		});
+		await script(session.userId, [
+			delegate(),
+			create({ save_changes: true }),
+			{ tools: [fillFromVault(), fillFromVault(), fillFromVault()] },
+			complete("success", "Filled."),
+			"Finished.",
+			"Filled.",
+		]);
+		await say("sign in");
+		await until(() => telegram.sent().includes("Filled."));
+
+		expect(await toolResults("fill_from_vault")).toEqual(
+			Array.from(
+				{ length: 3 },
+				() => "kind: login\norigin: https://github.com\nfilledClaims: username, password\nsuccess: true",
+			),
+		);
+		expect(kernelSequence()).toEqual(["probe", "fill", "probe", "fill", "probe", "fill"]);
 	});
 
 	it("creates browsers with telemetry and replays off", async () => {
