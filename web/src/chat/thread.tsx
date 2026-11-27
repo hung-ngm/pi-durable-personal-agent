@@ -19,7 +19,7 @@ import type { VaultSetup } from "../../../src/agent/vault/types";
 import type { ApprovalCard } from "../../../src/channels/web-socket";
 import { BrowserCardView } from "../browser/card";
 import { store, useStore } from "../lib/store";
-import { VaultSetupCard } from "../vault/page";
+import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
 import { Markdown } from "./markdown";
 import { type Edge, edgeOf, keyOf, liveOf, newestOf, type Row, rowsOf } from "./rows";

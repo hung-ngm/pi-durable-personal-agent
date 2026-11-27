@@ -1,5 +1,5 @@
 import type { EntryId, EntryRecord, TranscriptItem } from "@earendil-works/pi-durable";
-import { handleOf } from "../vault/page";
+import { handleOf } from "../vault/form";
 import type { Gap } from "./store";
 
 export type Role = "user" | "assistant";

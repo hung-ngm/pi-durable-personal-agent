@@ -13,13 +13,7 @@ const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffec
 const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
-const LEGACY_UI = [
-	"web/src/browser/card.tsx",
-	"web/src/chat/approval.tsx",
-	"web/src/memory/page.tsx",
-	"web/src/settings/page.tsx",
-	"web/src/vault/page.tsx",
-];
+const LEGACY_UI = ["web/src/memory/page.tsx", "web/src/settings/page.tsx", "web/src/vault/page.tsx"];
 
 type Allow = {
 	comments: Record<string, string[]>;
