@@ -1,5 +1,9 @@
 import { defineExtension, hook, ToolTask } from "@earendil-works/pi-durable";
 
+export function logTiming(fields: Record<string, string | number>): void {
+	console.log(JSON.stringify(fields));
+}
+
 export function toolTiming() {
 	const started = new Map<number, number>();
 	return defineExtension({
@@ -13,8 +17,7 @@ export function toolTiming() {
 				afterTool: (call, _result, api) => {
 					const at = started.get(api.taskId);
 					started.delete(api.taskId);
-					if (at !== undefined)
-						console.log(JSON.stringify({ tool: call.name, ms: Math.round(performance.now() - at) }));
+					if (at !== undefined) logTiming({ tool: call.name, ms: Math.round(performance.now() - at) });
 					return undefined;
 				},
 			}),
