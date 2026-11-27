@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { FILL_SCRIPT, PROBE_SCRIPT, SNAPSHOT_SCRIPT } from "../src/integrations/kernel-scripts";
+import {
+	FILL_SCRIPT,
+	IMAGE_SCRIPT,
+	MASK_ADD_SCRIPT,
+	MASK_REMOVE_SCRIPT,
+	PROBE_SCRIPT,
+	SNAPSHOT_SCRIPT,
+	WAIT_SCRIPT,
+} from "../src/integrations/kernel-scripts";
 
 type Root = { children: FakeElement[]; activeElement: FakeElement | null };
 
@@ -29,6 +37,20 @@ class FakeRoot implements Root {
 	querySelector(selector: string) {
 		return query(this, selector)[0] ?? null;
 	}
+	getElementById(id: string) {
+		return this.children.find((child) => child.id === id) ?? null;
+	}
+	append(element: FakeElement) {
+		element.parent = this;
+		this.children.push(element);
+	}
+}
+
+class FakeDocument extends FakeRoot {
+	documentElement = { append: (element: FakeElement) => this.append(element) };
+	createElement(tagName: string) {
+		return new FakeElement(tagName.toUpperCase());
+	}
 }
 
 class FakeElement {
@@ -44,6 +66,9 @@ class FakeElement {
 	maxLength = -1;
 	events: string[] = [];
 	contents = "";
+	dataset: Record<string, string> = {};
+	textContent = "";
+	parent: FakeRoot | null = null;
 	tagName: string;
 	constructor(tagName: string, fields: Partial<Pick<FakeElement, "name" | "id" | "type">> = {}) {
 		this.tagName = tagName;
@@ -68,6 +93,10 @@ class FakeElement {
 		return [{}];
 	}
 	focus() {}
+	remove() {
+		if (this.parent !== null) this.parent.children = this.parent.children.filter((child) => child !== this);
+		this.parent = null;
+	}
 	dispatchEvent(event: { type: string }) {
 		this.events.push(event.type);
 		return true;
@@ -130,24 +159,48 @@ function fakeFrame(spec: FrameSpec) {
 	};
 }
 
+const clock = { now: 0 };
+
 function fakePage(frames: ReturnType<typeof fakeFrame>[], snapshot = "") {
-	return {
+	const page = {
+		snapshots: 0,
+		shot: undefined as unknown,
+		size: { width: 0, height: 0 },
 		frames: () => frames,
 		url: () => frames[0]?.url(),
 		title: async () => "Page",
-		ariaSnapshot: async () => snapshot,
+		ariaSnapshot: async () => {
+			page.snapshots += 1;
+			return snapshot;
+		},
+		waitForTimeout: async (ms: number) => {
+			clock.now += ms;
+		},
+		evaluate: async () => page.size,
+		screenshot: async (options: unknown) => {
+			page.shot = options;
+			return { toString: () => "" };
+		},
 	};
+	return page;
 }
 
 type Page = ReturnType<typeof fakePage>;
 
 async function runScript(body: string, page: Page, input: unknown) {
-	const script = new Function("page", "context", "input", `return (async () => {\n${body}\n})();`) as (
+	const script = new Function(
+		"page",
+		"context",
+		"input",
+		"Date",
+		`return (async () => {\n${body}\n})();`,
+	) as (
 		page: Page,
 		context: unknown,
 		input: unknown,
+		date: { now: () => number },
 	) => Promise<{ value: Record<string, unknown> }>;
-	return (await script(page, { pages: () => [page] }, input)).value;
+	return (await script(page, { pages: () => [page] }, input, { now: () => clock.now })).value;
 }
 
 function loginForm() {
@@ -254,5 +307,102 @@ describe("vault autofill scripts", () => {
 
 		const shown = await runScript(SNAPSHOT_SCRIPT, page, null);
 		expect(shown.snapshot).toBe('- textbox "Password" [ref=e1]');
+	});
+});
+
+function filledField(value: string) {
+	const field = new FakeInput({ name: "password", type: "password" });
+	field.value = value;
+	field.setAttribute("data-vault-secret", "password");
+	return field;
+}
+
+describe("snapshot, wait, mask and image scripts", () => {
+	it("hides a vault value after extra [attr] brackets and in a YAML block scalar", async () => {
+		const note = filledField("first line\nsecond line");
+		const document = new FakeRoot([filledField("s3cr3t-pass"), note]);
+		const page = fakePage(
+			[fakeFrame({ url: "https://github.com/login", document })],
+			[
+				'- textbox "Password" [ref=e1] [active]: "s3cr3t-pass"',
+				'- textbox "Notes" [ref=e2]: |-',
+				"  first line",
+				"  second line",
+				'- textbox "Folded" [ref=e3] [cursor=pointer]: >',
+				"    first line",
+				"    second line",
+				'- button "Sign in" [ref=e4]',
+			].join("\n"),
+		);
+
+		const shown = await runScript(SNAPSHOT_SCRIPT, page, null);
+		expect(shown.snapshot).toBe(
+			[
+				'- textbox "Password" [ref=e1] [active]',
+				'- textbox "Notes" [ref=e2]',
+				'- textbox "Folded" [ref=e3] [cursor=pointer]',
+				'- button "Sign in" [ref=e4]',
+			].join("\n"),
+		);
+	});
+
+	it("waits on the masked snapshot, so text cannot test a filled value", async () => {
+		const document = new FakeRoot([filledField("s3cr3t-pass")]);
+		const page = fakePage(
+			[fakeFrame({ url: "https://github.com/login", document })],
+			'- textbox "Password" [ref=e1]: s3cr3t-pass',
+		);
+
+		const waited = await runScript(WAIT_SCRIPT, page, {
+			expect: { type: "text", text: "s3cr3t" },
+			timeoutMs: 0,
+			pollMs: 250,
+		});
+		expect(waited.status).toBe("timed_out");
+	});
+
+	it("polls at least once when the timeout is no longer than the poll interval", async () => {
+		clock.now = 1_000;
+		const page = fakePage(
+			[fakeFrame({ url: "https://example.com/", document: new FakeRoot() })],
+			"- heading",
+		);
+
+		const waited = await runScript(WAIT_SCRIPT, page, {
+			expect: { type: "text", text: "never" },
+			timeoutMs: 250,
+			pollMs: 250,
+		});
+		expect(waited).toMatchObject({ status: "timed_out", elapsedMs: 250 });
+		expect(page.snapshots).toBe(2);
+	});
+
+	it("puts the screenshot mask into open shadow roots, and takes it out again", async () => {
+		const inner = new FakeElement("SECRET-FIELD");
+		inner.shadowRoot = new FakeRoot([filledField("s3cr3t-pass")]);
+		const host = new FakeElement("LOGIN-FORM");
+		host.shadowRoot = new FakeRoot([inner]);
+		const document = new FakeDocument([host]);
+		const page = fakePage([fakeFrame({ url: "https://github.com/login", document })]);
+		const masks = () =>
+			[document, host.shadowRoot, inner.shadowRoot].map(
+				(root) => root?.children.filter((child) => child.tagName === "STYLE").length,
+			);
+
+		await runScript(MASK_ADD_SCRIPT, page, null);
+		await runScript(MASK_ADD_SCRIPT, page, null);
+		expect(masks()).toEqual([1, 1, 1]);
+		expect(inner.shadowRoot.children.at(-1)?.textContent).toContain("[data-vault-secret]");
+		await runScript(MASK_REMOVE_SCRIPT, page, null);
+		expect(masks()).toEqual([1, 1, 1]);
+		await runScript(MASK_REMOVE_SCRIPT, page, null);
+		expect(masks()).toEqual([0, 0, 0]);
+	});
+
+	it("clips a full-page picture of an empty page to at least 1 by 1", async () => {
+		const page = fakePage([fakeFrame({ url: "https://example.com/", document: new FakeRoot() })]);
+
+		await runScript(IMAGE_SCRIPT, page, { source: "full_page", maxSide: 10_000 });
+		expect(page.shot).toMatchObject({ clip: { x: 0, y: 0, width: 1, height: 1 } });
 	});
 });
