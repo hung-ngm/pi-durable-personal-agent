@@ -131,6 +131,10 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - Copied shadcn files compile under the strict `web/tsconfig.json`, including `exactOptionalPropertyTypes`. When `bunx shadcn@4.23.1 add <name>` writes a file that fails `bun run check`, make the smallest edit that passes and keep it. A later `shadcn add --overwrite` needs the same edit, and `git diff` shows it.
 - The shadcn skill lives in `.claude/skills/shadcn`. It loads in projects with a `components.json`. `skills-lock.json` pins its source commit.
 - Tests render components with `renderToStaticMarkup` inside the Workers pool, as `test/markdown.test.ts` does. There is no DOM test runner. A test whose imports touch DOM globals, such as `location` or `WebSocket`, lives in `test/web/`. The root `tsconfig.json` excludes that folder and `web/tsconfig.json` includes it, so it typechecks with the DOM library. `react-dom/server` prints some attribute names in camel case, such as `autoComplete`, so match attributes without case.
+- `lib/store.ts` passes `get` as the server snapshot too, so tests can render a component that reads a store with `renderToStaticMarkup`.
+- `style.css` named its grey `--dim`, not `--muted`, because its `:root` would replace the shadcn `--muted` token. Old variable names must not shadow a shadcn token.
+- `input-group.tsx` drops the addon's `onClick` focus helper, which failed Biome's `useKeyWithClickEvents` and only found an `input`.
+- A page in a hidden Browser pane runs no animation frames, so Message Scroller does not follow there. Measure scrolling in Playwright or with the pane shown.
 - `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The `p`, `pre` and `a` rules skip elements with `data-slot`, which every shadcn component sets. The body colour and background come from the shadcn tokens. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility.
 - The rest of `style.css` is unlayered, so it beats every Tailwind utility. Its `button`, `input` and `textarea` rules use `:where(:not([data-slot]))`, which keeps their specificity and leaves shadcn components alone. The composer's rules hang on the class `composer`, not on `form`. A U step that adds a shadcn component where an old element rule or class still matches must scope that rule the same way. U6 deletes the file.
 - `scripts/guard.ts` fails when a file in `LEGACY_UI` stops rendering a raw element, so each U step removes its files from the list in the commit that rebuilds them.
@@ -171,29 +175,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U3. Chat thread and composer
 
-- [ ] Depends on: U2.
-- [ ] Files: `web/src/chat/` (`page.tsx`, `thread.tsx`, `rows.ts`, `markdown.tsx`, `composer.tsx`), `web/src/components/ui/` (`message-scroller`, `message`, `bubble`, `marker`, `input-group`, `alert`, `spinner`), `package.json` (`@shadcn/react@0.3.1`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `test/markdown.test.ts`, a new `test/web/chat-thread.test.ts`.
-- [ ] Change: the thread follows the shadcn Chat pattern under the three D21 rules. `MessageScrollerProvider` has `autoScroll`, and `MessageScrollerViewport` has `preserveScrollOnPrepend`. Each entry is a `MessageScrollerItem` with the entry id as its `messageId` and `scrollAnchor={false}`.
-  - Messages are `Message` and `Bubble`, aligned to the end for the owner. "via Telegram" sits in the message footer.
-  - The edge row sits in the viewport before the content. It is a `Marker` with "Start of conversation" when the first entry is loaded, and otherwise the load sentinel with a ghost **Load earlier** `Button`. The load trigger stays an IntersectionObserver in a ref callback.
-  - The vault saved and dismissed notes are `Marker` rows. **Show missed messages** is a ghost `Button` in its own row.
-  - "Thinking" uses the shadcn `shimmer` class. A run failure is an `Alert` with the destructive variant.
-  - The "New messages" pill is our own label inside `MessageScrollerButton`, shown only while something unread sits below. Its unread state is a store updated from the viewport's `onScroll` handler, as `holdReader` does today.
-  - In our copy of `message-scroller.tsx`, delete `content-visibility` and `contain-intrinsic-size` from `MessageScrollerItem`.
-  - Owner messages not yet placed in the transcript render as dimmed owner messages.
-  - The composer follows the Prompt Input pattern: a `form` around `InputGroup`, `InputGroupTextarea` with the placeholder "Message", and an `InputGroupButton` named **Send**. Enter sends, Shift+Enter adds a line, and Enter during IME composition does nothing.
-  - `rows.ts` holds the pure code from `chat-log.tsx` that turns `TranscriptItem`s and the `pi.live` doc into rows.
-  - Delete `holdReader`, the `scroll` store, and the `column-reverse` CSS.
-- [ ] Result: the chat looks like the shadcn Chat pattern and scrolls as it does today.
-- [ ] Unit: a static render of the thread from a fake `TranscriptView` shows "Start of conversation", owner and agent messages in order, a vault note, a pending owner message, and a run failure. The existing Markdown payload tests still render inert text.
-- [ ] Live, at viewport heights 728 px and 343 px:
-  - The chat opens at the newest message with no visible jump.
-  - Scroll up to the first message. Each loaded page moves the first visible row by at most 1 px.
-  - While scrolled up, a streaming answer moves the reader by at most 1 px and shows "New messages". Tapping it lands at the bottom and hides it.
-  - At the bottom, a streaming answer ends at 0 px from the bottom, and no frame shows a gap above 24 px.
-  - Switch to Memory and back. The chat keeps its scroll position.
-  - Repeat the paging and the scrolled-up stream in the iOS Simulator's Safari.
-- [ ] Perf: the Live scroll numbers above, against S8f's 0 px and the prototype's 0.5 px. Read them in a ResizeObserver created after the app's own observers, which runs last before paint. `requestAnimationFrame` reads a state that is never painted, and it showed 26 px of movement where the painted page moved 1.5 px. Fails if JS passes 125 kB gzipped.
+- [x] Done in production. `chat/thread.tsx` is Message Scroller under the three D21 rules, with the edge row in the viewport, `scrollAnchor={false}` on every item, and no `content-visibility` in our copy. `chat/rows.ts` holds the pure row code, `chat/composer.tsx` the Prompt Input, and `chat/approval.tsx` the old approval card, now in `LEGACY_UI` for U4. Markdown renders with Tailwind classes and the shadcn `Table`. Bundle: JS 107.8 kB gzipped, CSS 12.1 kB gzipped. Live, in Chromium and WebKit at 728 px and 343 px: each page moved the first visible row by at most 0.5 px, a stream or an append while scrolled up moved it 0 px and showed the pill, a stream at the bottom ended at 0 px with no frame over 23 px, and the scroll position survived Memory and back. `.wrangler/verify/20261127T152859Z/measure.mjs` fakes the chat API in Playwright to get 400 entries, and reruns for later steps.
 
 ### U4. Cards in the chat
 
@@ -267,7 +249,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 6. **Tool calls in the chat.** The thread shows only text today. The AI Elements Tool and Trace patterns could show each tool call with its status. Recommendation: after U6, a step that shows the tool name and status only. Tool output can be long, and it holds masked text.
 7. **Syntax highlighting.** shadcn's Code Block adds Shiki highlighting and a copy button. It costs a lazily loaded Shiki bundle and a rewrite of its two effects (D23). Recommendation: skip it until the owner reads code in chat often.
 8. **Brand.** U1 ships the shadcn neutral tokens and the system font. OpenInstinct adds its own fonts, a blue primary, and status colors. Recommendation: keep the defaults until the owner asks for a look.
-9. **The one-frame lag at the bottom (D21).** While a reply streams at the bottom, Message Scroller follows one frame late, so a new line can show a 23 px gap for one frame. Today's log has no lag. Recommendation: accept it, and judge it in the U3 review on a phone. If it shows, U3 keeps today's bottom-follow code beside Message Scroller.
+9. **The one-frame lag at the bottom (D21).** While a reply streams at the bottom, Message Scroller follows one frame late. U3 measured 4 to 10 of about 350 frames with a gap of 22 to 23 px, and none over 24 px. Recommendation: accept it unless the owner sees it on a phone.
 
 ## Unproven
 
@@ -288,5 +270,5 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 - One-click deploy with a container (S10).
 - That the outbound Worker can mask a streamed body without buffering it. A value can span two chunks (S9).
 - That Telegram answers malformed HTML with a 400. The Bot API page names no error for it (S8f).
-- That the chat holds still on a real iPhone. S8f measured the `column-reverse` log on the iOS 18.1 simulator. U3 replaces it. The D21 prototype measured Message Scroller in Chromium and headless WebKit, not iOS Safari.
+- That the chat holds still on a real iPhone or in iOS Safari. U3 measured Message Scroller in Chromium and Playwright WebKit only. The iOS simulator's Safari had no session and no way to run the measurement script.
 - That `InputOTP` accepts the code from iOS's one-time-code suggestion for an emailed code.

@@ -36,5 +36,6 @@ Preconditions:
 - "Send" is disabled while the box is empty or holds only spaces. Shift+Enter adds a line and does not send.
 - An answer can take many seconds. "Thinking" goes as soon as the run has a live message, and a tool step shows no text at all. Wait until the assistant line stops changing and the composer's run is over. Do not use a fixed sleep.
 - An empty log shows "Say something to start."
+- The log is the region "Messages", a Message Scroller viewport (`[data-slot=message-scroller-viewport]`). "Start of conversation" or the **Load earlier** button sits above the messages. The "New messages" pill is the button `[data-slot=message-scroller-button]` with `data-active="true"`.
 - The agent may call a memory tool on what you type. Do not state personal facts in a test message unless the journey is about memory.
 - Proved on 2026-11-27: `chat-send` locally and in production, `chat-history` locally.

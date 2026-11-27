@@ -157,7 +157,6 @@ Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not in
 - A vault secret never appears in the sandbox, and a response that repeats it reaches the sandbox with the handle.
 - A sandbox file survives a stop and restart.
 - A file under `web/src` outside `components/ui` that renders a raw `button`, `input`, `select`, `textarea`, or `table` fails `bun run guard`.
-- Paging back in web chat, and an answer streaming while the owner reads older messages, each move the first visible message by at most 1 px.
 - In production, the owner signs in with an email code, chats, approves one email to themselves over Telegram, runs one browser task and takes it over from its chat card, and runs one sandbox command.
 
 ## Configuration

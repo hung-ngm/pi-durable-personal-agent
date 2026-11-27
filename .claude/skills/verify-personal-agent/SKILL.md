@@ -48,7 +48,7 @@ Use whichever browser tool the session has. Find elements by the handles below, 
 | button "Send code", then button "Sign in" | The two sign-in steps. The code input is the textbox "Code", with `autocomplete="one-time-code"`. |
 | heading "Agent" | You are signed in. |
 | links "Chat", "Memory", "Vault" and "Settings" in the navigation "Pages" | The four pages, at `/`, `/memory`, `/vault` and `/settings`. The current one has `aria-current="page"`. Settings holds heading "Google", button "Link Google", and the Telegram card. |
-| textbox "Message", button "Send" | The chat composer. |
+| textbox "Message", button "Send" | The chat composer. "Send" is an arrow icon with a hidden label. |
 | text "Connected", "Connecting" or "Offline, retrying" in the header | The chat socket. A badge `span` with no ARIA role, so find it by text. |
 | headings "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", "Routines" | The four Memory sections. |
 | textbox with placeholder "A fact or preference", button "Add" | Adds a profile fact. "Add" stays disabled while the box is blank. |
@@ -127,6 +127,8 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 ```
 
 ## Last proved
+
+2026-11-28, U3. Local: a real reply in the signed-in pane, and scroll numbers from `.wrangler/verify/20261127T152859Z/measure.mjs`, which drives the built app in Playwright Chromium and WebKit with the chat socket and `/api/chat/entries` faked, so paging has 400 entries without model calls. A page in a hidden Browser pane runs no animation frames, so Message Scroller stops following there. Show the pane, or measure in Playwright.
 
 2026-11-28, commit `32e7db6` (U2). Local, from a fresh Playwright profile: sign-in with a refused wrong code then the logged code, `/memory` by URL, Vault then Back to Memory, the Telegram link code on Settings, and `scrollWidth` 375 at 375 px on every page. Production: the new sign-in card signed out, the same routes and Back signed in, 375 px on every page, and "Telegram linked" on Settings. A second browser context, such as Playwright, reaches the sign-in page without signing the owner out. Wait for colour transitions, about 200 ms, before a screenshot after switching light and dark.
 

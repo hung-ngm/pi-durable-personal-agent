@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 export type Store<T> = { get(): T; subscribe(listener: () => void): () => void };
 
 export function useStore<T>(store: Store<T>): T {
-	return useSyncExternalStore(store.subscribe, store.get);
+	return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
 export type Writable<T> = Store<T> & { set(next: T): void };
