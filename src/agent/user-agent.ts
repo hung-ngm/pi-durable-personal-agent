@@ -4,6 +4,7 @@ import type { WatchHandle } from "@earendil-works/chord/watch";
 import {
 	type Conversation,
 	type ConversationView,
+	type ConversationWindow,
 	defineDoc,
 	Harness,
 	type Tx,
@@ -11,7 +12,14 @@ import {
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { decisionData, telegramClient } from "../channels/telegram";
-import { type ApprovalCard, parseClientFrame, serverFrame } from "../channels/web-socket";
+import {
+	type ApprovalCard,
+	type EntryPage,
+	type EntryPageQuery,
+	parseClientFrame,
+	parseFrom,
+	serverFrame,
+} from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
@@ -76,6 +84,7 @@ import { Vault } from "./vault/vault";
 const context = BACKGROUND_CONTEXT;
 
 const ADMITTED_LIMIT = 2_000;
+const ENTRY_PAGE = 50;
 
 const CLOSED_LABEL: Record<Approval["status"], string> = {
 	pending: "Waiting for your decision.",
@@ -638,12 +647,19 @@ export class UserAgent extends DurableObject<Env> {
 		return this.#vault.remove(name);
 	}
 
+	async entries(query: EntryPageQuery): Promise<string> {
+		const page = await this.#main.entries(query, ENTRY_PAGE, undefined, context);
+		return JSON.stringify({ entries: [...page.items], more: page.next !== undefined } satisfies EntryPage);
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade") !== "websocket")
 			return new Response("Expected a WebSocket", { status: 426 });
+		const window = parseFrom(new URL(request.url).searchParams);
+		if (window === null) return new Response("Bad from", { status: 400 });
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
-		await this.#watch(server);
+		await this.#watch(server, window);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -664,8 +680,8 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#unwatch(socket);
 	}
 
-	async #watch(socket: WebSocket): Promise<void> {
-		const watch = await this.#main.watch(context);
+	async #watch(socket: WebSocket, window: ConversationWindow = {}): Promise<void> {
+		const watch = await this.#main.watch(context, window);
 		this.#watches.set(socket, watch);
 		socket.send(serverFrame({ type: "view", view: watch.value }));
 		socket.send(await this.#approvalsFrame());
