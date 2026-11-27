@@ -1,4 +1,5 @@
 import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import { sendJson } from "../lib/http";
 import { store } from "../lib/store";
 import { kernelEvent, type Mode, nextOpen, reduce, type Viewer, type ViewerEvent } from "./viewer";
 
@@ -9,15 +10,15 @@ let shell: HTMLDivElement | null = null;
 
 export async function openViewer(taskId: string, mode: Mode): Promise<void> {
 	dispatch({ type: "open", taskId, mode });
-	const response = await postTask("/api/browser/live-view", taskId);
-	const body: { url?: string; error?: string } = await response.json().catch(() => ({}));
-	if (body.url === undefined)
+	const reply = await sendJson<{ url?: string }>("POST", "/api/browser/live-view", { taskId });
+	const url = reply.ok ? reply.body?.url : undefined;
+	if (url === undefined)
 		dispatch({
 			type: "mintFailed",
 			taskId,
-			why: body.error ?? `Could not open the browser (${response.status}).`,
+			why: (reply.ok ? undefined : reply.error) ?? `Could not open the browser (${reply.status}).`,
 		});
-	else dispatch({ type: "minted", taskId, url: body.url });
+	else dispatch({ type: "minted", taskId, url });
 }
 
 export function setMode(mode: Mode): void {
@@ -80,12 +81,4 @@ export function attachShell(element: HTMLDivElement | null): (() => void) | unde
 		document.removeEventListener("keydown", onKey);
 		if (shell === element) shell = null;
 	};
-}
-
-export function postTask(path: string, taskId: string): Promise<Response> {
-	return fetch(path, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ taskId }),
-	});
 }

@@ -1,17 +1,9 @@
 import { useState } from "react";
 import type { BrowserCard } from "../../../src/agent/browser/tasks";
 import { chat } from "../chat/store";
+import { sendJson } from "../lib/http";
 import { clock, useStore } from "../lib/store";
-import {
-	attachFrame,
-	attachShell,
-	closeViewer,
-	openViewer,
-	postTask,
-	setFull,
-	setMode,
-	viewer,
-} from "./live-view";
+import { attachFrame, attachShell, closeViewer, openViewer, setFull, setMode, viewer } from "./live-view";
 import type { Viewer } from "./viewer";
 
 type Shown = Exclude<Viewer, { kind: "closed" }>;
@@ -28,8 +20,8 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 	};
 	const stop = async () => {
 		setStopError(undefined);
-		const response = await postTask("/api/browser/stop", card.id);
-		if (!response.ok) setStopError(`Could not stop the task (${response.status}).`);
+		const reply = await sendJson("POST", "/api/browser/stop", { taskId: card.id });
+		if (!reply.ok) setStopError(`Could not stop the task (${reply.status}).`);
 	};
 
 	const actions = (

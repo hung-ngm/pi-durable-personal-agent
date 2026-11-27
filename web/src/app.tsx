@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useState } from "react";
 import { chat } from "./chat/store";
 import { ChatLog } from "./chat/thread";
+import { sendJson } from "./lib/http";
 import { clock, query, store, useStore } from "./lib/store";
 import { MemoryPage } from "./memory/page";
 import { SettingsPage } from "./settings/page";
@@ -21,14 +22,6 @@ export function App() {
 	return <Chat me={current} />;
 }
 
-async function postJson(path: string, body: unknown): Promise<Response> {
-	return fetch(path, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
-}
-
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 	const [email, setEmail] = useState("");
 	const [otp, setOtp] = useState("");
@@ -41,14 +34,14 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 		setBusy(true);
 		setError(undefined);
 		if (step === "email") {
-			const response = await postJson("/api/auth/email-otp/send-verification-otp", {
+			const response = await sendJson("POST", "/api/auth/email-otp/send-verification-otp", {
 				email,
 				type: "sign-in",
 			});
 			if (response.ok) setStep("code");
 			else setError("That address did not work. Check it and try again.");
 		} else {
-			const response = await postJson("/api/auth/sign-in/email-otp", { email, otp });
+			const response = await sendJson("POST", "/api/auth/sign-in/email-otp", { email, otp });
 			if (response.ok) onSignedIn();
 			else setError("That code is wrong or expired.");
 		}
@@ -100,8 +93,8 @@ function TelegramLink({ linked }: { linked: boolean }) {
 	const [link, setLink] = useState<LinkCode>();
 	if (linked) return <span className="status">Telegram linked</span>;
 	const start = async () => {
-		const response = await fetch("/api/telegram/link-code", { method: "POST" });
-		if (response.ok) setLink((await response.json()) as LinkCode);
+		const response = await sendJson<LinkCode>("POST", "/api/telegram/link-code");
+		if (response.ok && response.body !== undefined) setLink(response.body);
 	};
 	return link === undefined ? <LinkButton start={start} /> : <PendingLink link={link} start={start} />;
 }

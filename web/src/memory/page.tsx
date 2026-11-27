@@ -8,6 +8,7 @@ import type {
 	WorkstreamStatus,
 } from "../../../src/agent/memory/workstreams";
 import type { Routine } from "../../../src/agent/routines/routines";
+import { type Reply, sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 
 type MemoryData = Memory & { routines: Routine[] };
@@ -31,26 +32,17 @@ const STATUSES: WorkstreamStatus[] = ["active", "waiting", "completed", "cancell
 
 const when = (at: number | null) => (at === null ? "no next run" : new Date(at).toLocaleString());
 
-async function send(method: string, path: string, body?: unknown): Promise<string | undefined> {
-	const response = await fetch(path, {
-		method,
-		headers: { "Content-Type": "application/json" },
-		...(body === undefined ? {} : { body: JSON.stringify(body) }),
-	});
-	if (response.ok) return undefined;
-	const error = (await response.json().catch(() => null)) as { error?: string } | null;
-	return error?.error ?? `Request failed (${response.status})`;
-}
+type Done = (reply: Reply<unknown>) => void;
 
-function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: (error?: string) => void }) {
+function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: Done }) {
 	const [edited, setEdited] = useState<Record<string, string>>();
 	const draft = edited ?? Object.fromEntries(FIELDS.map((name) => [name, info[name] ?? ""]));
 	const dirty = edited !== undefined;
 	const save = async () => {
 		const body = Object.fromEntries(FIELDS.map((name) => [name, draft[name]?.trim() || null]));
-		const error = await send("PUT", "/api/memory/personal-info", body);
-		if (error === undefined) setEdited(undefined);
-		onSaved(error);
+		const reply = await sendJson("PUT", "/api/memory/personal-info", body);
+		if (reply.ok) setEdited(undefined);
+		onSaved(reply);
 	};
 	return (
 		<div className="fields">
@@ -72,7 +64,7 @@ function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: (err
 	);
 }
 
-function FactRow({ fact, onChanged }: { fact: ProfileFact; onChanged: (error?: string) => void }) {
+function FactRow({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 	const [text, setText] = useState<string>();
 	if (text === undefined)
 		return (
@@ -85,7 +77,7 @@ function FactRow({ fact, onChanged }: { fact: ProfileFact; onChanged: (error?: s
 					<button
 						type="button"
 						className="quiet"
-						onClick={async () => onChanged(await send("DELETE", `/api/memory/profile/${fact.id}`))}
+						onClick={async () => onChanged(await sendJson("DELETE", `/api/memory/profile/${fact.id}`))}
 					>
 						Delete
 					</button>
@@ -99,9 +91,9 @@ function FactRow({ fact, onChanged }: { fact: ProfileFact; onChanged: (error?: s
 				<button
 					type="button"
 					onClick={async () => {
-						const error = await send("PUT", `/api/memory/profile/${fact.id}`, { text });
-						if (error === undefined) setText(undefined);
-						onChanged(error);
+						const reply = await sendJson("PUT", `/api/memory/profile/${fact.id}`, { text });
+						if (reply.ok) setText(undefined);
+						onChanged(reply);
 					}}
 				>
 					Save
@@ -114,7 +106,7 @@ function FactRow({ fact, onChanged }: { fact: ProfileFact; onChanged: (error?: s
 	);
 }
 
-function AddFact({ onAdded }: { onAdded: (error?: string) => void }) {
+function AddFact({ onAdded }: { onAdded: Done }) {
 	const [text, setText] = useState("");
 	return (
 		<div className="card">
@@ -128,9 +120,9 @@ function AddFact({ onAdded }: { onAdded: (error?: string) => void }) {
 					type="button"
 					disabled={text.trim() === ""}
 					onClick={async () => {
-						const error = await send("POST", "/api/memory/profile", { text });
-						if (error === undefined) setText("");
-						onAdded(error);
+						const reply = await sendJson("POST", "/api/memory/profile", { text });
+						if (reply.ok) setText("");
+						onAdded(reply);
 					}}
 				>
 					Add
@@ -140,20 +132,14 @@ function AddFact({ onAdded }: { onAdded: (error?: string) => void }) {
 	);
 }
 
-function WorkstreamCard({
-	workstream,
-	onChanged,
-}: {
-	workstream: WorkstreamRecord;
-	onChanged: (error?: string) => void;
-}) {
+function WorkstreamCard({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: Done }) {
 	const [draft, setDraft] = useState<WorkstreamContent>();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
 	const operation = { expectedRevision: workstream.revision, operationId: crypto.randomUUID() };
-	const finish = (error?: string) => {
-		if (error === undefined) setDraft(undefined);
-		onChanged(error);
+	const finish = (reply: Reply<unknown>) => {
+		if (reply.ok) setDraft(undefined);
+		onChanged(reply);
 	};
 	if (draft === undefined)
 		return (
@@ -171,7 +157,7 @@ function WorkstreamCard({
 					<button
 						type="button"
 						className="quiet"
-						onClick={async () => finish(await send("DELETE", path, operation))}
+						onClick={async () => finish(await sendJson("DELETE", path, operation))}
 					>
 						Forget
 					</button>
@@ -213,7 +199,7 @@ function WorkstreamCard({
 			<div className="actions">
 				<button
 					type="button"
-					onClick={async () => finish(await send("PUT", path, { ...operation, content: draft }))}
+					onClick={async () => finish(await sendJson("PUT", path, { ...operation, content: draft }))}
 				>
 					Save
 				</button>
@@ -229,8 +215,8 @@ export function MemoryPage() {
 	const [data, memory] = useQuery<MemoryData>("/api/memory", { pollMs: 5000 });
 	const [error, setError] = useState<string>();
 
-	const changed = async (failure?: string) => {
-		setError(failure);
+	const changed = async (reply: Reply<unknown>) => {
+		setError(reply.ok ? undefined : (reply.error ?? `Request failed (${reply.status})`));
 		await memory.refresh();
 	};
 
