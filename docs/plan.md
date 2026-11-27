@@ -136,8 +136,9 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - `input-group.tsx` drops the addon's `onClick` focus helper, which failed Biome's `useKeyWithClickEvents` and only found an `input`.
 - A page in a hidden Browser pane runs no animation frames, so Message Scroller does not follow there. Measure scrolling in Playwright or with the pane shown.
 - `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The `p`, `pre` and `a` rules skip elements with `data-slot`, which every shadcn component sets. The body colour and background come from the shadcn tokens. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility.
-- The rest of `style.css` is unlayered, so it beats every Tailwind utility. Its `button`, `input` and `textarea` rules use `:where(:not([data-slot]))`, which keeps their specificity and leaves shadcn components alone. The composer's rules hang on the class `composer`, not on `form`. A U step that adds a shadcn component where an old element rule or class still matches must scope that rule the same way. U6 deletes the file.
-- `scripts/guard.ts` fails when a file in `LEGACY_UI` stops rendering a raw element, so each U step removes its files from the list in the commit that rebuilds them.
+- `style.css` now holds only its `@layer base` block. A raw `p` under it has no margin, since the `p` rule went with the last legacy page.
+- `LEGACY_UI` in `scripts/guard.ts` is empty, so the raw-element rule covers every file outside `web/src/components/ui`.
+- An `sr-only` label is `position: absolute`. Inside a scroller with no positioned ancestor it extends the document, so `Page` in `shell/page.tsx` is `relative`.
 - `.claude/skills/verify-personal-agent` finds elements by visible handle: button and textbox names, the heading "Agent", and the connection text. A step that changes a handle updates that skill in the same commit.
 - References: OpenInstinct at `refs/OpenInstinct` (MIT) for layout, tokens, and test style. The shadcn chatbot template at `github.com/shadcn-ui/chatbot-template` for the Chat pattern. OpenInstinct's `web/components/ai-elements` is the older Vercel AI SDK Elements set (Apache-2.0). Do not copy from it.
 
@@ -183,23 +184,13 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U5. Memory, Vault, and Settings pages
 
-- [ ] Depends on: U2. The Vault page also needs U4's vault form.
-- [ ] Files: `web/src/memory/`, `web/src/vault/page.tsx`, `web/src/settings/`, `web/src/components/ui/` (`textarea`, `select`, `dialog`, `empty`, `alert`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `.claude/skills/verify-personal-agent/`, a new `test/web/pages.test.ts`.
-- [ ] Change:
-  - Memory keeps its four `h2` headings: "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", and "Routines". Personal Info is a `FieldGroup` in two columns from the `sm` breakpoint up. Facts, workstreams, and routines are `Item` lists with a `Badge` for status. A workstream edit uses `Select` and `Textarea`. An empty list is an `Empty`.
-  - Vault lists secrets as `Item`s with **Delete**. **Add a secret** opens a `Dialog` holding the vault form. `/vault?setup=<id>` shows the request card at the top.
-  - Settings has a Google card and the Telegram card from U2.
-  - Every error is an `Alert`.
-- [ ] Result: every page is built from shadcn parts, and every page works at 375 px.
-- [ ] Unit: a static render of the memory sections from fake data shows the four headings with their counts. A static render of the vault list shows each handle, its origins, and **Delete**.
-- [ ] Live: the verify skill's memory, vault, and settings journeys, at desktop width and at 375 px, in light and dark.
-- [ ] Perf: fails if JS passes 150 kB gzipped.
+- [x] Done in production at `23836be`. `memory/` holds one file per section: Personal Info is a two-column `FieldGroup` from `sm` up, and facts, workstreams and routines are `Item` lists with a status `Badge`, a `Select` and `Textarea` in the workstream edit, and an `Empty` for an empty list. Vault lists secrets as `Item`s with **Delete**, and **Add a secret** opens a `Dialog` with the vault form. Settings is a Google card and the Telegram card. `shell/page.tsx` holds the page scroller, the section heading, the empty list and the error `Alert`. `LEGACY_UI` is empty, and `style.css` keeps only its `@layer base` block. The three pages load with `React.lazy`: the first load is JS 117.8 kB gzipped, the Memory chunk 25.9 kB and the Dialog chunk 15.2 kB, CSS 14.9 kB. Live: fact add, edit, an empty edit refused with an `Alert`, and delete; a workstream edited through the Status `Select` and forgotten; a vault note added from the dialog, refused when short, and deleted. Production: a marked fact added and deleted, the dialog opened and closed at 375 px, and `scrollWidth` 375 on every page. Personal Info save and reject were not driven.
 
 ### U6. Delete the old CSS and the legacy list
 
 - [ ] Depends on: U2 to U5.
 - [ ] Files: `web/src/style.css` (deleted), `web/src/globals.css`, `scripts/guard.ts`, `docs/plan.md`.
-- [ ] Change: delete `style.css` and its import. Delete `LEGACY_UI`, so the raw-element rule covers every file outside `components/ui`. Add a guard check that every file in `web/src/components/ui` is imported by some file outside it, and delete any copied component that nothing uses.
+- [ ] Change: delete `style.css` and its import. Delete the empty `LEGACY_UI`, so the raw-element rule covers every file outside `components/ui`. Add a guard check that every file in `web/src/components/ui` is imported by some file outside it, and delete any copied component that nothing uses.
 - [ ] Result: no hand-written CSS is left besides `globals.css`.
 - [ ] Unit: `bun run guard` passes. A raw `<button>` in any feature file fails it.
 - [ ] Live: the full verify skill walk at desktop width and 375 px, in light and dark.
