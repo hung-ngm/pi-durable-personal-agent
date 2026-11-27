@@ -105,6 +105,7 @@ header h1 {
 .msg.assistant {
 	align-self: flex-start;
 	max-width: 100%;
+	white-space: normal;
 }
 .msg.failure {
 	color: var(--danger);
@@ -352,4 +353,78 @@ button.tab.active {
 .browser-shell.full .browser-view {
 	flex: 1;
 	aspect-ratio: auto;
+}
+.md > :first-child {
+	margin-top: 0;
+}
+.md > :last-child {
+	margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.msg .md pre,
+.md .table {
+	margin: 0 0 0.75em;
+}
+.md ul,
+.md ol {
+	padding-left: 1.5em;
+}
+.md li > p {
+	margin: 0;
+}
+.md h3,
+.md h4,
+.md h5 {
+	margin: 1em 0 0.4em;
+	line-height: 1.3;
+}
+.md h3 {
+	font-size: 1.2em;
+}
+.md h4 {
+	font-size: 1.08em;
+}
+.md h5 {
+	font-size: 1em;
+}
+.md hr {
+	border: 0;
+	border-top: 1px solid var(--line);
+	margin: 1em 0;
+}
+.md code {
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.88em;
+	background: var(--line);
+	border-radius: 4px;
+	padding: 0.1em 0.3em;
+}
+.msg .md pre {
+	overflow-x: auto;
+	background: var(--line);
+	border-radius: 8px;
+	padding: 10px 12px;
+	white-space: pre;
+}
+.msg .md pre code {
+	background: none;
+	padding: 0;
+	font-size: 13px;
+}
+.md .table {
+	overflow-x: auto;
+}
+.md table {
+	border-collapse: collapse;
+	font-size: 14px;
+}
+.md th,
+.md td {
+	border: 1px solid var(--line);
+	padding: 4px 10px;
+}
+.md a {
+	color: inherit;
 }

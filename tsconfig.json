@@ -4,6 +4,7 @@
 		"lib": ["es2024"],
 		"module": "es2022",
 		"moduleResolution": "bundler",
+		"jsx": "react-jsx",
 		"types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"],
 		"strict": true,
 		"noUncheckedIndexedAccess": true,
