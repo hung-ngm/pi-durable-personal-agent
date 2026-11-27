@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
 import { type AuditRow, auditRows } from "../src/agent/audit";
 import { devToolsEnabled } from "../src/agent/harness";
+import { replyTask } from "../src/agent/reply";
 import {
 	eventually,
 	fakeTelegram,
@@ -258,6 +259,64 @@ describe("audited sends", () => {
 		await pause(300);
 		expect(telegram.calls.filter((call) => call.body.text === "Lost in flight.")).toHaveLength(1);
 	});
+
+	it("finishes a reply with no chunks and no images without sending or looping", async () => {
+		const calls: string[] = [];
+		const channel = {
+			id: "telegram" as const,
+			limits: { perChatPerSecond: 1, perGroupPerMinute: 20, totalPerSecond: 30, maxTextLength: 4096 },
+			chunk: () => [],
+			send: async () => {
+				calls.push("send");
+				return { kind: "sent" } as const;
+			},
+		};
+		const sendAudit = {
+			start: async () => calls.push("audit"),
+			settle: async () => undefined,
+		};
+		const media = { find: async () => [], load: async () => null };
+		const task = replyTask(
+			channel,
+			sendAudit,
+			async () => undefined,
+			(text) => text,
+			media,
+		);
+		const runtime = {
+			now: () => 0,
+			commit: async (step: () => unknown) => {
+				calls.push(JSON.stringify(step()));
+			},
+			sleepUntil: async () => calls.push("sleep"),
+		};
+		const checkpoint = { phase: "send", chatId: "1", chunks: [], images: [], next: 0, inFlight: false };
+		await task.definition.phases.send?.(
+			{ id: "t1", input: { requestId: "r1" }, state: { checkpoint } } as never,
+			runtime as never,
+			undefined as never,
+		);
+		expect(calls).toEqual([
+			JSON.stringify({ status: "terminal", outcome: { status: "completed", result: { delivery: "sent" } } }),
+		]);
+	});
+
+	it("gives up a send after a bounded number of 429 retries", async () => {
+		await script(session.userId, ["Never through."]);
+		const busy = {
+			status: 429,
+			body: { ok: false, error_code: 429, description: "Too Many Requests", parameters: { retry_after: 0 } },
+		};
+		telegram.respond("sendMessage", ...Array.from({ length: 30 }, () => busy));
+		await say("hello");
+		const tries = () => telegram.calls.filter((call) => call.body.text === "Never through.").length;
+		await until(() => tries() > 0);
+		await pause(3000);
+		expect(tries()).toBe(6);
+		const rows = (await audit()).filter((row) => row.key.startsWith("reply:"));
+		expect(rows).toHaveLength(6);
+		expect(rows.every((row) => row.status === "failed")).toBe(true);
+	}, 20_000);
 
 	it("audits send_message without asking for approval", async () => {
 		await script(session.userId, [{ tool: "send_message", args: { text: "Ping." } }, "Sent it."]);

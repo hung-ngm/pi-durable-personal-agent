@@ -10,6 +10,8 @@ const TELEGRAM_LIMITS: ChannelLimits = {
 	maxTextLength: 4096,
 };
 
+const MAX_CAPTION_LENGTH = 1024;
+
 export type TelegramMessage = {
 	updateId: number;
 	userId: string;
@@ -58,11 +60,12 @@ type Update = {
 export function parsePrivateMessage(body: unknown): TelegramMessage | null {
 	const update = asUpdate(body);
 	const message = update?.message;
-	if (typeof update?.update_id !== "number" || message === undefined) return null;
+	if (typeof update?.update_id !== "number" || !isObject(message)) return null;
 	const { from, chat } = message;
-	if (typeof from?.id !== "number" || from.is_bot === true) return null;
-	if (chat?.type !== "private" || chat.id !== from.id) return null;
-	const photo = message.photo?.at(-1)?.file_id;
+	if (!isObject(from) || typeof from.id !== "number" || from.is_bot === true) return null;
+	if (!isObject(chat) || chat.type !== "private" || chat.id !== from.id) return null;
+	const largest = Array.isArray(message.photo) ? message.photo.at(-1) : undefined;
+	const photo = isObject(largest) ? largest.file_id : undefined;
 	const text =
 		typeof message.text === "string"
 			? message.text
@@ -79,8 +82,12 @@ export function parsePrivateMessage(body: unknown): TelegramMessage | null {
 	};
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function asUpdate(body: unknown): Update | null {
-	return typeof body === "object" ? (body as Update | null) : null;
+	return isObject(body) ? (body as Update) : null;
 }
 
 export function decisionData(approvalId: string, allow: boolean): string {
@@ -90,12 +97,12 @@ export function decisionData(approvalId: string, allow: boolean): string {
 export function parseTap(body: unknown): TelegramTap | null {
 	const update = asUpdate(body);
 	const query = update?.callback_query;
-	if (typeof update?.update_id !== "number" || query === undefined || typeof query.id !== "string")
-		return null;
+	if (typeof update?.update_id !== "number" || !isObject(query) || typeof query.id !== "string") return null;
 	const { from, data } = query;
-	const chat = query.message?.chat;
-	if (typeof from?.id !== "number" || from.is_bot === true) return null;
-	if (chat?.type !== "private" || chat.id !== from.id || typeof data !== "string") return null;
+	const chat = isObject(query.message) ? query.message.chat : undefined;
+	if (!isObject(from) || typeof from.id !== "number" || from.is_bot === true) return null;
+	if (!isObject(chat) || chat.type !== "private" || chat.id !== from.id || typeof data !== "string")
+		return null;
 	const decision = /^(approve|deny):([A-Za-z0-9-]{1,48})$/.exec(data);
 	if (decision?.[1] === undefined || decision[2] === undefined) return null;
 	return {
@@ -163,10 +170,11 @@ export function telegramClient(token: string) {
 		const form = new FormData();
 		form.set("chat_id", chatId);
 		const file = (image: ReplyImage) => new Blob([image.bytes], { type: image.mediaType });
+		const caption = (image: ReplyImage) => [...image.label].slice(0, MAX_CAPTION_LENGTH).join("");
 		const [only] = images;
 		if (images.length === 1 && only !== undefined) {
 			form.set("photo", file(only), "image");
-			form.set("caption", only.label);
+			form.set("caption", caption(only));
 			return deliver("sendPhoto", form);
 		}
 		images.forEach((image, index) => {
@@ -175,7 +183,7 @@ export function telegramClient(token: string) {
 		const media = images.map((image, index) => ({
 			type: "photo",
 			media: `attach://photo${index}`,
-			caption: image.label,
+			caption: caption(image),
 		}));
 		form.set("media", JSON.stringify(media));
 		return deliver("sendMediaGroup", form);
@@ -217,7 +225,9 @@ export function telegramClient(token: string) {
 		async download(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
 			const { data } = await call<{ file_path?: string }>("getFile", { file_id: fileId });
 			if (!data.ok || data.result.file_path === undefined) throw new Error("getFile failed");
-			const response = await fetch(`${API}/file/bot${token}/${data.result.file_path}`);
+			const response = await fetch(`${API}/file/bot${token}/${data.result.file_path}`).catch(() => {
+				throw new Error("File download failed: network error");
+			});
 			if (!response.ok) throw new Error(`File download failed: ${response.status}`);
 			return {
 				bytes: await response.arrayBuffer(),
