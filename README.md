@@ -120,10 +120,13 @@ bun run check
 | `src/worker.ts` | The fetch router, the `scheduled()` handler, and the Durable Object exports. |
 | `src/agent/user-agent.ts` | The `UserAgent` Durable Object. It opens the Pi harness, owns the alarm, and serves the chat socket. |
 | `src/agent/harness.ts` | The model access and the Pi registry. |
-| `src/agent/reply.ts` | The durable task that answers one Telegram message and sends the reply. |
+| `src/agent/reply.ts` | The durable task that answers one Telegram message and sends the reply text and images. |
 | `src/auth/` | The Better Auth options, the owner check, and the Telegram link codes. |
 | `src/channels/` | The `Channel` type and the Telegram client. |
-| `src/integrations/` | The Exa and Google clients. Only these files read their keys and tokens. |
+| `src/agent/browser/` | Browser task and session rows, browser images, and the worker's prompts. |
+| `src/agent/tools/` | The tools the model can call. `run-browser.ts` is the coordinator's browser tool, and `browser-worker.ts` holds the worker's tools. |
+| `src/agent/vault/` | The vault, the mask, and `openSecret`, the only decrypt-for-use function. |
+| `src/integrations/` | The Exa, Google, and Kernel clients. Only these files read their keys and tokens. |
 | `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |
 | `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
 | `web/` | The sign-in and chat page. |
