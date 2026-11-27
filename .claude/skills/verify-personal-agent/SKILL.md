@@ -128,7 +128,9 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
-2026-11-27, commit `c5d67fe`, production: doctor, memory `profile-add` and `profile-delete`, chat, and a reminder created, fired and deleted. Earlier the same day: browser tasks and images from web chat, and one Telegram photo, in [features/browser.md](features/browser.md).
+2026-11-27, commit `79ca021`, production: chat paging back to "Start of conversation" at desktop and phone width, the "New messages" pill, and a Markdown reply. Measure scroll movement in a `ResizeObserver` made after the page's own, since `requestAnimationFrame` reads the position before the page corrects it.
+
+Earlier, commit `c5d67fe`, production: doctor, memory `profile-add` and `profile-delete`, chat, and a reminder created, fired and deleted. Earlier the same day: browser tasks and images from web chat, and one Telegram photo, in [features/browser.md](features/browser.md).
 
 Earlier, commit `7a57a4b`, local: chat, Telegram link code and expiry, Personal Info draft, profile add and delete, vault add and delete, and the browser card. Production: the browser card with watch, takeover, full screen and Stop.
 
