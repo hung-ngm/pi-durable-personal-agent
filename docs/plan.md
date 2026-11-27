@@ -145,7 +145,7 @@ Proved in production on 2026-11-27. The owner saved a login for `https://the-int
 
 #### S8d. Browser images (done, review-gated)
 
-Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83), a viewport (1920×1080), a full page (JPEG, 1905×8095), and an infobox element (PNG, 310×1101) showed inline, and `/artifacts/:id` returned 401 without a session. A viewport capture took 1,057 to 1,099 ms warm and 2,666 ms cold over 6 samples, against a limit of 5,463 ms.
+Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83), a viewport (1920×1080), a full page (JPEG, 1905×8095), and an infobox element (PNG, 310×1101) showed inline, and `/artifacts/:id` returned 401 without a session. A viewport capture took 1,057 to 1,099 ms warm and 2,666 ms cold over 6 samples, against a limit of 5,463 ms. From Telegram the same day, the owner asked for the full article and got it as one photo, and the reply showed inline in web chat (JPEG, 1905×8095).
 
 - `capture_browser_image` writes `browser-images/{id}` in R2 under a memoized id, then upserts its `browser_images` row. The fixed `image` script takes the full page, an element, or the picture under a ref with `context.request.get`. Screenshots run under the reference-counted vault mask, so parallel captures stay masked.
 - `run_browser` lists images as `![label](/artifacts/id)`. The reply task sends Telegram text without them, then one photo or media group from R2. Web chat renders them inline.
@@ -188,7 +188,7 @@ Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83),
 - That a takeover on a phone accepts touch input. The pane's phone emulation sends mouse events, and Kernel's view ignored them.
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task.
 - That the mask stops a value that model-written code reads and re-encodes.
-- That a Telegram reply delivers browser images as one photo or media group. Unit tests cover the upload, and the owner skipped the production check.
+- That a Telegram reply delivers 2 to 4 browser images as one media group. Unit tests cover the upload. Production has sent one photo only.
 - That `wrangler dev` on this machine can reach Kernel's browser hosts. Kernel's API answers, but every script there timed out at 30 to 35 s on 2026-11-27, so S8c and S8d were proved in production only.
 - That a filled login reaches the secure area and the saved profile opens it in a new task. The owner tested S8c with a fake account, so the site refused the login.
 - That Kernel's audit log does not keep the `code` body of a `playwright.execute` request (D27).
