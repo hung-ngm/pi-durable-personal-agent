@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parse } from "../shared/markdown";
 import { issueLinkCode } from "../src/auth/telegram-link";
+import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram";
 import { chunkMarkdown, telegramHtml } from "../src/channels/telegram-html";
 import { fakeTelegram, linkTelegram, type Session, script, signIn, until, update, webhook } from "./helpers";
 
@@ -95,6 +97,54 @@ describe("telegram webhook", () => {
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
 	});
 
+	it("answers 200 to updates with a null message, a non-array photo or a null callback query", async () => {
+		const bodies = [
+			{ update_id: 1, message: null },
+			update(OWNER_TG, { photo: { file_id: "x" } }),
+			{ update_id: 1, callback_query: null },
+			{ update_id: 1, message: { from: null, chat: [] } },
+			{ update_id: 1, callback_query: { id: "q", from: { id: OWNER_TG }, data: "approve:a", message: null } },
+		];
+		for (const body of bodies) {
+			expect(parsePrivateMessage(body)).toBeNull();
+			expect(parseTap(body)).toBeNull();
+			expect((await webhook(body)).status).toBe(200);
+		}
+	});
+
+	it("caps image captions at 1,024 characters", async () => {
+		const { channel } = telegramClient("test-token");
+		const image = { label: "x".repeat(2000), mediaType: "image/png", bytes: new Uint8Array([1]) };
+		await channel.sendImages?.(String(OWNER_TG), [image]);
+		await channel.sendImages?.(String(OWNER_TG), [image, image]);
+		const photo = telegram.calls.find((call) => call.method === "sendPhoto");
+		expect(photo?.body.caption).toBe("x".repeat(1024));
+		const group = telegram.calls.find((call) => call.method === "sendMediaGroup");
+		const media = JSON.parse(String(group?.body.media)) as { caption: string }[];
+		expect(media.map((item) => item.caption.length)).toEqual([1024, 1024]);
+	});
+
+	it("keeps the bot token out of a failed file download error", async () => {
+		const token = "123456:SECRET-TOKEN";
+		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const url = new Request(input, init).url;
+			if (url.includes("/file/")) throw new TypeError(`fetch failed for ${url}`);
+			return Response.json({ ok: true, result: { file_path: "photos/1.jpg" } });
+		});
+		try {
+			const error = await telegramClient(token)
+				.download("file")
+				.then(
+					() => null,
+					(caught: unknown) => String(caught),
+				);
+			expect(error).not.toBeNull();
+			expect(error).not.toContain("SECRET-TOKEN");
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
 	it("sends an answer as HTML, and once more as plain text after a 400", async () => {
 		await script(session.userId, ["**Done**: run `ls` <now>"]);
 		telegram.respond("sendMessage", {
@@ -144,6 +194,52 @@ describe("telegram chunks", () => {
 		for (let n = 0; n < 160; n++) expect(all).toContain(`const line${n} = &quot;&lt;`);
 		for (let n = 0; n < 40; n++) expect(all).toContain(`After paragraph ${n} with <b>bold</b>`);
 		expect(html.filter((part) => part.includes("<pre>")).length).toBeGreaterThan(1);
+	});
+
+	const codeText = (chunks: string[]) =>
+		chunks
+			.map((chunk) => {
+				const blocks = parse(chunk);
+				const [only] = blocks;
+				return blocks.length === 1 && only?.type === "code" ? only.text : `<not one code block: ${chunk}>`;
+			})
+			.join("\n");
+
+	it("splits an oversized code block of empty lines without losing them", () => {
+		const chunks = chunkMarkdown(`\`\`\`\n${"\n".repeat(4100)}\`\`\``, 4096);
+		expect(chunks.length).toBeGreaterThan(1);
+		for (const part of chunks) expect(telegramHtml(part).length).toBeLessThanOrEqual(4096);
+		expect(codeText(chunks)).toBe("\n".repeat(4099));
+	});
+
+	it("keeps the blank lines of a split code block", () => {
+		const code = Array.from({ length: 300 }, (_, n) =>
+			n % 3 === 0 ? "" : `line ${n} ${"x".repeat(20)}`,
+		).join("\n");
+		const chunks = chunkMarkdown(`\`\`\`\n${code}\n\`\`\``, 4096);
+		expect(chunks.length).toBeGreaterThan(1);
+		expect(codeText(chunks)).toBe(code);
+	});
+
+	it("splits a code block holding both backtick and tilde fences", () => {
+		const code = Array.from({ length: 300 }, (_, n) =>
+			n % 10 === 0 ? "~~~~" : n % 10 === 5 ? "`````" : `line ${n} ${"y".repeat(20)}`,
+		).join("\n");
+		const chunks = chunkMarkdown(`~~~~~~\n${code}\n~~~~~~`, 4096);
+		expect(chunks.length).toBeGreaterThan(1);
+		for (const part of chunks.map(telegramHtml)) {
+			expect(part.length).toBeLessThanOrEqual(4096);
+			expect(balanced(part)).toBe(true);
+		}
+		expect(codeText(chunks)).toBe(code);
+	});
+
+	it("keeps link URLs when an oversized paragraph falls back to plain text", () => {
+		const words = (label: string) => Array.from({ length: 1000 }, (_, n) => `${label}${n}`).join(" ");
+		const long = `${words("a")} [the page](https://example.com/secret-path) ${words("b")}`;
+		const html = chunkMarkdown(long, 4096).map(telegramHtml);
+		for (const part of html) expect(part.length).toBeLessThanOrEqual(4096);
+		expect(html.join(" ")).toContain("the page (https://example.com/secret-path)");
 	});
 
 	it("splits one oversized paragraph into plain text that renders as written", () => {

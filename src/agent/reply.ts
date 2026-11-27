@@ -31,6 +31,7 @@ type ReplyState =
 type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
 
 const SETTLED = "settled";
+const MAX_RETRIES = 5;
 
 export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
 
@@ -133,6 +134,7 @@ export function replyTask(
 				const key = `reply:${task.id}:${next}:${attempt}`;
 				const done = (result: ReplyResult) =>
 					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
+				if (steps === 0) return done({ delivery: "sent" });
 				if (inFlight) {
 					await audit.settle(key, "outcome_unknown", "the Durable Object restarted during the send");
 					return done({ delivery: "outcome_unknown", detail: `step ${next} of ${steps}` });
@@ -164,6 +166,8 @@ export function replyTask(
 						);
 					}
 					case "retry":
+						if (attempt >= MAX_RETRIES)
+							return done({ delivery: "not_sent", detail: `rate limited ${attempt + 1} times` });
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
 							{ phase: "send", chatId, chunks, images, next, inFlight: false, attempt: attempt + 1 },
