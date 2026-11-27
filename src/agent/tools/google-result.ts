@@ -1,5 +1,5 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
-import { str } from "@earendil-works/pi-schema";
+import { str, type Validator } from "@earendil-works/pi-schema";
 import type { GoogleResult } from "../../integrations/google-types";
 import { text } from "./result";
 
@@ -23,11 +23,13 @@ export function googleFailure(
 	}
 }
 
-export const fields = (value: unknown): Record<string, unknown> =>
-	typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {};
-
-export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-
-export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+export function googleValue<T>(
+	result: GoogleResult,
+	response: Validator<T>,
+): { ok: true; value: T } | Extract<GoogleResult, { ok: false }> {
+	if (!result.ok) return result;
+	if (!response.check(result.value)) return { ok: false, error: "failed", detail: "unexpected response" };
+	return { ok: true, value: result.value };
+}
 
 export const ADDRESS = str({ minLength: 3, maxLength: 320, pattern: '^[^\\s@,;<>"]+@[^\\s@,;<>"]+$' });

@@ -1,17 +1,42 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { int, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { fields, googleFailure, list, textOf } from "./google-result";
+import { googleFailure, googleValue } from "./google-result";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
 const SEARCH = "https://people.googleapis.com/v1/people:searchContacts";
 const READ_MASK = "names,emailAddresses,phoneNumbers,organizations";
 
-const values = (items: unknown, key: string) =>
-	list(items)
-		.map((item) => textOf(fields(item)[key]))
-		.filter((value) => value !== "");
+const SearchResponse = compile(
+	obj(
+		{
+			results: opt(
+				arr(
+					obj(
+						{
+							person: opt(
+								obj(
+									{
+										names: opt(arr(obj({ displayName: opt(str()) }, { open: true }))),
+										emailAddresses: opt(arr(obj({ value: opt(str()) }, { open: true }))),
+										phoneNumbers: opt(arr(obj({ value: opt(str()) }, { open: true }))),
+										organizations: opt(arr(obj({ name: opt(str()) }, { open: true }))),
+									},
+									{ open: true },
+								),
+							),
+						},
+						{ open: true },
+					),
+				),
+			),
+		},
+		{ open: true },
+	),
+);
+
+const present = (value: string | undefined) => (value === undefined || value === "" ? [] : [value]);
 
 export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 	return [
@@ -30,17 +55,14 @@ export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				);
 				if (!warm.ok) return googleFailure(warm, deps.appUrl);
 				const params = new URLSearchParams({ query, readMask: READ_MASK, pageSize: String(pageSize ?? 10) });
-				const found = await deps.google.call(`${SEARCH}?${params}`);
+				const found = googleValue(await deps.google.call(`${SEARCH}?${params}`), SearchResponse);
 				if (!found.ok) return googleFailure(found, deps.appUrl);
-				const contacts = list(fields(found.value).results).map((result) => {
-					const person = fields(fields(result).person);
-					return {
-						names: values(person.names, "displayName"),
-						emails: values(person.emailAddresses, "value"),
-						phones: values(person.phoneNumbers, "value"),
-						organizations: values(person.organizations, "name"),
-					};
-				});
+				const contacts = (found.value.results ?? []).map(({ person = {} }) => ({
+					names: (person.names ?? []).flatMap((item) => present(item.displayName)),
+					emails: (person.emailAddresses ?? []).flatMap((item) => present(item.value)),
+					phones: (person.phoneNumbers ?? []).flatMap((item) => present(item.value)),
+					organizations: (person.organizations ?? []).flatMap((item) => present(item.name)),
+				}));
 				if (contacts.length === 0) return text("No contacts match.");
 				return text(untrusted("contacts", JSON.stringify(contacts, null, 1)));
 			},

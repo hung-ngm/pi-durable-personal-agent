@@ -1,4 +1,5 @@
-import { arr, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
+import { arr, compile, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
+import { formats } from "@earendil-works/pi-schema/formats";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
@@ -110,12 +111,18 @@ type Row = {
 	updated_at: number;
 };
 
-const toRecord = (row: Row & { content: string }): WorkstreamRecord => ({
-	id: row.id,
-	revision: row.revision,
-	content: JSON.parse(row.content) as WorkstreamContent,
-	updatedAt: new Date(row.updated_at).toISOString(),
-});
+const storedContent = compile(ContentSchema, { formats });
+
+function toRecord(row: Row & { content: string }): WorkstreamRecord {
+	const content: unknown = JSON.parse(row.content);
+	if (!storedContent.check(content)) throw new Error(`Workstream ${row.id} has invalid stored content`);
+	return {
+		id: row.id,
+		revision: row.revision,
+		content,
+		updatedAt: new Date(row.updated_at).toISOString(),
+	};
+}
 
 function toSummary(row: Row & { content: string }): WorkstreamSummary {
 	const { id, revision, content } = toRecord(row);

@@ -1,4 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { compile, lit, num, obj, oneOf, str, union } from "@earendil-works/pi-schema";
 import type { Db } from "../db";
 import { latestRun, type MissedRunRule, nextRun, type Timing } from "./timing";
 
@@ -36,7 +37,20 @@ function scheduledAtToStart(routine: Routine, now: number): number | undefined {
 	return routine.missed === "run_once" ? latestRun(routine.timing, now) : undefined;
 }
 
-const toRoutine = (row: RoutineRow): Routine => ({ ...row, timing: JSON.parse(row.timing) as Timing });
+const StoredTimingSchema = union([
+	obj({ kind: lit("once"), at: num() }),
+	obj({ kind: lit("interval"), anchoredAt: num(), everyMinutes: num() }),
+	obj({ kind: lit("calendar"), repeat: oneOf(["daily", "weekdays"]), time: str(), tz: str() }),
+	obj({ kind: lit("calendar"), repeat: lit("weekly"), weekday: num(), time: str(), tz: str() }),
+]);
+
+const storedTiming = compile(StoredTimingSchema);
+
+function toRoutine(row: RoutineRow): Routine {
+	const timing: unknown = JSON.parse(row.timing);
+	if (!storedTiming.check(timing)) throw new Error(`Routine ${row.id} has invalid stored timing`);
+	return { ...row, timing };
+}
 
 export async function createRoutine(
 	db: Db,
