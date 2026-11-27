@@ -530,6 +530,7 @@ function fillReport(fields: {
 function vaultTool(deps: BrowserDeps) {
 	return defineTool({
 		name: "fill_from_vault",
+		executionMode: "sequential",
 		description:
 			"Fill a vault secret into the form that holds the focused field. Focus the username, password or card field first. A login needs a browser created with save_changes: true. Returns the kind, the frame origin, the filled fields and success, never a value.",
 		parameters: obj({
