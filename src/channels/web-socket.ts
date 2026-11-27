@@ -1,5 +1,5 @@
 import type { Op } from "@earendil-works/chord/delta";
-import type { ConversationView } from "@earendil-works/pi-durable";
+import type { ConversationView, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import type { BrowserCard } from "../agent/browser/tasks";
 import type { Inbound } from "../agent/intake";
 import type { VaultSetup } from "../agent/vault/types";
@@ -15,6 +15,38 @@ export type ServerFrame =
 	| { type: "approvals"; approvals: ApprovalCard[] }
 	| { type: "setups"; setups: VaultSetup[] }
 	| { type: "browser"; cards: BrowserCard[] };
+
+export type EntryPage = { entries: EntryRecord[]; more: boolean };
+export type EntryPageQuery =
+	| { order: "descending"; maxEntryId: EntryId }
+	| { order: "ascending"; minEntryId: EntryId; maxEntryId: EntryId };
+
+const isEntryId = (value: number): value is EntryId => Number.isSafeInteger(value) && value >= 0;
+
+function entryId(raw: string | null): EntryId | undefined {
+	if (raw === null || !/^\d{1,16}$/.test(raw)) return undefined;
+	const value = Number(raw);
+	return isEntryId(value) ? value : undefined;
+}
+
+export function parseEntryQuery(params: URLSearchParams): EntryPageQuery | null {
+	const keys = [...params.keys()];
+	const order = params.get("order");
+	const maxEntryId = entryId(params.get("max"));
+	if (maxEntryId === undefined || new Set(keys).size !== keys.length) return null;
+	if (order === "descending" && keys.length === 2) return { order, maxEntryId };
+	const minEntryId = entryId(params.get("min"));
+	if (order === "ascending" && keys.length === 3 && minEntryId !== undefined && minEntryId <= maxEntryId)
+		return { order, minEntryId, maxEntryId };
+	return null;
+}
+
+export function parseFrom(params: URLSearchParams): { from?: EntryId } | null {
+	const raw = params.get("from");
+	if (raw === null) return {};
+	const from = entryId(raw);
+	return from === undefined ? null : { from };
+}
 
 const MAX_TEXT = 32_000;
 

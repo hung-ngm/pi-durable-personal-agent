@@ -16,6 +16,7 @@ import {
 	telegramClient,
 	webhookAuthorized,
 } from "./channels/telegram";
+import { parseEntryQuery } from "./channels/web-socket";
 import { googleClient } from "./integrations/google";
 
 export { UserAgent } from "./agent/user-agent";
@@ -245,6 +246,19 @@ export default {
 			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
 				return new Response("Forbidden", { status: 403 });
 			return browser(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
+		}
+		if (url.pathname === "/api/chat/entries" && request.method === "GET") {
+			const query = parseEntryQuery(url.searchParams);
+			if (query === null)
+				return Response.json(
+					{
+						error: "expected order=descending&max=<id>, or order=ascending&min=<id>&max=<id> with min <= max",
+					},
+					{ status: 400 },
+				);
+			return new Response(await env.USER_AGENT.getByName(owner.userId).entries(query), {
+				headers: { "Content-Type": "application/json" },
+			});
 		}
 		if (url.pathname === "/api/chat") {
 			const origin = request.headers.get("Origin");
