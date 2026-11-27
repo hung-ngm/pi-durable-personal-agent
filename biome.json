@@ -9,6 +9,7 @@
 			"**/*.json",
 			"**/*.jsonc",
 			"!worker-configuration.d.ts",
+			"!skills-lock.json",
 			"!refs",
 			"!.wrangler",
 			"!.claude",
