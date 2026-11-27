@@ -81,6 +81,16 @@ header h1 {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.msg-image {
+	display: block;
+	margin: 0.5rem 0;
+}
+.msg-image img {
+	display: block;
+	max-width: 100%;
+	max-height: 24rem;
+	border-radius: 6px;
+}
 .msg.user {
 	align-self: flex-end;
 	background: var(--user);

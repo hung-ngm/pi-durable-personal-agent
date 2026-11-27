@@ -7,6 +7,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
+import { findImages, imageReference } from "../browser/images";
 import { closeSession, openSessions } from "../browser/sessions";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
@@ -82,7 +83,17 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					if (done === undefined) return text(`Browser task ${id} is missing.`, true);
 					if (done.status === "cancelled") await closeTaskBrowsers(deps, id);
 					const status = done.status === "success" ? "success" : "failure";
-					return text(`taskId: ${id}\nstatus: ${status}\nmessage: ${done.message ?? STOPPED}`);
+					const images = (await findImages(deps.db, done.images)).map(imageReference);
+					return text(
+						[
+							`taskId: ${id}\nstatus: ${status}\nmessage: ${done.message ?? STOPPED}`,
+							...(images.length === 0
+								? []
+								: [
+										`images (put each line in your reply where the owner should see it):\n${images.join("\n")}`,
+									]),
+						].join("\n"),
+					);
 				}
 
 				const title = titleOf(args.message);

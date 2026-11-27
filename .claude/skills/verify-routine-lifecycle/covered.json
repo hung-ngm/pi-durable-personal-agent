@@ -1,5 +1,5 @@
 {
-	"syncCommit": "27917c3106af47dcedaed9ebd688dfa135e7edad",
+	"syncCommit": "502ee155498824fcf15c020fb26c5a866a6eac35",
 	"units": [
 		{
 			"file": "src/agent/routines/routines.ts",
@@ -35,7 +35,7 @@
 				"RoutinesChanged",
 				"RecordOutcome"
 			],
-			"sha256": "705e174ffe602b3a1c0608cc6ba066427d76f80f356a98f1c201be49df905012"
+			"sha256": "1fce908f02f98dd68b1ef2760e5719bafd02db932aae5c9997aee22685666d2b"
 		},
 		{
 			"file": "src/agent/user-agent.ts",
@@ -113,7 +113,7 @@
 			"model": [
 				"RecordOutcome"
 			],
-			"sha256": "05249171befcbdc9bcfab411df714b855df2fec59fe69c525aa7f48a243e37a0"
+			"sha256": "3036bf5fbbf59983ae149081f35b1d8eeb169a3ad33410872ce3b07f3027d3ca"
 		},
 		{
 			"file": "src/agent/tools/routines.ts",

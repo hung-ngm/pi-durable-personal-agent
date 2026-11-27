@@ -9,7 +9,7 @@
 	"assets": {
 		"directory": "./dist/web",
 		"not_found_handling": "single-page-application",
-		"run_worker_first": ["/api/*", "/health"]
+		"run_worker_first": ["/api/*", "/artifacts/*", "/health"]
 	},
 	"vars": {
 		"BETTER_AUTH_URL": "https://pi-durable-personal-agent.prohungnguyenminh.workers.dev",

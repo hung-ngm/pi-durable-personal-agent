@@ -21,6 +21,7 @@ import type {
 	Screenshot,
 	ScriptName,
 } from "../../integrations/kernel";
+import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../browser/images";
 import { closeSession, openSessions, openWriter, ownedSession, recordSession } from "../browser/sessions";
 import { findInSnapshot, interactive, limitDepth, REF_PATTERN, subtree } from "../browser/snapshot";
 import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
@@ -30,7 +31,7 @@ import { handle, type VaultPayload } from "../vault/types";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
-export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault">;
+export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault" | "files">;
 
 const TIMEOUT_FLOOR_SECONDS = 900;
 const RESULT_LIMIT = 12_000;
@@ -337,20 +338,27 @@ function batchAction(action: ComputerArgs): ComputerAction | undefined {
 
 const MASK_TIMEOUT_SECONDS = 10;
 
-async function captureScreenshot(
+async function masked<T>(
 	deps: BrowserDeps,
 	sessionId: string,
-	region: Region | undefined,
-): Promise<KernelResult<Screenshot>> {
-	const masked = await deps.browsers.script(sessionId, "maskAdd", {}, MASK_TIMEOUT_SECONDS);
-	if (!masked.ok) return masked;
-	if (!masked.value.success) return { ok: false, error: "failed", detail: "the screenshot mask failed" };
+	capture: () => Promise<KernelResult<T>>,
+): Promise<KernelResult<T>> {
+	const added = await deps.browsers.script(sessionId, "maskAdd", {}, MASK_TIMEOUT_SECONDS);
+	if (!added.ok) return added;
+	if (!added.value.success) return { ok: false, error: "failed", detail: "the screenshot mask failed" };
 	try {
-		return await deps.browsers.screenshot(sessionId, region);
+		return await capture();
 	} finally {
 		await deps.browsers.script(sessionId, "maskRemove", {}, MASK_TIMEOUT_SECONDS);
 	}
 }
+
+const captureScreenshot = (
+	deps: BrowserDeps,
+	sessionId: string,
+	region: Region | undefined,
+): Promise<KernelResult<Screenshot>> =>
+	masked(deps, sessionId, () => deps.browsers.screenshot(sessionId, region));
 
 function present(snapshot: string, filter: "all" | "interactive", depth: number | undefined): string {
 	if (filter === "interactive")
@@ -371,8 +379,10 @@ async function runScript(
 	name: ScriptName,
 	input: JsonValue,
 	timeoutSeconds: number,
+	mask = false,
 ): Promise<ScriptRun> {
-	const executed = await deps.browsers.script(owned.session.id, name, input, timeoutSeconds);
+	const run = () => deps.browsers.script(owned.session.id, name, input, timeoutSeconds);
+	const executed = await (mask ? masked(deps, owned.session.id, run) : run());
 	if (!executed.ok) {
 		if (executed.error === "not_found") await closeSession(deps.db, owned.session.id, deps.now());
 		return { kind: "kernel", failure: executed };
@@ -590,6 +600,98 @@ function vaultTool(deps: BrowserDeps) {
 				: [];
 			const success = fill.value.success === true && filledClaims.length > 0;
 			return fillReport({ kind: item.kind, origin, filledClaims, success });
+		},
+	});
+}
+
+const IMAGE_TIMEOUT_SECONDS = 60;
+
+const TELEGRAM_PHOTO_SIDES = 10_000;
+
+const SOURCE = oneOf(["viewport", "full_page", "element", "image_resource"]);
+
+type Captured = { error: ToolExecutionResult } | { mediaType: string; bytes: Uint8Array };
+
+function decoded(data: string): Uint8Array {
+	const binary = atob(data);
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+	return bytes;
+}
+
+async function captureImage(
+	deps: BrowserDeps,
+	owned: Owned,
+	source: ImageSource,
+	ref: string | undefined,
+): Promise<Captured> {
+	if (source === "viewport") {
+		const shot = await captureScreenshot(deps, owned.session.id, undefined);
+		if (!shot.ok) return { error: kernelFailure(shot) };
+		return { mediaType: shot.value.mimeType, bytes: decoded(shot.value.data) };
+	}
+	const run = await runScript(
+		deps,
+		owned,
+		"image",
+		{ source, ref: ref ?? null, maxSide: TELEGRAM_PHOTO_SIDES },
+		IMAGE_TIMEOUT_SECONDS,
+		source !== "image_resource",
+	);
+	if (run.kind !== "ok") return { error: runFailure(run) };
+	if (run.value.found === false) return { error: text(staleRef(ref), true) };
+	if (run.value.image === false)
+		return {
+			error: text("That element holds no http or https image. Snapshot again and pick an img.", true),
+		};
+	const status = run.value.status;
+	if (typeof status === "number" && (status < 200 || status > 299))
+		return { error: text(`The image download returned HTTP ${status}.`, true) };
+	const data = stringField(run.value, "data");
+	const mediaType = stringField(run.value, "mediaType");
+	if (data === undefined || mediaType === undefined) return { error: UNEXPECTED };
+	return { mediaType, bytes: decoded(data) };
+}
+
+function imageTool(deps: BrowserDeps) {
+	return defineTool({
+		name: "capture_browser_image",
+		description:
+			"Save an image for the owner: the viewport, the full page, an element by ref, or image_resource, the picture under a ref downloaded with the page's cookies. Returns an image id to pass in complete_browser_task images.",
+		parameters: obj({
+			session_id: sessionId,
+			label: str({ minLength: 1, maxLength: 100, description: "A short caption the owner sees." }),
+			source: SOURCE,
+			ref: opt(refProperty("The element for source element or image_resource.")),
+		}),
+		replay: "safe",
+		async execute(args, api, context) {
+			const owned = await sessionFor(deps, api, args.session_id);
+			if ("error" in owned) return owned.error;
+			if ((args.source === "element" || args.source === "image_resource") && args.ref === undefined)
+				return text(`source ${args.source} needs a ref from browser_snapshot or browser_find.`, true);
+			if (args.ref !== undefined && !REF_PATTERN.test(args.ref)) return text(staleRef(args.ref), true);
+			const id = await api.memo("image.id", `i${crypto.randomUUID().replaceAll("-", "")}`, context);
+			const captured = await captureImage(deps, owned, args.source, args.ref);
+			if ("error" in captured) return captured.error;
+			if (!IMAGE_TYPES.has(captured.mediaType))
+				return text(
+					`The image is ${captured.mediaType || "of no known type"}. Only PNG, JPEG, WebP and GIF are saved.`,
+					true,
+				);
+			if (captured.bytes.byteLength > MAX_IMAGE_BYTES)
+				return text("The image is over 10 MB. Capture the viewport or an element instead.", true);
+			const label = args.label.trim();
+			await saveImage(
+				deps.db,
+				deps.files,
+				{ id, taskId: owned.task.id, label, source: args.source, mediaType: captured.mediaType },
+				captured.bytes,
+				deps.now(),
+			);
+			return text(
+				`Saved ${imageReference({ id, label })} as ${captured.mediaType}, ${Math.ceil(captured.bytes.byteLength / 1024)} KB. Pass ${id} in complete_browser_task images.`,
+			);
 		},
 	});
 }
@@ -992,6 +1094,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 		}),
 		...refTools(deps),
 		vaultTool(deps),
+		imageTool(deps),
 		defineTool({
 			name: "request_approval",
 			description:

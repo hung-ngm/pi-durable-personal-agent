@@ -2,12 +2,14 @@ import { evictDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveImage } from "../src/agent/browser/images";
 import { type BrowserCard, listTasks } from "../src/agent/browser/tasks";
 import type { AddVaultItem } from "../src/agent/vault/types";
 import type { ServerFrame } from "../src/channels/web-socket";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
+	IMAGE_SCRIPT,
 	MASK_ADD_SCRIPT,
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
@@ -49,6 +51,7 @@ const WORKER_TOOLS = [
 	"computer_action",
 	"vault_list",
 	"fill_from_vault",
+	"capture_browser_image",
 	"request_approval",
 	"complete_browser_task",
 ];
@@ -418,6 +421,7 @@ const SCRIPT_BODIES = {
 	act: ACT_SCRIPT,
 	probe: PROBE_SCRIPT,
 	fill: FILL_SCRIPT,
+	image: IMAGE_SCRIPT,
 	maskAdd: MASK_ADD_SCRIPT,
 	maskRemove: MASK_REMOVE_SCRIPT,
 };
@@ -1067,5 +1071,190 @@ describe("vault autofill and screenshot masks", () => {
 			"Ran 0 of 1 computer actions.\nThe Kernel request failed: HTTP 400.",
 		);
 		expect(kernelSequence()).toEqual(["maskAdd", "screenshot", "maskRemove"]);
+	});
+});
+
+const IMAGE = "$last:i[0-9a-f]{32}";
+const capture = (args: Record<string, string>): ScriptStep => ({
+	tool: "capture_browser_image",
+	args: { session_id: "kb1", ...args },
+});
+
+async function seedImages(count: number): Promise<string[]> {
+	const ids = Array.from({ length: count }, (_, index) => `i${String(index).padStart(32, "a")}`);
+	await withDb(session.userId, async (db) => {
+		await db.run(
+			"INSERT INTO browser_tasks (id, conversation_id, title, status, started_at) VALUES ('bseed', 'c', 'Seed', 'success', 0)",
+		);
+		for (const [index, id] of ids.entries())
+			await saveImage(
+				db,
+				env.FILES,
+				{ id, taskId: "bseed", label: `Photo ${index + 1}`, source: "viewport", mediaType: "image/png" },
+				new Uint8Array([index]),
+				index,
+			);
+	});
+	return ids;
+}
+
+describe("browser images", () => {
+	it("saves a masked viewport image to R2, and run_browser hands its reference to the coordinator", async () => {
+		await script(session.userId, [
+			delegate(),
+			create(),
+			capture({ label: "Example page", source: "viewport" }),
+			{ tool: "complete_browser_task", args: { status: "success", message: "Captured.", images: [IMAGE] } },
+			"Finished.",
+			"Here it is.",
+		]);
+		await say("photo of example.com");
+		await until(() => telegram.sent().includes("Here it is."));
+
+		const [saved] = await toolResults("capture_browser_image");
+		const id = /i[0-9a-f]{32}/.exec(saved ?? "")?.[0] ?? "";
+		expect(saved).toBe(
+			`Saved ![Example page](/artifacts/${id}) as image/png, 1 KB. Pass ${id} in complete_browser_task images.`,
+		);
+		expect(kernelSequence()).toEqual(["maskAdd", "screenshot", "maskRemove"]);
+		const object = await env.FILES.get(`browser-images/${id}`);
+		expect(new Uint8Array((await object?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(
+			Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0)),
+		);
+		const [row] = await withDb(session.userId, (db) =>
+			db.all<{ label: string; source: string; byte_size: number; sha256: string }>(
+				"SELECT label, source, byte_size, sha256 FROM browser_images",
+			),
+		);
+		expect(row).toMatchObject({
+			label: "Example page",
+			source: "viewport",
+			sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+		});
+		const [result] = await toolResults("run_browser");
+		expect(result).toContain(
+			`images (put each line in your reply where the owner should see it):\n![Example page](/artifacts/${id})`,
+		);
+	});
+
+	it("captures an element and a page picture through the image script, masking only the screenshot", async () => {
+		kernel.onExecute((code) => {
+			const call = scriptCall(code);
+			if (call.name !== "image") return { value: { success: true }, url: "https://shop.example/" };
+			return call.input.source === "element"
+				? {
+						value: { found: true, status: 200, mediaType: "image/png", data: PNG_BASE64 },
+						url: "https://shop.example/",
+					}
+				: {
+						value: { found: true, status: 200, mediaType: "image/jpeg", data: btoa("jpeg") },
+						url: "https://shop.example/",
+					};
+		});
+		await runWorker(
+			[
+				capture({ label: "Card", source: "element" }),
+				capture({ label: "Card", source: "element", ref: "e4" }),
+				capture({ label: "Product", source: "image_resource", ref: "e7" }),
+			],
+			"Captured.",
+		);
+
+		const results = await toolResults("capture_browser_image");
+		expect(results[0]).toBe("source element needs a ref from browser_snapshot or browser_find.");
+		expect(results[1]).toContain("as image/png");
+		expect(results[2]).toContain("as image/jpeg");
+		expect(kernelSequence()).toEqual(["maskAdd", "image", "maskRemove", "image"]);
+		const inputs = kernel.scripts
+			.map((call) => scriptCall(call.code))
+			.filter((call) => call.name === "image");
+		expect(inputs.map((call) => call.input)).toEqual([
+			{ source: "element", ref: "e4", maxSide: 10_000 },
+			{ source: "image_resource", ref: "e7", maxSide: 10_000 },
+		]);
+	});
+
+	it("refuses an image that is not PNG, JPEG, WebP or GIF, and stores nothing", async () => {
+		kernel.onExecute(() => ({
+			value: { found: true, status: 200, mediaType: "image/svg+xml", data: btoa("<svg/>") },
+			url: "https://shop.example/",
+		}));
+		await runWorker([capture({ label: "Logo", source: "image_resource", ref: "e2" })], "No.");
+
+		expect((await toolResults("capture_browser_image"))[0]).toBe(
+			"The image is image/svg+xml. Only PNG, JPEG, WebP and GIF are saved.",
+		);
+		expect(await withDb(session.userId, (db) => db.all("SELECT id FROM browser_images"))).toEqual([]);
+	});
+
+	it("stores one object and one row when a capture is saved again under its id", async () => {
+		const [id] = await seedImages(1);
+		await withDb(session.userId, (db) =>
+			saveImage(
+				db,
+				env.FILES,
+				{ id: id ?? "", taskId: "bseed", label: "Photo 1", source: "viewport", mediaType: "image/png" },
+				new Uint8Array([0]),
+				1,
+			),
+		);
+
+		expect(
+			(await env.FILES.list({ prefix: `browser-images/${id}` })).objects.map((object) => object.key),
+		).toEqual([`browser-images/${id}`]);
+		const rows = await withDb(session.userId, (db) => db.all("SELECT id FROM browser_images"));
+		expect(rows).toHaveLength(1);
+	});
+
+	it("serves an image only to the owner's session", async () => {
+		const [id] = await seedImages(1);
+
+		expect((await SELF.fetch(`${ORIGIN}/artifacts/${id}`)).status).toBe(401);
+		const served = await SELF.fetch(`${ORIGIN}/artifacts/${id}`, { headers: { Cookie: session.cookie } });
+		expect(served.status).toBe(200);
+		expect(served.headers.get("Content-Type")).toBe("image/png");
+		expect(served.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(new Uint8Array(await served.arrayBuffer())).toEqual(new Uint8Array([0]));
+		const unknown = await SELF.fetch(`${ORIGIN}/artifacts/i${"f".repeat(32)}`, {
+			headers: { Cookie: session.cookie },
+		});
+		expect(unknown.status).toBe(404);
+	});
+
+	it("sends a Telegram reply as text without references, then one media group of at most 4 known images", async () => {
+		const ids = await seedImages(5);
+		const references = [...ids, `i${"f".repeat(32)}`].map(
+			(id, index) => `![Photo ${index + 1}](/artifacts/${id})`,
+		);
+		await script(session.userId, [`Here are the photos.\n${references.join("\n")}`]);
+		const before = telegram.sent().length;
+		await say("show me");
+		await until(() => telegram.calls.some((call) => call.method === "sendMediaGroup"));
+
+		expect(telegram.sent().slice(before)).toEqual(["Here are the photos."]);
+		const groups = telegram.calls.filter((call) => call.method === "sendMediaGroup");
+		expect(groups).toHaveLength(1);
+		const body = groups[0]?.body ?? {};
+		expect(JSON.parse(String(body.media))).toEqual(
+			[0, 1, 2, 3].map((index) => ({
+				type: "photo",
+				media: `attach://photo${index}`,
+				caption: `Photo ${index + 1}`,
+			})),
+		);
+		expect(body.photo0).toEqual({ type: "image/png", size: 1 });
+		expect(body.photo4).toBeUndefined();
+	});
+
+	it("sends one referenced image as a photo with its label", async () => {
+		const [id] = await seedImages(1);
+		await script(session.userId, [`![Photo 1](/artifacts/${id})`]);
+		const before = telegram.sent().length;
+		await say("show me");
+		await until(() => telegram.calls.some((call) => call.method === "sendPhoto"));
+
+		expect(telegram.sent().slice(before)).toEqual([]);
+		const photo = telegram.calls.find((call) => call.method === "sendPhoto");
+		expect(photo?.body).toMatchObject({ caption: "Photo 1", photo: { type: "image/png", size: 1 } });
 	});
 });

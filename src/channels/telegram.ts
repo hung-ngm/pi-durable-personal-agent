@@ -1,4 +1,4 @@
-import type { Channel, ChannelLimits, SendResult } from "./channel";
+import type { Channel, ChannelLimits, ReplyImage, SendResult } from "./channel";
 
 const API = "https://api.telegram.org";
 
@@ -116,18 +116,22 @@ type ApiResponse<T> =
 	| { ok: false; error_code?: number; description?: string; parameters?: { retry_after?: number } };
 
 export function telegramClient(token: string) {
-	const call = async <T>(method: string, body: object): Promise<{ status: number; data: ApiResponse<T> }> => {
+	const call = async <T>(
+		method: string,
+		body: object | FormData,
+	): Promise<{ status: number; data: ApiResponse<T> }> => {
 		const response = await fetch(`${API}/bot${token}/${method}`, {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(body),
+			...(body instanceof FormData
+				? { body }
+				: { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
 		});
 		return { status: response.status, data: (await response.json()) as ApiResponse<T> };
 	};
 
 	const deliver = async (
 		method: string,
-		body: object,
+		body: object | FormData,
 	): Promise<SendResult | { kind: "sent"; messageId: number | null }> => {
 		let reply: { status: number; data: ApiResponse<{ message_id?: number }> };
 		try {
@@ -145,7 +149,29 @@ export function telegramClient(token: string) {
 	const send = (chatId: string, text: string): Promise<SendResult> =>
 		deliver("sendMessage", { chat_id: chatId, text });
 
-	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, send };
+	const sendImages = (chatId: string, images: ReplyImage[]): Promise<SendResult> => {
+		const form = new FormData();
+		form.set("chat_id", chatId);
+		const file = (image: ReplyImage) => new Blob([image.bytes], { type: image.mediaType });
+		const [only] = images;
+		if (images.length === 1 && only !== undefined) {
+			form.set("photo", file(only), "image");
+			form.set("caption", only.label);
+			return deliver("sendPhoto", form);
+		}
+		images.forEach((image, index) => {
+			form.set(`photo${index}`, file(image), `image${index}`);
+		});
+		const media = images.map((image, index) => ({
+			type: "photo",
+			media: `attach://photo${index}`,
+			caption: image.label,
+		}));
+		form.set("media", JSON.stringify(media));
+		return deliver("sendMediaGroup", form);
+	};
+
+	const channel: Channel = { id: "telegram", limits: TELEGRAM_LIMITS, send, sendImages };
 
 	return {
 		channel,
