@@ -1,9 +1,10 @@
+import type { VaultItem, VaultKind } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { type Bound, open, seal } from "./crypto";
 import type { MaskEntry } from "./mask";
 import { canonicalOrigin, hintOf, parsePayload, secretValues } from "./parse";
 import type { SetupRow } from "./setups";
-import type { AddVaultItem, Sink, SinkKind, VaultItem, VaultKind, VaultPayload } from "./types";
+import type { AddVaultItem, Sink, SinkKind, VaultPayload } from "./types";
 
 type ItemRow = Omit<VaultItem, "origins"> & { origins: string };
 

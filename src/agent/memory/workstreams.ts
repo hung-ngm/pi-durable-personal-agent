@@ -48,13 +48,6 @@ export const FindWorkstreamsSchema = obj({
 	offset: opt(int({ minimum: 0 })),
 });
 
-export type {
-	Source,
-	WorkstreamContent,
-	WorkstreamRecord,
-	WorkstreamStatus,
-	WorkstreamSummary,
-} from "../../../shared/contracts";
 export type SaveWorkstreamInput = Static<typeof SaveWorkstreamSchema>;
 export type ForgetWorkstreamInput = Static<typeof ForgetWorkstreamSchema>;
 

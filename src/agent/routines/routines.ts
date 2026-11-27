@@ -7,8 +7,6 @@ import { latestRun, nextRun } from "./timing";
 export const MISSED_AFTER_MS = 5 * 60_000;
 export const PAUSE_AFTER_FAILURES_IN_A_ROW = 10;
 
-export type { Routine, RoutineStatus } from "../../../shared/contracts";
-
 export type ClaimedRun = {
 	routineId: string;
 	scheduledAt: number;

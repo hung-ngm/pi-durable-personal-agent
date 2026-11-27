@@ -10,7 +10,8 @@ import {
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { EntryPage, ServerFrame } from "../src/channels/web-socket";
+import type { EntryPage, ServerFrame } from "../shared/contracts";
+
 import { type Session, signIn } from "./helpers";
 
 let session: Session;

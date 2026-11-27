@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { latestRun, nextRun, type Timing } from "../src/agent/routines/timing";
+import type { Timing } from "../shared/contracts";
+import { latestRun, nextRun } from "../src/agent/routines/timing";
 
 const at = (iso: string) => Date.parse(iso);
 const iso = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());

@@ -1,7 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Memory } from "../src/agent/memory/recall";
+import type { Memory } from "../shared/contracts";
+
 import {
 	fakeTelegram,
 	lastModelView,

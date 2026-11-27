@@ -2,10 +2,11 @@ import { evictDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BrowserCard, ServerFrame } from "../shared/contracts";
 import { saveImage } from "../src/agent/browser/images";
-import { type BrowserCard, listTasks } from "../src/agent/browser/tasks";
+import { listTasks } from "../src/agent/browser/tasks";
 import type { AddVaultItem } from "../src/agent/vault/types";
-import type { ServerFrame } from "../src/channels/web-socket";
+
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,

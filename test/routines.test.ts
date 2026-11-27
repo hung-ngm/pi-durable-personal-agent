@@ -1,7 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { Routine } from "../src/agent/routines/routines";
+import type { Routine } from "../shared/contracts";
+
 import {
 	fakeTelegram,
 	linkTelegram,

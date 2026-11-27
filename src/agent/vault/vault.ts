@@ -1,3 +1,4 @@
+import type { VaultItem } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { importMasterKey } from "./crypto";
 import { compileMask, identity, type Mask, type MaskEntry } from "./mask";
@@ -11,7 +12,7 @@ import {
 	type Opened,
 	openSecret,
 } from "./store";
-import type { AddVaultItem, Sink, SinkKind, VaultItem } from "./types";
+import type { AddVaultItem, Sink, SinkKind } from "./types";
 
 const NO_KEY = "The vault is locked: VAULT_MASTER_KEY is missing or is not 32 bytes of base64.";
 

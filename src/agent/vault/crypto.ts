@@ -1,4 +1,4 @@
-import type { VaultKind } from "./types";
+import type { VaultKind } from "../../../shared/contracts";
 
 export type Bound = { id: string; name: string; kind: VaultKind; origins: string };
 

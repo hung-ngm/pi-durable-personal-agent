@@ -42,8 +42,6 @@ export async function taskForConversation(
 	return row === undefined ? undefined : toTask(row);
 }
 
-export type { BrowserCard } from "../../../shared/contracts";
-
 const OPEN_BROWSER =
 	"EXISTS (SELECT 1 FROM browser_sessions WHERE browser_sessions.task_id = browser_tasks.id AND browser_sessions.status = 'open')";
 

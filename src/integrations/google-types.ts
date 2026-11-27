@@ -1,5 +1,3 @@
-export type { GoogleLink } from "../../shared/contracts";
-
 export type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 
 export type GoogleResult =

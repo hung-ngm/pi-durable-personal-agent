@@ -13,6 +13,7 @@ const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffec
 const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
+const CONTRACTS = "shared/contracts";
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -411,6 +412,11 @@ function check(file: string): Violation[] {
 			for (const layer of layers)
 				if ((!typeOnly || layer.types) && under(target, layer.mayNotImport))
 					report(node.getStart(source), `${layer.from} may not import ${target}. ${layer.why}`);
+			if (file.startsWith("src/") && ts.isExportDeclaration(node) && target === CONTRACTS)
+				report(
+					node.getStart(source),
+					`src/ may not re-export ${CONTRACTS}. Import the type from ${CONTRACTS} where it is used.`,
+				);
 		}
 		if (file.startsWith("src/"))
 			for (const site of SITES)

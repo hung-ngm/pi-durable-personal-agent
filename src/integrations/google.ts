@@ -1,7 +1,8 @@
 import { arr, compile, obj, opt, str } from "@earendil-works/pi-schema";
+import type { GoogleLink } from "../../shared/contracts";
 import { getAuth } from "../auth/auth";
 import { GOOGLE_SCOPES } from "../auth/options";
-import type { GoogleLink, GoogleResult } from "./google-types";
+import type { GoogleResult } from "./google-types";
 
 export type Google = {
 	link(): Promise<GoogleLink>;

@@ -3,8 +3,6 @@ import { bool, compile, lit, obj, type Schema, str, union } from "@earendil-work
 import type { ClientFrame, ServerFrame } from "../../shared/contracts";
 import type { Inbound } from "../agent/intake";
 
-export type { ApprovalCard, ClientFrame, EntryPage, ServerFrame } from "../../shared/contracts";
-
 const ClientFrameSchema: Schema<ClientFrame> = union([
 	obj({ type: lit("send"), id: str(), text: str() }, { open: true }),
 	obj({ type: lit("decide"), approvalId: str(), allow: bool() }, { open: true }),
