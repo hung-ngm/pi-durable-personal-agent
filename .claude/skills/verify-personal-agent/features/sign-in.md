@@ -6,8 +6,8 @@ Only the owner can sign in. They enter their email address, receive a 6-digit co
 
 - `sign-in-code` signs the owner in with the emailed code.
 - `sign-in-wrong-code` refuses a wrong code.
-- `sign-in-not-owner` sends nothing to an address that is not the owner's.
-- `sign-in-gate` refuses every API route except `/health` and the auth routes without a session.
+- `sign-in-not-owner` sends nothing to an address that is not the owner's. Better Auth still stores a hashed code for 5 minutes, so drive it locally only.
+- `sign-in-gate` answers 401 without a session on every route except `/health`, the Telegram webhook (checked by its secret header), and the allowlisted auth routes. `/artifacts/*` is gated too. An auth path off the allowlist returns 404.
 
 ## How to get to it (user POV)
 

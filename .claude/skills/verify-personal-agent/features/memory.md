@@ -40,8 +40,10 @@ Preconditions:
 - Right after "Memory" is chosen the page is blank until the first read answers. A search made at once finds nothing.
 - Each fact has its own "Edit" and "Delete". Take the pair that follows the marked text, never the first match.
 - The page reloads every 5 seconds. Element references taken before a reload can go stale, so find the element again before each click.
-- A fact that duplicates another, or a 101st fact, is refused with an error line and status 409. That is correct behavior.
+- A 101st fact is refused with an error line and status 409. A fact that repeats another is saved.
+- Facts sort by when they last changed, so an edited fact moves to the bottom. Workstreams sort newest first, so an edited one moves to the top.
+- An empty Workstreams section shows "None yet.", and an empty Routines section shows "Ask the agent for a reminder or a routine."
 - An edit against an old workstream revision is refused with 409. Reopen the card and retry.
 - The hidden chat log stays in the accessibility tree and can contain the word you search for.
 - In production, drive only `profile-add`, `profile-edit` and `profile-delete` on a marked fact. Personal Info and existing workstreams are the owner's real data.
-- Proved locally on 2026-11-25: `memory-open`, `profile-add`, `profile-delete`. The rest of this file is written from `web/src/memory.tsx` and `src/worker.ts` and has not been driven.
+- Proved on 2026-11-27: `profile-add` and `profile-delete` in production, and the Personal Info draft locally. Workstream editing has not been driven.

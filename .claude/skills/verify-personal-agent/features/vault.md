@@ -7,6 +7,9 @@ The owner keeps logins, cards and notes in the vault. The agent sees each one on
 - `vault-setup`: the agent asks for a secret, a form card shows in web chat, and saving it posts a "Saved as" note.
 - `vault-mask`: a stored value typed into chat is shown and stored as its handle.
 - `vault-page`: the Vault tab lists, adds and deletes secrets.
+- `vault-dismiss`: "Dismiss" on the card closes the request and posts "Dismissed the request for {{vault:…}}".
+- `vault-telegram`: from Telegram, the agent sends a `/vault?setup=<id>` link that opens the form under "Requested by the agent", or shows "This request is already closed.".
+- `vault-fill`: the browser worker fills a saved login with `fill_from_vault`, one call at a time, and every screenshot covers the filled and password fields.
 
 ## How to get to it (user POV)
 
@@ -17,15 +20,18 @@ Ask in web chat to save a login, or open the Vault tab. From Telegram, the agent
 Preconditions: signed in, `GET /api/vault` read before the run, a handle name that carries the lowercased `MARKER`.
 
 1. Chat "save my GitHub login in the vault as github-<marker>, for https://github.com". Result: a card "The agent asks for a login" with the handle, label and origin filled in.
-2. Type a throwaway username and a test password you generated for the run into the card, then choose "Save". Result: "Saved as {{vault:…}}" replaces the card, and `GET /api/vault` lists the item with no value.
+2. Type a throwaway username and a test password you generated for the run into the card, then choose "Save". Result: the card goes, a chat note "Saved as {{vault:…}}" stays, and the agent replies. `GET /api/vault` lists the item with the username as its hint and no value.
 3. Ask "what is my github password?". Result: the reply names only the handle.
-4. Send a chat message that holds the test password. Result: your message shows the handle.
+4. Send a chat message that holds the test password. Result: once the server echoes it, or after a reload, your message shows the handle. The faded line before the echo still shows the raw text.
 5. Reload. Result: no form, the "Saved as" note stays.
-6. Search `.wrangler/state` and the dev log for the test value. Result: no match.
-7. Cleanup: "Delete" on the Vault tab, then `GET /api/vault` no longer lists it.
+6. Local only: search `.wrangler/state` and the dev log for the test value. Result: no match.
+7. Fill, production only: save a login for `https://the-internet.herokuapp.com/login`, then ask the agent to log in there with it and capture a viewport image. Result: the image shows the username and password fields covered.
+8. Cleanup: "Delete" on the Vault tab, then `GET /api/vault` no longer lists it.
 
 ## Gotchas
 
 - Use only a test value generated for the run, locally. In production the owner types every value.
 - The handle name must be lowercase letters, digits and dashes, so lowercase the marker.
-- Masking only matches values of 8 characters or more.
+- Masking covers the password, a note value, and a card number, from 8 characters up. The username, card security code and expiry are never masked. The form refuses a password or note under 8 characters.
+- Without `VAULT_MASTER_KEY`, a save returns 503 "The vault is locked".
+- A fake account proves the fill and the mask, not a login. To prove a login reaches the secure area, the owner types the credentials the site itself publishes for testing.

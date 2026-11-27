@@ -8,6 +8,8 @@ The owner types a message and the agent answers in the same log, streaming as it
 - `chat-history` shows the same log after a reload.
 - `chat-reconnect` returns to "Connected" after the socket drops.
 - `chat-failure` shows "No answer: <reason>" when the model call fails.
+- `chat-outbox` shows a message typed while offline as a faded line and sends it on reconnect.
+- `chat-parts`: the log also holds "via Telegram" tags, inline images, approval cards, vault setup cards, and browser cards. [telegram-link.md](./telegram-link.md), [vault.md](./vault.md), and [browser.md](./browser.md) drive them.
 
 ## How to get to it (user POV)
 
@@ -32,6 +34,7 @@ Preconditions:
 - Every send calls the real model through AI Gateway and costs money. One short message per run is enough.
 - A message is added to the owner's permanent conversation, and nothing deletes it. Keep the text short and marked.
 - "Send" is disabled while the box is empty or holds only spaces. Shift+Enter adds a line and does not send.
-- An answer can take many seconds. Wait for "Thinking" to go and the text to stop changing. Do not use a fixed sleep.
+- An answer can take many seconds. "Thinking" goes as soon as the run has a live message, and a tool step shows no text at all. Wait until the assistant line stops changing and the composer's run is over. Do not use a fixed sleep.
+- An empty log shows "Say something to start."
 - The agent may call a memory tool on what you type. Do not state personal facts in a test message unless the journey is about memory.
-- Not driven yet under this skill.
+- Proved on 2026-11-27: `chat-send` locally and in production, `chat-history` locally.

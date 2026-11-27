@@ -13,37 +13,37 @@ Each step lands as small commits on `main` and ends in this order:
 
 A failed Prod check stops all other work. Roll back with `wrangler rollback` only when the step changed no stored data. Otherwise fix forward. A step sets its new secrets with `wrangler secret put` before it deploys.
 
-```
-S0 to S7                  done (S5 and S6 await the owner's review)
-S8 browser                 done, awaiting the owner's review
-  S8a worker, run_browser   done, review-gated
-  S8e no effects, browser card in chat   done, reviewed with S8a
-  S8b ref tools, computer actions   done
-  S8c vault autofill   done
-  S8d images   done, review-gated
-S9 sandbox                 next
-S10 activity page, README, deploy button   after S8 and S9
-```
+## Built
 
-S8 and S9 share `src/agent/modes.ts`, `src/agent/approvals/policy.ts`, `src/agent/db.ts`, and `scripts/guard.ts`. Each adds only its own entries there.
+The git history holds each step's design and production evidence.
+
+| Step | What it built | Review |
+| --- | --- | --- |
+| S0 to S4 | Scaffold and spikes, Pi in the `UserAgent` Durable Object with web chat, sign-in by email code, Telegram, memory slots and the Memory page, reminders and routines. | Done |
+| S5 | Approval gate, web and Telegram approval cards, audit rows. | The owner's review is open. |
+| S6 | Encrypted vault, setup form in web chat, link from Telegram, masking. | The owner's review is open. |
+| S7 | Exa search and fetch, Gmail, Calendar, and Contacts, with approval cards for email and calendar events. | Done |
+| S8a, S8e | Browser worker behind `run_browser`, a browser card in chat with live view, **Take over**, and **Stop**, and the worker's `request_approval`. | The owner checks a takeover and an approval card. |
+| S8b | Ref tools (`browser_snapshot`, `browser_act`, and others) and `computer_action`. | Done |
+| S8c | `fill_from_vault`, run one call at a time, and masked screenshots. | Done |
+| S8d | `capture_browser_image` to R2, `/artifacts/:id`, inline images in web chat, Telegram photos. | The owner checks images on Telegram and the web. |
+
+S9 sandbox is next. S10 activity page, README, and deploy button come after S9.
+
+S9 adds its own entries to `src/agent/modes.ts`, `src/agent/approvals/policy.ts`, `src/agent/db.ts`, and `scripts/guard.ts`.
 
 ## Decisions for the steps left
 
-Numbers match earlier commits. Rows for built decisions are gone.
+Numbers match earlier commits. The git history holds the decisions already built.
 
 | # | Decision | Why | Rejected |
 | --- | --- | --- | --- |
-| D8 | The worker uses `playwright_execute` with model-written code first, the ref tools second, and `computer_action` last, all over Kernel's HTTPS API. | Model-written code finishes a page in one call where fixed actions take several. | Fixed actions with a submit classifier in code. `@onkernel/browser-loop`, which needs Node and `sharp`. |
 | D9 | Vault values never enter the sandbox. Sandbox code sends the handle in a request header. The outbound Worker swaps in the value only for an origin on the allowlist, and runs `mask()` over the headers and body of that response. | A host that echoes headers would otherwise put the value in stdout, `/workspace`, and the R2 backup. | Secrets as sandbox environment variables. |
 | D10 | A new sandbox host is approved through the gated tool `sandbox_allow_host`. Egress to an unknown host fails fast with 403. | One approval mechanism. | Holding the request open until the owner answers. |
 | D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2. | Container snapshots expire after 30 days and never pick up a new image. | Snapshots as the only durable layer. |
-| D12 | A handle becomes a value in two sinks only: browser `fill_from_vault` and the sandbox header swap. `openSecret(name, sink)` in `src/agent/vault/` is the only decrypt-for-use function. `scripts/guard.ts` allows only those two callers plus the localhost dev tool. | A handle substituted into any argument would let an injected `send_email` carry a secret out. | Substituting `{{vault:name}}` in every tool argument. |
+| D12 | A handle becomes a value in two sinks only: browser `fill_from_vault` (built) and the sandbox header swap. `openSecret(name, sink)` in `src/agent/vault/` is the only decrypt-for-use function. `scripts/guard.ts` allows only those two callers plus the localhost dev tool. | A handle substituted into any argument would let an injected `send_email` carry a secret out. | Substituting `{{vault:name}}` in every tool argument. |
 | D13 | The allowlist is the approval. `fill_from_vault` is `"audit"` in `POLICY`. The sandbox header swap is no tool call, so the outbound Worker writes its own `audit` row. | The approval hash covers `{tool, args}`, and the session id changes each task, so every login would need a tap and routines would stall. | Approving each use. Remembered approvals per secret and origin. |
 | D14 | One allowlist per secret: a sorted list of exact `https` origins, no wildcards. The browser compares the origin of the frame that receives the value. The sandbox compares the request origin. | One rule for both sinks. A cross-origin iframe on an allowlisted page must not get the value. | Host suffix matching. Separate lists per sink. |
-| D27 | `fill_from_vault` runs inside `playwright.execute` scripts: classify the form, check the frame origin, tag the inputs, write from the frame. Browsers have no telemetry. | The origin check and the write happen in one frame. Kernel stores script text only with telemetry on. | A CDP socket from the server, which pins the Durable Object. Kernel's vault `fill` API, which keeps a second copy and has no destination allowlist. |
-| D28 | The worker calls `request_approval` before a purchase, a message to another person, a destructive change, or another consequential action. It is `"approve"` in `POLICY`, so the gate, cards, expiry, and audit apply. | Model-written code cannot be classified in code, so the prompt carries the rule. | A submit classifier with a server-read preview. Passing authorization as text through the coordinator, with no tap and no audit row. |
-| D29 | Routine steps need no tap: a search, a vault login, a form that changes nothing outside the task. | D13 already lets a routine log in unattended. | A tap for every form submit. |
-| D30 | The model never sees a Kernel live view URL. Web chat mints a `control` URL with a 10-minute lifetime when a card opens its view, after it checks the owner's session. | A live view URL cannot be revoked, so it is a credential. | Returning the URL to the coordinator. |
 
 New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a new entry in `MIGRATIONS`.
 
@@ -65,7 +65,6 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - The chat socket carries whole-list frames, `approvals` and `setups`, pushed by `UserAgent.#broadcast` when the rows change. The log renders them below the messages.
 - The web app has no React effect hooks (SPEC). `web/src/store.ts` has `store`, `query`, and `clock`. `web/src/chat-store.ts` owns the chat socket. `scripts/guard.ts` refuses the hooks.
 - The chat socket also carries a `browser` frame of `BrowserCard`s. `web/src/viewer.ts` is the viewer state machine, and `web/src/live-view.ts` holds its store and DOM actions.
-- Cloudflare defers code updates for an active Durable Object by default. After the S8e deploy, the Worker ran the new code while `UserAgent` still ran S8a for over 9 minutes, so the chat socket sent no `browser` frame. That also explains the 500 on the first `GET /api/browser` after S8a. `wrangler.jsonc` sets `code_update_strategy` to `immediate`. The objects survive a reset at any point.
 - `dev_risky_echo` and `dev_vault_echo` exist only when `BETTER_AUTH_URL` is on `localhost`.
 
 **Tests**
@@ -82,74 +81,19 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - `wrangler tail` drops `tool-timing` lines from Durable Object work outside a request. Read Perf numbers from Workers Logs, in the Worker's Observability tab.
 
 **Kernel**
+- `src/integrations/kernel.ts` is the only Kernel client. Fixed scripts live in `src/integrations/kernel-scripts.ts` and run through `deps.browsers.script`.
 - A failed script returns HTTP 200 with `success: false`, `error`, and `stderr`.
-- Refs from `page.ariaSnapshot({ mode: "ai" })` look like `f1e7` and resolve with `page.locator("aria-ref=f1e7")`. A ref to a replaced node waits its full timeout and fails. A tool that takes a ref uses a short timeout and turns the failure into "snapshot again".
-- The worker's model must come from the coordinator's provider. An unknown model id settles the worker `unanswered`.
-- **Stop** cancels every pending approval in the worker's conversation, aborts the worker, and deletes its browsers.
-- The live view loads in an iframe on our origin with `allow="autoplay; clipboard-read; clipboard-write"`. Our Worker sends no CSP. In production, `KERNEL_CONNECTED` arrived at 3,824 ms with capabilities `["setReadOnly"]` and `KERNEL_PLAYING` at 5,686 ms (one sample). `KERNEL_SET_READ_ONLY` was acknowledged with `KERNEL_READ_ONLY_CHANGED`. Messages come from `https://prod-iad-<host>.kernel.sh:8443`. Kernel finds the parent origin from `document.referrer`, so never send `Referrer-Policy: no-referrer`.
-- `playwright_execute` baseline, a script that returns `1`, production: 1,821 ms cold, 248 to 269 ms warm. "The S8a baseline's maximum" means 1,821 ms cold and 269 ms warm.
-- Production timings: create 409 ms, `goto` and title 2,111 ms, `ariaSnapshot` 371 to 401 ms, delete 260 ms.
-- Sandbox under `wrangler dev`: cold start and first exec 483 to 499 ms, warm exec 55 to 62 ms.
+- `wrangler dev` on the development machine cannot reach Kernel's browser hosts, so browser checks run in production.
 
 ## Steps
 
 Unit tests run on workerd with Pi's faux model and assert what an owner could observe.
 
-### S5 to S7 (done)
-
-S5 approvals and S6 vault await the owner's review. What S8 and S9 build on from S6:
+### What S9 uses from S6
 
 - `openSecret(name, { kind: "browser" | "sandbox", origin })` in `src/agent/vault/vault.ts` returns the payload, or refuses an origin off the allowlist. The guard allows it only in `src/agent/vault/`, `src/agent/tools/dev.ts`, and `src/agent/tools/browser-worker.ts`. S9 adds one caller.
 - `maskExtension` in `src/agent/vault/hooks.ts` masks the output of every registered tool. The sandbox outbound Worker runs outside the Durable Object and builds its own mask with `compileMask`.
 - Handles are `{{vault:name}}`, with names matching `NAME_PATTERN` in `src/agent/vault/parse.ts`. `canonicalOrigin` there is the D14 origin rule.
-
-### S8. Browser
-
-```
-owner ─ chat or routine conversation (coordinator)
-          └─ run_browser({ message, taskId? })         parks until the worker settles
-               └─ worker conversation, mode "browser"  one per taskId
-                    ├─ manage_browsers, playwright_execute, browser_*, computer_action
-                    ├─ vault_list, fill_from_vault
-                    ├─ capture_browser_image ─> R2 ─> /artifacts/:id
-                    ├─ request_approval ─> approval gate ─> owner
-                    └─ complete_browser_task({ status, message, images })
-web chat ─ browser card ─ live view iframe (watch, take over, full screen, stop)
-```
-
-Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. Built in S8d: `capture_browser_image`.
-
-#### S8a. Worker, `run_browser`, Kernel session (done, review-gated)
-
-Proved in production on 2026-11-27. `src/integrations/kernel.ts` is the only Kernel client. `src/agent/browser/` holds the task and session rows and both prompts. `src/agent/tools/run-browser.ts` is the coordinator's tool. `src/agent/tools/browser-worker.ts` holds the worker tools, and S8b and S8c add theirs to `browserWorkerTools` and `MODES.browser`.
-
-- [ ] Review: the owner checks the S8e browser card, a takeover, and the `request_approval` card in production before S8b starts.
-
-#### S8e. No effects, then the browser card in chat (done, review-gated with S8a)
-
-Proved in production on 2026-11-27. The chat socket's `browser` frame lists cards. A card opens its view once its browser is open or its task starts waiting. Watch to `KERNEL_PLAYING` took 4.1 to 7.2 s over 6 samples, and the mint is 0.3 to 1.0 s of that. Take over toggles read-only in place, and key presses reached a remote form field. A waiting task's card survives a reload, and **Stop** closes its browser. S8b and S8c add no card work.
-
-#### S8b. Ref tools and computer actions (done)
-
-Proved in production on 2026-11-27. A task barred from `playwright_execute` finished with `browser_snapshot` and `browser_act`, both in Workers Logs. `browser_act` with one click took 324 to 384 ms over 6 samples, against a limit of 1,538 ms. A `computer_action` screenshot reached the model as an image.
-
-- The ref tools run fixed scripts from `src/integrations/kernel-scripts.ts`, picked by name through `deps.browsers.script`. Each takes a fresh snapshot before it resolves a ref, so a ref from the last snapshot works in the next call.
-- `captureScreenshot` in `browser-worker.ts` is the only screenshot path. S8c wraps it in the mask. Screenshots are not resized.
-
-#### S8c. Vault autofill and screenshot masking (done)
-
-Proved in production on 2026-11-27. The owner saved a login for `https://the-internet.herokuapp.com` from the web chat form, and the worker filled its username and password with no approval card. A screenshot after the fill showed both fields covered. A warm `fill_from_vault` took 484 to 583 ms over 27 samples, against a limit of 1,076 ms. Six fills sent in one tool round ran one at a time, and all six filled.
-
-- `fill_from_vault` is a probe script, then `openSecret` for the probed frame origin, then a fill script that checks the frame and `self.origin` again. It runs as a sequential tool, because the page has one focus and a second probe would retag the first call's fields.
-- Every screenshot runs between the `maskAdd` and `maskRemove` scripts. Snapshots drop the values of tagged fields.
-
-#### S8d. Browser images (done, review-gated)
-
-Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83), a viewport (1920×1080), a full page (JPEG, 1905×8095), and an infobox element (PNG, 310×1101) showed inline, and `/artifacts/:id` returned 401 without a session. A viewport capture took 1,057 to 1,099 ms warm and 2,666 ms cold over 6 samples, against a limit of 5,463 ms. From Telegram the same day, the owner asked for the full article and got it as one photo, and the reply showed inline in web chat (JPEG, 1905×8095).
-
-- `capture_browser_image` writes `browser-images/{id}` in R2 under a memoized id, then upserts its `browser_images` row. The fixed `image` script takes the full page, an element, or the picture under a ref with `context.request.get`. Screenshots run under the reference-counted vault mask, so parallel captures stay masked.
-- `run_browser` lists images as `![label](/artifacts/id)`. The reply task sends Telegram text without them, then one photo or media group from R2. Web chat renders them inline.
-- [ ] Review: the owner checks images on Telegram and the web before S10.
 
 ### S9. Sandbox
 
@@ -173,15 +117,15 @@ Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83),
 1. **The allowlist as the approval (D13).** The other choice is a tap for every login, which stops unattended routines. Reversible in the S6 review.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Recommendation: accept it and keep the risk rule in `policy.ts` for later channels.
 3. **Gmail label changes and calendar edits.** Both need the `gmail.modify` scope or more and a relink. Recommendation: decide after a week of use.
-4. **Model-decided approvals (D8, D28).** The worker's prompt decides when to call `request_approval`, so a page that tricks the worker can make it act without asking. Accepted on 2026-11-27. The fallback is a code-level submit guard.
+4. **Model-decided approvals.** The worker's prompt decides when to call `request_approval`, so a page that tricks the worker can make it act without asking. Accepted on 2026-11-27. The fallback is a code-level submit guard.
 5. **Messages during a browser task.** A message waits until the worker settles, and **Stop** on the card ends a task. The other choice returns from `run_browser` at once and delivers the result as a new input, which needs a second path for routines. Recommendation: keep the parked call and measure task lengths.
-6. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. Recommendation: try a smaller model once S8b works.
+6. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. Recommendation: try a smaller model.
 
 ## Unproven
 
 - That an unverified OAuth app keeps its refresh token past 7 days with restricted Gmail scopes. Production is in Testing status, so the owner relinks every 7 days.
 - That Exa's `/contents` cannot carry text out. The `audit` row records it and nothing blocks it.
-- That the worker calls `request_approval` before every consequential action. Nothing in code checks it (D28).
+- That the worker calls `request_approval` before every consequential action. Nothing in code checks it.
 - That an open live view survives its URL's 10-minute lifetime.
 - That a ref still names the same element after the page changes between two calls. Each ref tool takes a new snapshot first, and a changed page renumbers refs.
 - That a full-viewport screenshot stays under the model provider's image limit. Screenshots are not resized.
@@ -189,9 +133,8 @@ Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83),
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task.
 - That the mask stops a value that model-written code reads and re-encodes.
 - That a Telegram reply delivers 2 to 4 browser images as one media group. Unit tests cover the upload. Production has sent one photo only.
-- That `wrangler dev` on this machine can reach Kernel's browser hosts. Kernel's API answers, but every script there timed out at 30 to 35 s on 2026-11-27, so S8c and S8d were proved in production only.
 - That a filled login reaches the secure area and the saved profile opens it in a new task. The owner tested S8c with a fake account, so the site refused the login.
-- That Kernel's audit log does not keep the `code` body of a `playwright.execute` request (D27).
+- That Kernel's audit log does not keep the `code` body of a `playwright.execute` request.
 - That `update_id` alone is a safe dedupe key. Telegram picks a random next id after a week with no updates.
 - That an approval message hit by a Telegram 429 reaches the owner. The gate records `failed` and does not retry. S10 should retry it.
 - One-click deploy with a container (S10).

@@ -47,11 +47,11 @@ Use whichever browser tool the session has. Find elements by the handles below, 
 | text "Sign in with your email. We send you a code." | The sign-in page. Its only input has `type="email"`. |
 | button "Send code", then button "Sign in" | The two sign-in steps. The code input has `autocomplete="one-time-code"`. |
 | heading "Agent" | You are signed in. |
-| buttons "Chat" and "Memory" | The two pages. |
+| buttons "Chat", "Memory", "Vault" and "Settings" | The four tabs. Settings holds heading "Google" and button "Link Google". |
 | textbox "Message", button "Send" | The chat composer. |
-| status "Connected", "Connecting" or "Offline, retrying" | The chat socket. |
+| text "Connected", "Connecting" or "Offline, retrying" in the header | The chat socket. A plain `span.status` with no ARIA role, so find it by text. |
 | headings "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", "Routines" | The four Memory sections. |
-| textbox "A fact or preference", button "Add" | Adds a profile fact. |
+| textbox with placeholder "A fact or preference", button "Add" | Adds a profile fact. "Add" stays disabled while the box is blank. |
 | button "Link Telegram", text "Telegram linked" | The Telegram link state. |
 
 Rules that hold for every journey:
@@ -61,6 +61,9 @@ Rules that hold for every journey:
 - The chat log stays in the accessibility tree while the Memory page shows. Do not read a chat message as Memory content.
 - Read stored state from the signed-in page, for example `await fetch('/api/memory').then(r => r.json())`. It is the same read the Memory page makes.
 - Mark everything a run creates with the `MARKER` that `verify.sh run-dir` prints, so Cleanup can find it.
+- Find an element again before each click. Pages that poll, such as Memory every 5 s, replace their nodes, and old refs go stale.
+- Keep each `javascript_tool` call under 45 s. To wait longer, run several shorter calls.
+- Front the tab with `tabs_select` before a screenshot or a click by coordinate.
 
 ## Evidence
 
@@ -85,6 +88,9 @@ Proof standards:
 - Take the owner's path through the page. A `fetch` that writes (`PUT`, `POST`, `DELETE`) is not proof of a UI feature. Use `fetch` to read back only.
 - Capture the action and the state it left. A final screen alone is not proof.
 - A journey that cannot run reports the failure and the missing precondition. Never shorten a journey to make it pass, and never report an entry point you skipped as verified through another one.
+- Prove each channel the change touches where the owner sees it. A path only the owner can drive, such as a Telegram send, is unproven until they do it. Name it in the report with the one action they must take.
+- For a URL that can carry a token, such as a live view, print only `new URL(u).origin`. Never print the full URL, even after a regex redaction.
+- Perf: start `bunx wrangler tail --format json` before the action, and restart it after each deploy. When it misses Durable Object lines, read Workers Logs in the Worker's Observability tab. Report the first call on a new resource apart from the warm calls, and compare each with the matching baseline.
 - `test/worker.ts` swaps the model for a scripted one. That is for `bun run test` only. A run under this skill talks to the real model through AI Gateway.
 
 ## Cleanup
@@ -98,7 +104,10 @@ Run Cleanup after a failed attempt too.
 
 ## Production
 
-The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev`. Drive it only after the push to `main` has deployed. Check that the CI run for your commit is green first, with `gh run list --branch main --limit 1`.
+The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev`. Drive it only after your commit is live:
+
+1. Wait until the CI run for `git rev-parse HEAD` has finished with conclusion `success`, deploy job included: `gh run list --commit <sha> --json status,conclusion`. `gh run watch` can return after the check job, before the deploy.
+2. Prove the new code answers before you drive anything. Look for a string, handle or socket frame that only the new code produces.
 
 - There is nothing to launch and nothing to stop.
 - Doctor: `verify.sh doctor https://pi-durable-personal-agent.prohungnguyenminh.workers.dev`. If `curl` fails on a local TLS error, open `/health` in the browser and read the page. Do not hand the check to the owner.
@@ -118,10 +127,10 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
-2026-11-27, commit `7a57a4b`. Local: chat, Telegram link code and expiry, Personal Info draft, profile add and delete, vault add and delete, and the browser card with a real Kernel browser. Production: the browser card (watch, takeover with key presses, full screen, Stop on a waiting and on a running task, phone width), then cleanup.
+2026-11-27, commit `c5d67fe`, production: doctor, memory `profile-add` and `profile-delete`, chat, and a reminder created, fired and deleted. Earlier the same day: browser tasks and images from web chat, and one Telegram photo, in [features/browser.md](features/browser.md).
 
-Earlier, commit `c78812c`: [features/vault.md](features/vault.md) `vault-setup` and `vault-mask`, local and production.
+Earlier, commit `7a57a4b`, local: chat, Telegram link code and expiry, Personal Info draft, profile add and delete, vault add and delete, and the browser card. Production: the browser card with watch, takeover, full screen and Stop.
 
-The browser pane's `type` action inserts text without key events, so it does not reach a Kernel live view. Use `key` presses inside the view. A Durable Object can run the previous code after a deploy unless `code_update_strategy` is `immediate`. Check that a socket gets the frames the new code sends.
+The browser pane's `type` action inserts text without key events, so it does not reach a Kernel live view. Use `key` presses inside the view.
 
-Not yet run by anyone following this skill: a sign-in from a signed-out browser, workstreams, reminders, and touch input in a takeover on a phone.
+Not yet run by anyone following this skill: a sign-in from a signed-out browser, workstreams, a Telegram media group of 2 to 4 images, a vault login that reaches a secure area, and touch input in a takeover on a phone.
