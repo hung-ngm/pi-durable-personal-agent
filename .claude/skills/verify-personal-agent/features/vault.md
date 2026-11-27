@@ -6,14 +6,14 @@ The owner keeps logins, cards and notes in the vault. The agent sees each one on
 
 - `vault-setup`: the agent asks for a secret, a form card shows in web chat, and saving it posts a "Saved as" note.
 - `vault-mask`: a stored value typed into chat is shown and stored as its handle.
-- `vault-page`: the Vault tab lists, adds and deletes secrets.
+- `vault-page`: the Vault page lists, adds and deletes secrets.
 - `vault-dismiss`: "Dismiss" on the card closes the request and posts "Dismissed the request for {{vault:…}}".
 - `vault-telegram`: from Telegram, the agent sends a `/vault?setup=<id>` link that opens the form under "Requested by the agent", or shows "This request is already closed.".
 - `vault-fill`: the browser worker fills a saved login with `fill_from_vault`, one call at a time, and every screenshot covers the filled and password fields.
 
 ## How to get to it (user POV)
 
-Ask in web chat to save a login, or open the Vault tab. From Telegram, the agent replies with a `/vault?setup=<id>` link that opens the same form.
+Ask in web chat to save a login, or open the Vault page. From Telegram, the agent replies with a `/vault?setup=<id>` link that opens the same form.
 
 ## Driving it with the browser
 
@@ -26,7 +26,7 @@ Preconditions: signed in, `GET /api/vault` read before the run, a handle name th
 5. Reload. Result: no form, the "Saved as" note stays.
 6. Local only: search `.wrangler/state` and the dev log for the test value. Result: no match.
 7. Fill, production only: save a login for `https://the-internet.herokuapp.com/login`, then ask the agent to log in there with it and capture a viewport image. Result: the image shows the username and password fields covered.
-8. Cleanup: "Delete" on the Vault tab, then `GET /api/vault` no longer lists it.
+8. Cleanup: "Delete" on the Vault page, then `GET /api/vault` no longer lists it.
 
 ## Gotchas
 

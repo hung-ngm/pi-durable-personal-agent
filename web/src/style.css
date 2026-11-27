@@ -9,8 +9,6 @@
 	font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 	font-size: 16px;
 	line-height: 1.5;
-	color: var(--fg);
-	background: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
 	:root {
@@ -30,12 +28,8 @@ body {
 	margin: 0;
 }
 @layer base {
-	body {
-		color: inherit;
-		background: transparent;
-	}
-	p,
-	pre {
+	p:where(:not([data-slot])),
+	pre:where(:not([data-slot])) {
 		margin: 1em 0;
 	}
 	h3,
@@ -55,7 +49,7 @@ body {
 	:is(ul, ol) :is(ul, ol) ul {
 		list-style-type: square;
 	}
-	a {
+	a:where(:not([data-slot])) {
 		text-decoration: underline;
 	}
 	code,
@@ -68,42 +62,6 @@ body {
 	option {
 		padding: 0 2px 1px;
 	}
-}
-.app {
-	display: flex;
-	flex-direction: column;
-	height: 100dvh;
-	max-width: 760px;
-	margin: 0 auto;
-	padding: 0 16px;
-}
-header {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	padding: 14px 0;
-	border-bottom: 1px solid var(--line);
-}
-header h1 {
-	font-size: 15px;
-	font-weight: 600;
-	margin: 0;
-}
-.status {
-	font-size: 13px;
-	color: var(--muted);
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-.dot {
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--muted);
-}
-.dot.open {
-	background: #16a34a;
 }
 .log-frame {
 	flex: 1;
@@ -185,14 +143,14 @@ header h1 {
 	color: var(--muted);
 	font-size: 14px;
 }
-form {
+.composer {
 	display: flex;
 	gap: 8px;
 	padding: 12px 0 16px;
 	border-top: 1px solid var(--line);
 }
-textarea,
-input {
+textarea:where(:not([data-slot])),
+input:where(:not([data-slot], [data-input-otp])) {
 	flex: 1;
 	font: inherit;
 	color: inherit;
@@ -202,7 +160,7 @@ input {
 	padding: 10px 12px;
 	resize: none;
 }
-button {
+button:where(:not([data-slot])) {
 	font: inherit;
 	border: 0;
 	border-radius: 12px;
@@ -211,34 +169,9 @@ button {
 	color: var(--user-fg);
 	cursor: pointer;
 }
-button:disabled {
+button:where(:not([data-slot])):disabled {
 	opacity: 0.4;
 	cursor: default;
-}
-.gate {
-	margin: auto;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	width: min(360px, 100%);
-}
-.gate p {
-	margin: 0;
-	color: var(--muted);
-	font-size: 14px;
-}
-.gate .error {
-	color: var(--danger);
-}
-
-header {
-	gap: 12px;
-}
-header h1 {
-	margin-right: auto;
-}
-.status a {
-	color: inherit;
 }
 button.quiet {
 	background: transparent;
@@ -252,29 +185,9 @@ button.quiet {
 	opacity: 0.6;
 	margin-top: 2px;
 }
-.gate {
-	border-top: 0;
-}
-.gate button {
-	padding: 10px 18px;
-}
-form[hidden],
+.composer[hidden],
 .log-frame[hidden] {
 	display: none;
-}
-nav {
-	display: flex;
-	gap: 4px;
-}
-button.tab {
-	background: transparent;
-	color: var(--muted);
-	padding: 6px 10px;
-	font-size: 13px;
-}
-button.tab.active {
-	color: var(--fg);
-	background: var(--line);
 }
 .page {
 	flex: 1;

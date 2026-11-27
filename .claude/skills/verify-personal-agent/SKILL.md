@@ -44,15 +44,15 @@ Use whichever browser tool the session has. Find elements by the handles below, 
 
 | Handle | What it is |
 |---|---|
-| text "Sign in with your email. We send you a code." | The sign-in page. Its only input has `type="email"`. |
-| button "Send code", then button "Sign in" | The two sign-in steps. The code input has `autocomplete="one-time-code"`. |
+| text "Sign in with your email. We send you a code." | The sign-in page. Its only input is the textbox "Email", with `type="email"`. |
+| button "Send code", then button "Sign in" | The two sign-in steps. The code input is the textbox "Code", with `autocomplete="one-time-code"`. |
 | heading "Agent" | You are signed in. |
-| buttons "Chat", "Memory", "Vault" and "Settings" | The four tabs. Settings holds heading "Google" and button "Link Google". |
+| links "Chat", "Memory", "Vault" and "Settings" in the navigation "Pages" | The four pages, at `/`, `/memory`, `/vault` and `/settings`. The current one has `aria-current="page"`. Settings holds heading "Google", button "Link Google", and the Telegram card. |
 | textbox "Message", button "Send" | The chat composer. |
-| text "Connected", "Connecting" or "Offline, retrying" in the header | The chat socket. A plain `span.status` with no ARIA role, so find it by text. |
+| text "Connected", "Connecting" or "Offline, retrying" in the header | The chat socket. A badge `span` with no ARIA role, so find it by text. |
 | headings "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", "Routines" | The four Memory sections. |
 | textbox with placeholder "A fact or preference", button "Add" | Adds a profile fact. "Add" stays disabled while the box is blank. |
-| button "Link Telegram", text "Telegram linked" | The Telegram link state. |
+| button "Link Telegram", text "Telegram linked" | The Telegram link state, in the Telegram card on Settings. |
 
 Rules that hold for every journey:
 

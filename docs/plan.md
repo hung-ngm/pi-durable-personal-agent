@@ -51,7 +51,8 @@ web/
       utils.ts             cn()
       store.ts             store, query, useQuery, clock
       http.ts              sendJson(), the one JSON fetch helper
-      router.ts            path store, navigate(), Link
+      router.tsx           path store, parseRoute(), navigate(), Link
+      me.ts                the /api/me query
     shell/header.tsx
     sign-in/page.tsx
     chat/                  page, thread, rows, markdown, composer, approval, store
@@ -65,7 +66,7 @@ There is no `ai-elements` folder. The shadcn AI Elements are compositions of `co
 
 | Today in `web/src` | After U6 | shadcn parts |
 | --- | --- | --- |
-| `app.tsx` header and tabs | `app.tsx`, `shell/header.tsx`, `lib/router.ts` | `button` as links, `badge` |
+| `app.tsx` header and tabs | `app.tsx`, `shell/header.tsx`, `lib/router.tsx` | `button` as links, `badge` |
 | `app.tsx` `SignIn` | `sign-in/page.tsx` | `card`, `field`, `input`, `input-otp`, `button` |
 | `app.tsx` `TelegramLink` | `settings/telegram.tsx` | `card`, `button` |
 | `app.tsx` composer | `chat/composer.tsx` | Prompt Input pattern: `input-group` |
@@ -125,10 +126,13 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - `lib/store.ts` has `store`, `query`, `useQuery`, and `clock`. `chat/store.ts` owns the chat socket and the `ConversationTranscript`. `browser/viewer.ts` is the live-view state machine, and `browser/live-view.ts` holds its store and DOM actions.
 - The Worker serves `dist/web` with `not_found_handling: "single-page-application"`, so `/memory`, `/vault`, and `/settings` load the app. The vault setup link is `/vault?setup=<id>`. Google linking returns to `/settings`, with `?error=<code>` on failure.
 - Run the CLI as `bunx shadcn@4.23.1`. `bunx --bun shadcn` fails under Bun 1.4.4, whose `undici` has no `EnvHttpProxyAgent`. `init` cannot detect the app in `web/`, so `components.json` was written by hand. `add` writes `cn` imports from the `cn` package, not from `@web/lib/utils`.
+- `biome.json` turns off `a11y/useSemanticElements` for `web/src/components/ui`, because shadcn puts `role="group"` and `role="separator"` on `div`s. `label.tsx` names `htmlFor` and `children` so `noLabelWithoutControl` sees them.
+- A `Button` with `render={<a />}` and `nativeButton={false}` gets `role="button"` from Base UI. `Link` sets `role="link"`, which overrides it.
 - Copied shadcn files compile under the strict `web/tsconfig.json`, including `exactOptionalPropertyTypes`. When `bunx shadcn@4.23.1 add <name>` writes a file that fails `bun run check`, make the smallest edit that passes and keep it. A later `shadcn add --overwrite` needs the same edit, and `git diff` shows it.
 - The shadcn skill lives in `.claude/skills/shadcn`. It loads in projects with a `components.json`. `skills-lock.json` pins its source commit.
-- Tests render components with `renderToStaticMarkup` inside the Workers pool, as `test/markdown.test.ts` does. There is no DOM test runner.
-- `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: body colour and background, `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility. The block sits below Tailwind's utilities, so a utility class on a shadcn component still wins, but an element with no utility for that property, such as a `p` with no margin class, gets the old default. U6 deletes the block with the rest of `style.css`.
+- Tests render components with `renderToStaticMarkup` inside the Workers pool, as `test/markdown.test.ts` does. There is no DOM test runner. A test whose imports touch DOM globals, such as `location` or `WebSocket`, lives in `test/web/`. The root `tsconfig.json` excludes that folder and `web/tsconfig.json` includes it, so it typechecks with the DOM library. `react-dom/server` prints some attribute names in camel case, such as `autoComplete`, so match attributes without case.
+- `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The `p`, `pre` and `a` rules skip elements with `data-slot`, which every shadcn component sets. The body colour and background come from the shadcn tokens. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility.
+- The rest of `style.css` is unlayered, so it beats every Tailwind utility. Its `button`, `input` and `textarea` rules use `:where(:not([data-slot]))`, which keeps their specificity and leaves shadcn components alone. The composer's rules hang on the class `composer`, not on `form`. A U step that adds a shadcn component where an old element rule or class still matches must scope that rule the same way. U6 deletes the file.
 - `scripts/guard.ts` fails when a file in `LEGACY_UI` stops rendering a raw element, so each U step removes its files from the list in the commit that rebuilds them.
 - `.claude/skills/verify-personal-agent` finds elements by visible handle: button and textbox names, the heading "Agent", and the connection text. A step that changes a handle updates that skill in the same commit.
 - References: OpenInstinct at `refs/OpenInstinct` (MIT) for layout, tokens, and test style. The shadcn chatbot template at `github.com/shadcn-ui/chatbot-template` for the Chat pattern. OpenInstinct's `web/components/ai-elements` is the older Vercel AI SDK Elements set (Apache-2.0). Do not copy from it.
@@ -163,19 +167,12 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U2. Routes, header, and sign-in
 
-- [ ] Depends on: U1.
-- [ ] Files: `web/src/app.tsx`, `web/src/lib/router.ts`, `web/src/shell/header.tsx`, `web/src/sign-in/page.tsx`, `web/src/settings/page.tsx`, `web/src/settings/telegram.tsx`, `web/src/components/ui/` (`button`, `card`, `field`, `label`, `input`, `input-otp`, `badge`, `separator`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `.claude/skills/verify-personal-agent/`, a new `test/web-shell.test.ts`.
-- [ ] Change: the D26 router with the routes `/`, `/memory`, `/vault`, and `/settings`. An unknown path shows the chat. The header holds the heading "Agent", one `Link` per page with `aria-current="page"` on the current one, and a `Badge` with "Connected", "Connecting", or "Offline, retrying". **Link Telegram** moves from the header to a Telegram card on Settings. Sign-in is a `Card` with a `Field` and `Input` for the email, then `InputOTP` with six slots and `autoComplete="one-time-code"`. Delete the matching rules from `style.css`.
-- [ ] Result: each page opens at its own URL, the back button returns to the page before it, and a reload keeps the page.
-- [ ] Unit: the route parser maps `/vault?setup=abc` to the vault page with that setup id, and maps an unknown path to the chat. A static render of the header marks the current page. A static render of sign-in shows **Send code**, then **Sign in** with the one-time-code input.
-- [ ] Live: sign in from a fresh browser profile. Open `/memory` by URL. Go to Vault, press the back button, and land on Memory. Link Telegram from Settings and see the code. At 375 px wide, `document.documentElement.scrollWidth` is at most 375 on every page. Take light and dark screenshots of sign-in and the header.
-- [ ] Prod: the Live check, plus linking Telegram end to end from Settings.
-- [ ] Perf: fails if JS passes 110 kB gzipped.
+- [x] Done. `lib/router.tsx` holds the D26 path store, `parseRoute()`, `navigate()` and `Link`. `shell/header.tsx` has the heading "Agent", the page links and the socket `Badge`. `sign-in/page.tsx` is a `Card` with an email `Field`, then a six-slot `InputOTP`. **Link Telegram** sits in a Telegram card on Settings. The composer moved to `chat/page.tsx`, which stays in `LEGACY_UI` until U3. Bundle: JS 97.3 kB gzipped, CSS 8.4 kB gzipped.
 
 ### U3. Chat thread and composer
 
 - [ ] Depends on: U2.
-- [ ] Files: `web/src/chat/` (`page.tsx`, `thread.tsx`, `rows.ts`, `markdown.tsx`, `composer.tsx`), `web/src/components/ui/` (`message-scroller`, `message`, `bubble`, `marker`, `input-group`, `alert`, `spinner`), `package.json` (`@shadcn/react@0.3.1`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `test/markdown.test.ts`, a new `test/chat-thread.test.ts`.
+- [ ] Files: `web/src/chat/` (`page.tsx`, `thread.tsx`, `rows.ts`, `markdown.tsx`, `composer.tsx`), `web/src/components/ui/` (`message-scroller`, `message`, `bubble`, `marker`, `input-group`, `alert`, `spinner`), `package.json` (`@shadcn/react@0.3.1`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `test/markdown.test.ts`, a new `test/web/chat-thread.test.ts`.
 - [ ] Change: the thread follows the shadcn Chat pattern under the three D21 rules. `MessageScrollerProvider` has `autoScroll`, and `MessageScrollerViewport` has `preserveScrollOnPrepend`. Each entry is a `MessageScrollerItem` with the entry id as its `messageId` and `scrollAnchor={false}`.
   - Messages are `Message` and `Bubble`, aligned to the end for the owner. "via Telegram" sits in the message footer.
   - The edge row sits in the viewport before the content. It is a `Marker` with "Start of conversation" when the first entry is loaded, and otherwise the load sentinel with a ghost **Load earlier** `Button`. The load trigger stays an IntersectionObserver in a ref callback.
@@ -201,7 +198,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 ### U4. Cards in the chat
 
 - [ ] Depends on: U3.
-- [ ] Files: `web/src/chat/approval.tsx`, `web/src/browser/card.tsx`, `web/src/vault/form.tsx`, `web/src/vault/setup-card.tsx`, `web/src/components/ui/` (`item`, `card`, `button-group`, `trace`, `collapsible`, `toggle-group`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), a new `test/chat-cards.test.ts`.
+- [ ] Files: `web/src/chat/approval.tsx`, `web/src/browser/card.tsx`, `web/src/vault/form.tsx`, `web/src/vault/setup-card.tsx`, `web/src/components/ui/` (`item`, `card`, `button-group`, `trace`, `collapsible`, `toggle-group`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), a new `test/web/chat-cards.test.ts`.
 - [ ] Change:
   - An approval follows the Confirmation pattern: an `Item` that names the tool, the arguments in a `pre`, the expiry note, and `ItemActions` with **Deny** and **Approve**.
   - A browser card is a `Card` with a Subagent-style header: a `TraceLine` whose status is `running` while the worker works and `pending` while it waits for the owner. The domains and the timer go in the description. The buttons go in a `ButtonGroup`, and a failed stop is an `Alert`. The iframe, `viewer.ts`, and `live-view.ts` keep their behavior.
@@ -215,7 +212,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 ### U5. Memory, Vault, and Settings pages
 
 - [ ] Depends on: U2. The Vault page also needs U4's vault form.
-- [ ] Files: `web/src/memory/`, `web/src/vault/page.tsx`, `web/src/settings/`, `web/src/components/ui/` (`textarea`, `select`, `dialog`, `empty`, `alert`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `.claude/skills/verify-personal-agent/`, a new `test/pages.test.ts`.
+- [ ] Files: `web/src/memory/`, `web/src/vault/page.tsx`, `web/src/settings/`, `web/src/components/ui/` (`textarea`, `select`, `dialog`, `empty`, `alert`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), `.claude/skills/verify-personal-agent/`, a new `test/web/pages.test.ts`.
 - [ ] Change:
   - Memory keeps its four `h2` headings: "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", and "Routines". Personal Info is a `FieldGroup` in two columns from the `sm` breakpoint up. Facts, workstreams, and routines are `Item` lists with a `Badge` for status. A workstream edit uses `Select` and `Textarea`. An empty list is an `Empty`.
   - Vault lists secrets as `Item`s with **Delete**. **Add a secret** opens a `Dialog` holding the vault form. `/vault?setup=<id>` shows the request card at the top.

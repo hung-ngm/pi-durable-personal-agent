@@ -14,7 +14,7 @@ The owner types a message and the agent answers in the same log, streaming as it
 ## How to get to it (user POV)
 
 - Sign in. Chat is the first page.
-- Choose the "Chat" button from the Memory page.
+- Choose the "Chat" link from the Memory page.
 
 ## Driving it with the browser
 

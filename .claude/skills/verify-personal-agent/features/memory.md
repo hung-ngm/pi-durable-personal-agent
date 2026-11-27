@@ -15,7 +15,7 @@ The Memory page shows what the agent remembers about the owner in three editable
 
 ## How to get to it (user POV)
 
-- Choose the "Memory" button in the header.
+- Choose the "Memory" link in the header, or open `/memory`.
 - Tell the agent something about yourself in chat. It saves without asking, and the fact appears here within 5 seconds.
 
 ## Driving it with the browser

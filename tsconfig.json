@@ -21,5 +21,6 @@
 		"erasableSyntaxOnly": true,
 		"paths": { "@web/*": ["./web/src/*"] }
 	},
-	"include": ["src", "shared", "test"]
+	"include": ["src", "shared", "test"],
+	"exclude": ["test/web"]
 }

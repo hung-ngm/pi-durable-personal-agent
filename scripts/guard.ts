@@ -14,9 +14,9 @@ const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
 const LEGACY_UI = [
-	"web/src/app.tsx",
 	"web/src/browser/card.tsx",
 	"web/src/chat/markdown.tsx",
+	"web/src/chat/page.tsx",
 	"web/src/chat/thread.tsx",
 	"web/src/memory/page.tsx",
 	"web/src/settings/page.tsx",

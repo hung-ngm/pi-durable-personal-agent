@@ -22,7 +22,7 @@ Preconditions:
 
 - Signed in, status "Connected", and chat works (see [chat.md](./chat.md)).
 - `MARKER` from `verify.sh run-dir`.
-- For `routine-deliver`: production, and the header shows "Telegram linked".
+- For `routine-deliver`: production, and the Telegram card on Settings shows "Telegram linked".
 
 - **Create.** Send `Remind me in two minutes to check MARKER.` The agent answers that it set the reminder. Read `await fetch('/api/memory').then(r => r.json()).then(m => m.routines)` in the page. One routine has `MARKER` in its `title` or `instruction`, `status` "active", and a `nextRunAt` about two minutes ahead. Save its `id`.
 - **List.** Choose "Memory" and wait for the heading "Routines". A card shows "<title> · active", then "<instruction> · <next run time>".
