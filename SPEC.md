@@ -2,8 +2,6 @@
 
 An open-source personal agent that one person deploys on their own Cloudflare account. The owner talks to it over Telegram or web chat. It remembers the owner, runs scheduled work, uses a real browser and a Linux sandbox, and asks before anything risky. Secrets never reach the model. The agent runtime is Pi Durable 1.6.0.
 
-`refs/` (gitignored) holds reference repositories and docs. `refs/NOTES.md` lists the patterns taken from them.
-
 ## Stack
 
 Pin every version exactly.

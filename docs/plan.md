@@ -23,10 +23,10 @@ The git history holds each step's design and production evidence.
 | S5 | Approval gate, web and Telegram approval cards, audit rows. | The owner's review is open. |
 | S6 | Encrypted vault, setup form in web chat, link from Telegram, masking. | The owner's review is open. |
 | S7 | Exa search and fetch, Gmail, Calendar, and Contacts, with approval cards for email and calendar events. | Done |
-| S8a, S8e | Browser worker behind `run_browser`, a browser card in chat with live view, **Take over**, and **Stop**, and the worker's `request_approval`. | The owner checks a takeover and an approval card. |
+| S8a, S8e | Browser worker behind `run_browser`, a browser card in chat with live view, **Take over**, and **Stop**, and the worker's `request_approval`. | Reviewed 2026-11-27 |
 | S8b | Ref tools (`browser_snapshot`, `browser_act`, and others) and `computer_action`. | Done |
 | S8c | `fill_from_vault`, run one call at a time, and masked screenshots. | Done |
-| S8d | `capture_browser_image` to R2, `/artifacts/:id`, inline images in web chat, Telegram photos. | The owner checks images on Telegram and the web. |
+| S8d | `capture_browser_image` to R2, `/artifacts/:id`, inline images in web chat, Telegram photos. | Reviewed 2026-11-27. The owner ran browser tasks from Telegram. |
 
 S9 sandbox is next. S10 activity page, README, and deploy button come after S9.
 
@@ -117,15 +117,14 @@ Unit tests run on workerd with Pi's faux model and assert what an owner could ob
 1. **The allowlist as the approval (D13).** The other choice is a tap for every login, which stops unattended routines. Reversible in the S6 review.
 2. **What `send_message` can reach.** A bot can message only a user who started it, so on Telegram the only recipient is the owner. Recommendation: accept it and keep the risk rule in `policy.ts` for later channels.
 3. **Gmail label changes and calendar edits.** Both need the `gmail.modify` scope or more and a relink. Recommendation: decide after a week of use.
-4. **Model-decided approvals.** The worker's prompt decides when to call `request_approval`, so a page that tricks the worker can make it act without asking. Accepted on 2026-11-27. The fallback is a code-level submit guard.
-5. **Messages during a browser task.** A message waits until the worker settles, and **Stop** on the card ends a task. The other choice returns from `run_browser` at once and delivers the result as a new input, which needs a second path for routines. Recommendation: keep the parked call and measure task lengths.
-6. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. Recommendation: try a smaller model.
+4. **Messages during a browser task.** A message waits until the worker settles, and **Stop** on the card ends a task. The other choice returns from `run_browser` at once and delivers the result as a new input, which needs a second path for routines. Recommendation: keep the parked call and measure task lengths.
+5. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. Recommendation: try a smaller model.
 
 ## Unproven
 
 - That an unverified OAuth app keeps its refresh token past 7 days with restricted Gmail scopes. Production is in Testing status, so the owner relinks every 7 days.
 - That Exa's `/contents` cannot carry text out. The `audit` row records it and nothing blocks it.
-- That the worker calls `request_approval` before every consequential action. Nothing in code checks it.
+- That the worker calls `request_approval` before every consequential action. Nothing in code checks it. The owner accepted this risk on 2026-11-27, and the fallback is a code-level submit guard.
 - That an open live view survives its URL's 10-minute lifetime.
 - That a ref still names the same element after the page changes between two calls. Each ref tool takes a new snapshot first, and a changed page renumbers refs.
 - That a full-viewport screenshot stays under the model provider's image limit. Screenshots are not resized.
