@@ -1,0 +1,62 @@
+import { Button } from "@web/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
+import { sendJson } from "@web/lib/http";
+import { me, meWhileLinking } from "@web/lib/me";
+import { clock, useStore } from "@web/lib/store";
+import { useState } from "react";
+
+type LinkCode = { code: string; url: string; username: string; expiresAt: number };
+
+export function TelegramCard() {
+	const linked = useStore(me)?.telegramLinked === true;
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>Telegram</CardTitle>
+				<CardDescription>
+					{linked
+						? "Telegram linked"
+						: "Not linked. Link it to chat with the agent and get reminders in Telegram."}
+				</CardDescription>
+			</CardHeader>
+			{!linked && (
+				<CardContent>
+					<TelegramLink />
+				</CardContent>
+			)}
+		</Card>
+	);
+}
+
+function TelegramLink() {
+	const [link, setLink] = useState<LinkCode>();
+	const [error, setError] = useState<string>();
+	const expired = useStore(clock) > (link?.expiresAt ?? 0);
+	const start = async () => {
+		const reply = await sendJson<LinkCode>("POST", "/api/telegram/link-code");
+		setError(reply.ok ? undefined : `Could not make a link code (${reply.status}).`);
+		if (reply.ok && reply.body !== undefined) setLink(reply.body);
+	};
+	if (link === undefined || expired)
+		return (
+			<div className="flex flex-col items-start gap-2">
+				<Button onClick={start}>Link Telegram</Button>
+				{error !== undefined && <p className="m-0 text-sm text-destructive">{error}</p>}
+			</div>
+		);
+	return <LinkCodeShown link={link} />;
+}
+
+function LinkCodeShown({ link }: { link: LinkCode }) {
+	useStore(meWhileLinking);
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<Button nativeButton={false} render={<a href={link.url} target="_blank" rel="noreferrer" />}>
+				Open @{link.username}
+			</Button>
+			<span className="text-sm text-muted-foreground">
+				or send <code>/start {link.code}</code>
+			</span>
+		</div>
+	);
+}
