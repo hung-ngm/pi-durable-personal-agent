@@ -180,8 +180,8 @@ const SITES: Site[] = [
 	},
 	{
 		what: "the R2 bucket",
-		only: ["src/worker.ts"],
-		why: "Files are stored where the upload is authorized.",
+		only: ["src/worker.ts", "src/agent/user-agent.ts"],
+		why: "Files are stored where the upload is authorized: the Worker for owner uploads, and the agent's deps for images its tools capture.",
 		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "FILES",
 	},
 	{
