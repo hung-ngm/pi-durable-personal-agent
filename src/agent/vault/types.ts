@@ -16,7 +16,13 @@ export type AddResult =
 	| { ok: true; item: VaultItem; created: boolean }
 	| { ok: false; status: 400 | 409 | 503; error: string };
 
-export type Sink = { kind: "browser" | "sandbox" | "dev"; origin: string };
+export type SinkKind = "browser" | "sandbox" | "dev";
+
+export type Sink = { kind: SinkKind; origin: string };
+
+export type CardSecret = { number: string; code: string; expMonth: number; expYear: number };
+
+export type Secrets = { values: readonly string[]; card?: CardSecret };
 
 export type VaultSetup = { id: string; kind: VaultKind; name: string; label: string; origin: string };
 

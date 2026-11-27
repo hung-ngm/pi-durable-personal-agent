@@ -1,8 +1,9 @@
 import type { Db } from "../db";
 import { type Bound, open, seal } from "./crypto";
-import { hintOf, parsePayload, secretValues } from "./parse";
+import type { MaskEntry } from "./mask";
+import { canonicalOrigin, hintOf, parsePayload, secretValues } from "./parse";
 import type { SetupRow } from "./setups";
-import type { AddVaultItem, Sink, VaultItem, VaultKind, VaultPayload } from "./types";
+import type { AddVaultItem, Sink, SinkKind, VaultItem, VaultKind, VaultPayload } from "./types";
 
 type ItemRow = Omit<VaultItem, "origins"> & { origins: string };
 
@@ -14,8 +15,16 @@ export type Opened = { ok: true; payload: VaultPayload } | { ok: false; error: s
 
 const ITEM_COLUMNS = "id, name, kind, label, hint, origins";
 
+function parsedJson(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+}
+
 function originsOf(stored: string): string[] {
-	const parsed: unknown = JSON.parse(stored);
+	const parsed = parsedJson(stored);
 	return Array.isArray(parsed) ? parsed.filter((origin) => typeof origin === "string") : [];
 }
 
@@ -97,7 +106,7 @@ async function decrypted(
 	);
 	if (row === undefined) return undefined;
 	const plain = await open(key, row, row.ciphertext);
-	const payload = plain === null ? null : parsePayload(JSON.parse(plain));
+	const payload = plain === null ? null : parsePayload(parsedJson(plain));
 	if (payload === null || payload.kind !== row.kind) return undefined;
 	return { item: itemOf(row), payload };
 }
@@ -107,23 +116,27 @@ export async function openSecret(
 	key: CryptoKey,
 	name: string,
 	sink: Sink,
+	sinks: readonly SinkKind[],
 ): Promise<Opened> {
+	if (!sinks.includes(sink.kind))
+		return { ok: false, error: `A ${sink.kind} sink cannot open vault secrets.` };
+	const origin = canonicalOrigin(sink.origin);
+	if (origin === null) return { ok: false, error: `${sink.origin} is not an exact https origin.` };
 	const found = await decrypted(db, key, name);
 	if (found === undefined) return { ok: false, error: `There is no readable vault secret ${name}.` };
-	if (!found.item.origins.includes(sink.origin))
-		return { ok: false, error: `${sink.origin} is not on the allowlist of ${name}.` };
+	if (!found.item.origins.includes(origin))
+		return { ok: false, error: `${origin} is not on the allowlist of ${name}.` };
 	return { ok: true, payload: found.payload };
 }
 
-export async function maskEntries(
-	db: Pick<Db, "get" | "all">,
-	key: CryptoKey,
-): Promise<{ name: string; values: string[] }[]> {
+export async function maskEntries(db: Pick<Db, "get" | "all">, key: CryptoKey): Promise<MaskEntry[]> {
 	const names = await db.all<{ name: string }>("SELECT name FROM vault_items ORDER BY name");
-	const entries: { name: string; values: string[] }[] = [];
-	for (const { name } of names) {
-		const found = await decrypted(db, key, name);
-		if (found !== undefined) entries.push({ name, values: secretValues(found.payload) });
-	}
+	const entries: MaskEntry[] = [];
+	for (const { name } of names) entries.push(...(await itemSecrets(db, key, name)));
 	return entries;
+}
+
+export async function itemSecrets(db: Pick<Db, "get">, key: CryptoKey, name: string): Promise<MaskEntry[]> {
+	const found = await decrypted(db, key, name);
+	return found === undefined ? [] : [{ name, ...secretValues(found.payload) }];
 }

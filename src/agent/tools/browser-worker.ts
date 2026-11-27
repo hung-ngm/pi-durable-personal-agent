@@ -518,6 +518,17 @@ const NO_FOCUS =
 const PAGE_CHANGED =
 	"The page changed between finding the fields and filling them, so nothing was written. Focus the field again, then call fill_from_vault again.";
 
+const FILLED_SESSION =
+	"A vault secret was filled in this browser, so playwright_execute is off for it. Use browser_snapshot, browser_act and the other browser tools, or delete it and create a new browser.";
+
+async function vaultFilled(deps: BrowserDeps, sessionId: string): Promise<boolean> {
+	const row = await deps.db.get<{ found: number }>(
+		"SELECT 1 AS found FROM audit WHERE action = 'fill_from_vault' AND json_extract(detail, '$.session_id') = ? LIMIT 1",
+		sessionId,
+	);
+	return row !== undefined;
+}
+
 const FILL_FAILED = "The fill did not complete. Call browser_snapshot to see the form, then try again.";
 
 function fillReport(fields: {
@@ -551,7 +562,7 @@ function vaultTool(deps: BrowserDeps) {
 				description: "A handle from vault_list, such as {{vault:github}}.",
 			}),
 		}),
-		async execute(args, api, context) {
+		async execute(args, api) {
 			const owned = await sessionFor(deps, api, args.session_id);
 			if ("error" in owned) return owned.error;
 			const name = vaultName(args.handle);
@@ -560,8 +571,7 @@ function vaultTool(deps: BrowserDeps) {
 				: undefined;
 			if (item === undefined) return text("That handle names no vault secret. Call vault_list.", true);
 			if (item.kind === "login" && !owned.session.writer) return text(WRITER_NEEDED, true);
-			const nonce = await api.memo("fill.nonce", crypto.randomUUID(), context);
-			const probe = await runScript(deps, owned, "probe", { kind: item.kind, nonce }, FILL_TIMEOUT_SECONDS);
+			const probe = await runScript(deps, owned, "probe", { kind: item.kind }, FILL_TIMEOUT_SECONDS);
 			if (probe.kind !== "ok") return runFailure(probe);
 			const status = stringField(probe.value, "status");
 			if (status === "no_focus") return text(NO_FOCUS, true);
@@ -587,7 +597,7 @@ function vaultTool(deps: BrowserDeps) {
 				deps,
 				owned,
 				"fill",
-				{ origin, frame: found.frame, nonce, values },
+				{ kind: item.kind, origin, frame: found.frame, values },
 				FILL_TIMEOUT_SECONDS,
 			);
 			if (fill.kind === "kernel") return kernelFailure(fill.failure);
@@ -1077,6 +1087,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 			async execute(args, api) {
 				const owned = await sessionFor(deps, api, args.session_id);
 				if ("error" in owned) return owned.error;
+				if (await vaultFilled(deps, owned.session.id)) return text(FILLED_SESSION, true);
 				const executed = await deps.browsers.execute(
 					owned.session.id,
 					wrapped(args.code),

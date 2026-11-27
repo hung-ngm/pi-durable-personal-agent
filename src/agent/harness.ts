@@ -151,6 +151,7 @@ export function buildRegistry(deps: AgentDeps) {
 			],
 		}),
 	);
+	if (deps.devTools) deps.vault.allowDevSink();
 	const dev = deps.devTools ? devTools(deps) : [];
 	const tools: ToolRegistration[] = [
 		...memoryTools(deps),

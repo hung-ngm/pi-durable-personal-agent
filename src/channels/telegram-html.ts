@@ -1,4 +1,12 @@
-import { type Block, type Inline, parse, plainInline, plainText, splitBlocks } from "../../shared/markdown";
+import {
+	type Block,
+	type Inline,
+	parse,
+	plainInline,
+	plainText,
+	safeHref,
+	splitBlocks,
+} from "../../shared/markdown";
 
 const escapeHtml = (text: string) =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -8,7 +16,31 @@ export function telegramHtml(markdown: string): string {
 }
 
 export function telegramPlain(markdown: string): string {
-	return plainText(parse(markdown));
+	return plainText(parse(markdown).map(blockWithUrls));
+}
+
+function blockWithUrls(node: Block): Block {
+	switch (node.type) {
+		case "paragraph":
+		case "heading":
+			return { ...node, content: withUrls(node.content) };
+		case "list":
+			return { ...node, items: node.items.map((item) => item.map(blockWithUrls)) };
+		case "table":
+			return { ...node, head: node.head.map(withUrls), rows: node.rows.map((row) => row.map(withUrls)) };
+		default:
+			return node;
+	}
+}
+
+function withUrls(nodes: readonly Inline[]): Inline[] {
+	return nodes.map((node): Inline => {
+		if (node.type === "strong" || node.type === "em") return { ...node, content: withUrls(node.content) };
+		if (node.type !== "link" || node.href.local) return node;
+		const label = plainInline(node.content);
+		const url = node.href.url;
+		return { type: "text", text: safeHref(label)?.url === url ? label : `${label} (${url})` };
+	});
 }
 
 function blocks(nodes: readonly Block[], depth: number): string {
@@ -87,7 +119,8 @@ export function chunkMarkdown(text: string, limit: number): string[] {
 function tooBig(source: string, limit: number): string[] {
 	const [only] = parse(source);
 	if (only?.type === "code") {
-		const fence = only.text.includes("```") ? "~~~~" : "```";
+		const longest = (only.text.match(/`+|~+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+		const fence = "`".repeat(Math.max(3, longest + 1));
 		const wrap = (body: string) => `${fence}${only.lang}\n${body}\n${fence}`;
 		return pack(only.text.split("\n"), "\n", wrap, limit);
 	}
@@ -130,5 +163,5 @@ function splitToFit(unit: string, fits: (body: string) => boolean): string[] {
 		out.push(rest.slice(0, space > 0 ? space : low).join(""));
 		rest = rest.slice(space > 0 ? space + 1 : low);
 	}
-	return rest.length > 0 ? [...out, rest.join("")] : out;
+	return rest.length > 0 || out.length === 0 ? [...out, rest.join("")] : out;
 }

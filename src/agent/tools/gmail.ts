@@ -160,8 +160,7 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 							body: plainText(payload).slice(0, BODY_LIMIT),
 						};
 					});
-				const rendered = JSON.stringify({ threadId, messages }, null, 1);
-				return text(untrusted("gmail", rendered, rendered.length));
+				return text(untrusted("gmail", JSON.stringify({ threadId, messages }, null, 1)));
 			},
 		}),
 		defineTool({

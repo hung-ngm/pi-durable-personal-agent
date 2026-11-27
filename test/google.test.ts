@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
 import { auditRows } from "../src/agent/audit";
+import { UNTRUSTED_LIMIT } from "../src/agent/tools/untrusted";
 import { GOOGLE_SCOPES } from "../src/auth/options";
 import { googleClient } from "../src/integrations/google";
 import {
@@ -277,6 +278,23 @@ describe("Google read tools", () => {
 		expect(result?.text).toContain("Pay with card [payment number redacted] please.");
 		expect(result?.text).toContain('"invoice.pdf"');
 		expect(result?.text).not.toContain("4111");
+	});
+
+	it("caps a long thread at the untrusted limit and says it was cut", async () => {
+		routes.push((call) =>
+			call.url.pathname.endsWith("/threads/thread-1")
+				? Response.json({
+						id: "thread-1",
+						messages: Array.from({ length: 20 }, (_, i) => message(`m${i}`, "x".repeat(12_000))),
+					})
+				: undefined,
+		);
+		await linkGoogle();
+		await turn([{ tool: "gmail_read_thread", args: { threadId: "thread-1" } }]);
+
+		const [result] = await lastToolResults(session.userId);
+		expect(result?.text).toContain(`[cut at ${UNTRUSTED_LIMIT} characters]`);
+		expect(result?.text.length).toBeLessThan(UNTRUSTED_LIMIT + 200);
 	});
 
 	it("gives the model the settings link after two 401 responses", async () => {
