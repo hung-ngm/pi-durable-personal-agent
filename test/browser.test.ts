@@ -971,6 +971,43 @@ describe("vault autofill and screenshot masks", () => {
 		});
 	});
 
+	it("tells the worker to focus again when the page changed between probe and fill", async () => {
+		await owner().addVaultItem({
+			name: "visa",
+			label: "Visa",
+			origins: ["https://shop.example"],
+			payload: {
+				kind: "card",
+				number: "4111111111111111",
+				holder: "Ada Owner",
+				expMonth: 3,
+				expYear: 2029,
+				code: "123",
+				postalCode: "94110",
+			},
+		});
+		kernel.onExecute((code) =>
+			scriptCall(code).name === "probe"
+				? {
+						value: {
+							status: "ok",
+							origin: "https://shop.example",
+							frame: { index: 0, url: "https://shop.example/pay" },
+							roles: ["cc-number"],
+						},
+						url: "https://shop.example/pay",
+					}
+				: { value: { filledClaims: [], success: false, reason: "frame" }, url: "https://shop.example/pay" },
+		);
+		await runWorker([fillFromVault("{{vault:visa}}")], "Retried.");
+
+		const [result] = await toolMessages("fill_from_vault");
+		expect(result?.isError).toBe(true);
+		expect(text(result as Message)).toBe(
+			"The page changed between finding the fields and filling them, so nothing was written. Focus the field again, then call fill_from_vault again.",
+		);
+	});
+
 	it("creates browsers with telemetry and replays off", async () => {
 		await runWorker([], "Opened.");
 		const created = kernel.calls.find((call) => call.method === "POST" && call.url.pathname === "/browsers");
