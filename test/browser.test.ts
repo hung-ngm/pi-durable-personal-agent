@@ -839,11 +839,11 @@ describe("vault autofill and screenshot masks", () => {
 		expect((await toolResults("vault_list"))[0]).toContain("{{vault:github}} login, GitHub, octo");
 		const calls = kernel.scripts.map((call) => scriptCall(call.code));
 		const probe = calls.find((call) => call.name === "probe");
-		expect(probe?.input).toEqual({ kind: "login", nonce: expect.any(String) });
+		expect(probe?.input).toEqual({ kind: "login" });
 		expect(calls.find((call) => call.name === "fill")?.input).toEqual({
+			kind: "login",
 			origin: "https://github.com",
 			frame,
-			nonce: probe?.input.nonce,
 			values: { username: "octo", password: LOGIN_PASSWORD },
 		});
 		expect(kernel.scripts.some((call) => call.code.includes(LOGIN_PASSWORD))).toBe(true);
@@ -1012,13 +1012,11 @@ describe("vault autofill and screenshot masks", () => {
 		);
 	});
 
-	it("runs parallel fills one at a time, so a later probe cannot retag an earlier fill's fields", async () => {
+	it("runs parallel fills one at a time, each fill right after its own probe", async () => {
 		await owner().addVaultItem(GITHUB_LOGIN);
-		let tagged: unknown;
 		kernel.onExecute((code) => {
 			const call = scriptCall(code);
 			if (call.name === "probe") {
-				tagged = call.input.nonce;
 				return {
 					value: {
 						status: "ok",
@@ -1029,11 +1027,7 @@ describe("vault autofill and screenshot masks", () => {
 					url: LOGIN_URL,
 				};
 			}
-			const mine = call.input.nonce === tagged;
-			return {
-				value: { filledClaims: mine ? ["username", "password"] : [], success: mine },
-				url: LOGIN_URL,
-			};
+			return { value: { filledClaims: ["username", "password"], success: true }, url: LOGIN_URL };
 		});
 		await script(session.userId, [
 			delegate(),

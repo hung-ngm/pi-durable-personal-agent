@@ -3,7 +3,17 @@ const hideVaultValues = async (snapshot) => {
 	const values = new Set();
 	for (const frame of page.frames()) {
 		const found = await frame
-			.evaluate(() => [...document.querySelectorAll("[data-vault-secret]")].map((element) => element.value))
+			.evaluate(() => {
+				const found = [];
+				const visit = (root) => {
+					for (const element of root.querySelectorAll("*")) {
+						if (element.hasAttribute("data-vault-secret")) found.push(element.value);
+						if (element.shadowRoot) visit(element.shadowRoot);
+					}
+				};
+				visit(document);
+				return found;
+			})
 			.catch(() => []);
 		for (const value of found) if (typeof value === "string" && value !== "") values.add(value);
 	}
@@ -295,12 +305,75 @@ return {
 };
 `;
 
-export const PROBE_SCRIPT = `
+const FRAME_ORIGIN = `
+const frameOrigin = (url) => {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === "https:" ? parsed.origin : "null";
+	} catch {
+		return "null";
+	}
+};
+`;
+
+const FOCUSED = `
+let active = document.activeElement;
+while (active !== null && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
+`;
+
+const FIELDS = `
+	const skipped = ["hidden", "submit", "button", "reset", "file", "image", "checkbox", "radio", "range", "color"];
+	const fillable = (element) =>
+		(element instanceof HTMLInputElement ? !skipped.includes(element.type) : element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) &&
+		!element.disabled &&
+		!element.readOnly &&
+		element.getClientRects().length > 0;
+	const tokens = (element) => (element.getAttribute("autocomplete") || "").toLowerCase().split(/\\s+/).filter(Boolean);
+	const hints = (element) =>
+		[element.name, element.id, element.getAttribute("placeholder"), element.getAttribute("aria-label"), ...[...(element.labels || [])].map((label) => label.textContent)]
+			.filter(Boolean)
+			.join(" ")
+			.toLowerCase();
+	const controls = (active.form ? [...active.form.elements] : [active]).filter(fillable);
+	const chosen = new Map();
+	const take = (role, element) => {
+		if (!chosen.has(role) && ![...chosen.values()].includes(element)) chosen.set(role, element);
+	};
+	const CARD = [
+		["cc-number", /card.?(num|no)|cc.?num|cardnumber/],
+		["cc-csc", /cvc|cvv|csc|security.?code|card.?code/],
+		["cc-exp-month", /exp\\w*.?(month|mm)|^mm$/],
+		["cc-exp-year", /exp\\w*.?(year|yy)|^yy(yy)?$/],
+		["cc-exp", /expir|exp.?date|mm.?\\/?.?yy/],
+		["cc-name", /name.?on.?card|card.?holder|cc.?name/],
+		["postal-code", /zip|postal/],
+	];
+	for (const element of kind === "note" ? (fillable(active) ? [active] : []) : controls) {
+		const marks = tokens(element);
+		const hint = hints(element);
+		if (marks.includes("new-password") || marks.includes("one-time-code")) continue;
+		if (kind === "note") take("value", element);
+		else if (kind === "login") {
+			if (/(new|confirm|repeat|retype|create).?pass/.test(hint)) continue;
+			if (marks.includes("current-password") || element.type === "password") take("password", element);
+			else if (marks.includes("username") || marks.includes("email") || element.type === "email" || /user|e-?mail|login|account|identifier/.test(hint))
+				take("username", element);
+		} else {
+			const token = CARD.find(([role]) => marks.includes(role));
+			const guess = token ?? CARD.find(([, pattern]) => pattern.test(hint));
+			if (guess !== undefined) take(guess[0], element);
+		}
+	}
+	if (kind === "login" && !chosen.has("password") && controls.some((element) => tokens(element).includes("new-password")))
+		chosen.clear();
+`;
+
+export const PROBE_SCRIPT = `${FRAME_ORIGIN}
 const candidates = [];
 for (const [index, frame] of page.frames().entries()) {
 	const state = await frame
 		.evaluate(() => {
-			const active = document.activeElement;
+			${FOCUSED}
 			return { focused: document.hasFocus(), control: active !== null && active.matches("input, textarea, select") };
 		})
 		.catch(() => null);
@@ -309,78 +382,33 @@ for (const [index, frame] of page.frames().entries()) {
 const focused = candidates.filter((candidate) => candidate.focused);
 const pick = focused.length === 1 ? focused[0] : focused.length === 0 && candidates.length === 1 ? candidates[0] : undefined;
 if (pick === undefined) return { value: { status: "no_focus" }, url: page.url() };
-const found = await pick.frame
-	.evaluate(
-		({ kind, nonce }) => {
-			const active = document.activeElement;
-			const skipped = ["hidden", "submit", "button", "reset", "file", "image", "checkbox", "radio", "range", "color"];
-			const fillable = (element) =>
-				(element instanceof HTMLInputElement ? !skipped.includes(element.type) : element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) &&
-				!element.disabled &&
-				!element.readOnly &&
-				element.getClientRects().length > 0;
-			const tokens = (element) => (element.getAttribute("autocomplete") || "").toLowerCase().split(/\\s+/).filter(Boolean);
-			const hints = (element) =>
-				[element.name, element.id, element.getAttribute("placeholder"), element.getAttribute("aria-label"), ...[...(element.labels || [])].map((label) => label.textContent)]
-					.filter(Boolean)
-					.join(" ")
-					.toLowerCase();
-			const controls = (active.form ? [...active.form.elements] : [active]).filter(fillable);
-			const chosen = new Map();
-			const take = (role, element) => {
-				if (!chosen.has(role) && ![...chosen.values()].includes(element)) chosen.set(role, element);
-			};
-			const CARD = [
-				["cc-number", /card.?(num|no)|cc.?num|cardnumber/],
-				["cc-csc", /cvc|cvv|csc|security.?code|card.?code/],
-				["cc-exp-month", /exp\\w*.?(month|mm)|^mm$/],
-				["cc-exp-year", /exp\\w*.?(year|yy)|^yy(yy)?$/],
-				["cc-exp", /expir|exp.?date|mm.?\\/?.?yy/],
-				["cc-name", /name.?on.?card|card.?holder|cc.?name/],
-				["postal-code", /zip|postal/],
-			];
-			for (const element of kind === "note" ? (fillable(active) ? [active] : []) : controls) {
-				const marks = tokens(element);
-				const hint = hints(element);
-				if (marks.includes("new-password") || marks.includes("one-time-code")) continue;
-				if (kind === "note") take("value", element);
-				else if (kind === "login") {
-					if (/(new|confirm|repeat|retype|create).?pass/.test(hint)) continue;
-					if (marks.includes("current-password") || element.type === "password") take("password", element);
-					else if (marks.includes("username") || marks.includes("email") || element.type === "email" || /user|e-?mail|login|account|identifier/.test(hint))
-						take("username", element);
-				} else {
-					const token = CARD.find(([role]) => marks.includes(role));
-					const guess = token ?? CARD.find(([, pattern]) => pattern.test(hint));
-					if (guess !== undefined) take(guess[0], element);
-				}
-			}
-			if (kind === "login" && !chosen.has("password") && controls.some((element) => tokens(element).includes("new-password")))
-				chosen.clear();
-			for (const [role, element] of chosen) {
-				element.setAttribute("data-vault-secret", role);
-				element.setAttribute("data-vault-fill", nonce);
-			}
-			return { origin: self.origin, roles: [...chosen.keys()] };
-		},
-		{ kind: input.kind, nonce: input.nonce },
-	)
+const url = pick.frame.url();
+const roles = await pick.frame
+	.evaluate((kind) => {
+		${FOCUSED}
+		${FIELDS}
+		return [...chosen.keys()];
+	}, input.kind)
 	.catch(() => null);
-if (found === null) return { value: { status: "no_focus" }, url: page.url() };
+if (roles === null) return { value: { status: "no_focus" }, url: page.url() };
 return {
-	value: { status: found.roles.length === 0 ? "no_fields" : "ok", origin: found.origin, frame: { index: pick.index, url: pick.frame.url() }, roles: found.roles },
+	value: { status: roles.length === 0 ? "no_fields" : "ok", origin: frameOrigin(url), frame: { index: pick.index, url }, roles },
 	url: page.url(),
 };
 `;
 
-export const FILL_SCRIPT = `
+export const FILL_SCRIPT = `${FRAME_ORIGIN}
 const frame = page.frames()[input.frame.index];
 if (frame === undefined || frame.url() !== input.frame.url)
 	return { value: { filledClaims: [], success: false, reason: "frame" }, url: page.url() };
+if (frameOrigin(frame.url()) !== input.origin)
+	return { value: { filledClaims: [], success: false, reason: "origin" }, url: page.url() };
 const filled = await frame
 	.evaluate(
-		({ origin, nonce, values }) => {
-			if (self.origin !== origin) return { filledClaims: [], success: false, reason: "origin" };
+		({ kind, origin, values }) => {
+			if (location.origin !== origin) return { filledClaims: [], success: false, reason: "origin" };
+			${FOCUSED}
+			${FIELDS}
 			const fit = (element, role, value) => {
 				if (role === "cc-exp-year" && element.maxLength === 2) return value.slice(-2);
 				return value;
@@ -394,8 +422,8 @@ const filled = await frame
 				);
 			const filledClaims = [];
 			for (const [role, value] of Object.entries(values)) {
-				const element = document.querySelector('[data-vault-fill="' + nonce + '"][data-vault-secret="' + role + '"]');
-				if (element === null) continue;
+				const element = chosen.get(role);
+				if (element === undefined) continue;
 				element.focus();
 				if (element instanceof HTMLSelectElement) {
 					const match = option(element, value);
@@ -406,12 +434,13 @@ const filled = await frame
 					Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, fit(element, role, value));
 					element.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
 				}
+				element.setAttribute("data-vault-secret", role);
 				element.dispatchEvent(new Event("change", { bubbles: true }));
 				filledClaims.push(role);
 			}
 			return { filledClaims, success: filledClaims.length === Object.keys(values).length };
 		},
-		{ origin: input.origin, nonce: input.nonce, values: input.values },
+		{ kind: input.kind, origin: input.origin, values: input.values },
 	)
 	.catch(() => ({ filledClaims: [], success: false, reason: "frame" }));
 return { value: filled, url: page.url() };
