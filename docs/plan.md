@@ -179,17 +179,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U4. Cards in the chat
 
-- [ ] Depends on: U3.
-- [ ] Files: `web/src/chat/approval.tsx`, `web/src/browser/card.tsx`, `web/src/vault/form.tsx`, `web/src/vault/setup-card.tsx`, `web/src/components/ui/` (`item`, `card`, `button-group`, `trace`, `collapsible`, `toggle-group`), `web/src/style.css`, `scripts/guard.ts` (`LEGACY_UI`), a new `test/web/chat-cards.test.ts`.
-- [ ] Change:
-  - An approval follows the Confirmation pattern: an `Item` that names the tool, the arguments in a `pre`, the expiry note, and `ItemActions` with **Deny** and **Approve**.
-  - A browser card is a `Card` with a Subagent-style header: a `TraceLine` whose status is `running` while the worker works and `pending` while it waits for the owner. The domains and the timer go in the description. The buttons go in a `ButtonGroup`, and a failed stop is an `Alert`. The iframe, `viewer.ts`, and `live-view.ts` keep their behavior.
-  - The vault form uses `FieldGroup`, `Field`, `Input`, and a `ToggleGroup` for the kind. The chat setup card wraps it in a `Card`.
-- [ ] Result: every card in the chat uses the same shadcn parts as the messages around it.
-- [ ] Unit: a static render of an approval with long arguments shows **Approve** and **Deny** and the expiry time. A static render of the vault form with no origins shows the warning that the agent cannot use the secret. `test/viewer.test.ts` passes unchanged.
-- [ ] Live: with `dev_risky_echo`, approve one request and deny another. With `dev_vault_echo`, save a secret from the chat card and see the saved note. Check both at 375 px.
-- [ ] Prod: run one browser task. Watch it, go full screen, take over, hand back, and stop it from its card. Approve one email to yourself over Telegram and see the web card disappear.
-- [ ] Perf: fails if JS passes 135 kB gzipped.
+- [x] Done in production at `984f1c8`. `chat/approval.tsx` is the Confirmation pattern, an `Item` with the arguments in a `pre` and **Deny** then **Approve**. `browser/card.tsx` is a `Card` headed by a `TraceLine`, `running` or `pending`, with its buttons in nested `ButtonGroup`s and a failed stop as an `Alert`. `vault/form.tsx` is `FieldGroup`, `Field`, `Input`, and a `ToggleGroup` for the kind, and `vault/setup-card.tsx` wraps it in a `Card` for chat and `/vault?setup=<id>`. `vault/page.tsx` stays in `LEGACY_UI` for U5. Message Scroller's viewport sets `contain: content` and a mask, which trap a `position: fixed` child, so the thread turns both off while a browser view is full screen (`data-browser-full`). Bundle: JS 114.5 kB gzipped, CSS 14.0 kB gzipped. Live at 375 px: one `dev_risky_echo` approved and one denied, and a `dev_vault_echo` note saved from the chat card with its "Saved as" note. The U3 measurement with the three cards under the thread: paging at most 0.5 px, a stream or an append while scrolled up 0 px. Production: a browser task watched, full screen, taken over, handed back, and stopped from its card. The Telegram approval is unproven.
 
 ### U5. Memory, Vault, and Settings pages
 
@@ -271,4 +261,5 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 - That the outbound Worker can mask a streamed body without buffering it. A value can span two chunks (S9).
 - That Telegram answers malformed HTML with a 400. The Bot API page names no error for it (S8f).
 - That the chat holds still on a real iPhone or in iOS Safari. U3 measured Message Scroller in Chromium and Playwright WebKit only. The iOS simulator's Safari had no session and no way to run the measurement script.
+- That approving an email over Telegram removes the web approval card after U4. It needs the owner's phone. The owner asks the agent to email themselves and taps Approve in Telegram while web chat is open.
 - That `InputOTP` accepts the code from iOS's one-time-code suggestion for an emailed code.
