@@ -64,7 +64,7 @@
 			}
 		},
 		{
-			"includes": ["src/**", "web/**"],
+			"includes": ["src/**", "shared/**", "web/**"],
 			"linter": {
 				"rules": {
 					"correctness": {
