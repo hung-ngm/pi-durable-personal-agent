@@ -93,7 +93,7 @@ Pin every version exactly.
 - A message sent during a task waits until the task ends.
 - The worker fills a vault secret into the form that holds the focused control. The server fills only when the origin of the frame that receives the secret is on its allowlist.
 - Screenshots hide filled form fields and password fields. The worker's rules forbid reading a filled field.
-- The worker can save an image of a page, an element, or a picture on the page. Images are private to the owner.
+- The worker can save an image of the viewport, the full page, an element, or a picture on the page. A picture downloads with the page's cookies. Images are private to the owner.
 
 ### Linux sandbox
 

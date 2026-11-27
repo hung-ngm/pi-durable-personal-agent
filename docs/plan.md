@@ -117,7 +117,7 @@ owner ─ chat or routine conversation (coordinator)
 web chat ─ browser card ─ live view iframe (watch, take over, full screen, stop)
 ```
 
-Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. The worker tool left is `capture_browser_image` with `session_id`, `label`, and `source` (`viewport`, `full_page`, `element`, `image_resource`). It stores a private image in R2 and needs no approval.
+Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. The worker tool left is `capture_browser_image` with `session_id`, `label`, `source` (`viewport`, `full_page`, `element`, `image_resource`), and a `ref` that `element` and `image_resource` need. It stores a private image in R2 and needs no approval.
 
 It checks that `browser_sessions` holds its session id for this worker's task, as every worker tool does, and goes through `captureScreenshot`, so the vault mask covers it.
 
@@ -148,10 +148,14 @@ Proved in production on 2026-11-27. The owner saved a login for `https://the-int
 #### S8d. Browser images (review-gated)
 
 - [ ] Depends on: S8a.
-- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/agent/browser/images.ts`, `src/worker.ts` (`/artifacts/:id`), `src/agent/reply.ts`, `src/channels/` (Telegram `sendPhoto`, `sendMediaGroup`), `web/src/app.tsx` (render `![label](/artifacts/id)`), `test/browser.test.ts`, `test/telegram.test.ts`.
+- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/integrations/kernel-scripts.ts` (`image`), `src/agent/browser/images.ts`, `src/worker.ts` (`/artifacts/:id`), `src/agent/reply.ts`, `src/channels/` (Telegram `sendPhoto`, `sendMediaGroup`), `web/src/app.tsx` (render `![label](/artifacts/id)`), `test/browser.test.ts`, `test/telegram.test.ts`.
 - [ ] Shape: a `browser_images` row is `{ id, taskId, label, mediaType, byteSize, sha256, key, source }`, with `key` `browser-images/{id}` in R2.
-- [ ] Change: `capture_browser_image` reserves a row under the memoized id, captures, checks the media type, and writes the bytes to R2 with their SHA-256. `image_resource` downloads through `browsers.fetch`, so the profile's cookies apply. The coordinator passes images on as `![label](/artifacts/id)`. The Telegram reply removes those references and attaches up to 4 images as one group. `/artifacts/:id` needs the owner's session.
-- [ ] Unit: a capture stores one object, also on rerun. `/artifacts/:id` returns 401 without a session. A reply with two references sends one media group and text without them. A fifth image is rejected. An unknown image id is dropped.
+- [ ] Change: `capture_browser_image` captures under a memoized id, accepts PNG, JPEG, WebP, or GIF up to 10 MB, writes the bytes to `browser-images/{id}`, then upserts the row with their SHA-256. A rerun writes the same key, so one object.
+  - `viewport` is Kernel's screenshot. `full_page` is a JPEG cut so width plus height stays within Telegram's 10,000 px. `element` screenshots the ref. All three run under the vault mask.
+  - `image_resource` downloads the image under the ref with `context.request.get` inside the fixed `image` script, so the page's cookies apply. Proved on 2026-11-27: an infobox image came back as 200 `image/png`, and a 7.8 MB full-page PNG crossed `playwright.execute` as base64.
+  - `run_browser` lists the task's images as `![label](/artifacts/id)`, and the coordinator passes them on.
+  - The reply drops unknown ids and keeps the first 4. On Telegram the text goes without the references, then one photo or one media group uploaded from R2. `/artifacts/:id` needs the owner's session.
+- [ ] Unit: a capture stores one object, also on rerun. `/artifacts/:id` returns 401 without a session. A reply with two references sends one media group and text without them. A fifth reference is dropped. An unknown image id is dropped.
 - [ ] Live, in production: ask on Telegram for a photo of a product on a shop page. Pass: it arrives as an image, and web chat shows it inline.
 - [ ] Perf: `capture_browser_image` for a viewport, 6 samples. Fail above 3 times the S8a cold maximum.
 - [ ] Review: the owner checks images on Telegram and the web before S10.
