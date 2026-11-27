@@ -167,7 +167,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U2. Routes, header, and sign-in
 
-- [x] Done. `lib/router.tsx` holds the D26 path store, `parseRoute()`, `navigate()` and `Link`. `shell/header.tsx` has the heading "Agent", the page links and the socket `Badge`. `sign-in/page.tsx` is a `Card` with an email `Field`, then a six-slot `InputOTP`. **Link Telegram** sits in a Telegram card on Settings. The composer moved to `chat/page.tsx`, which stays in `LEGACY_UI` until U3. Bundle: JS 97.3 kB gzipped, CSS 8.4 kB gzipped.
+- [x] Done in production at `32e7db6`. `lib/router.tsx` holds the D26 path store, `parseRoute()`, `navigate()` and `Link`. `shell/header.tsx` has the heading "Agent", the page links and the socket `Badge`. `sign-in/page.tsx` is a `Card` with an email `Field`, then a six-slot `InputOTP`. **Link Telegram** sits in a Telegram card on Settings. The composer moved to `chat/page.tsx`, which stays in `LEGACY_UI` until U3. Bundle: JS 97.3 kB gzipped, CSS 8.4 kB gzipped.
 
 ### U3. Chat thread and composer
 

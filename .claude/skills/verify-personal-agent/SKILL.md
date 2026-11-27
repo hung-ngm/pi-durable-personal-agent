@@ -128,6 +128,8 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
+2026-11-28, commit `32e7db6` (U2). Local, from a fresh Playwright profile: sign-in with a refused wrong code then the logged code, `/memory` by URL, Vault then Back to Memory, the Telegram link code on Settings, and `scrollWidth` 375 at 375 px on every page. Production: the new sign-in card signed out, the same routes and Back signed in, 375 px on every page, and "Telegram linked" on Settings. A second browser context, such as Playwright, reaches the sign-in page without signing the owner out. Wait for colour transitions, about 200 ms, before a screenshot after switching light and dark.
+
 2026-11-28, commit `46d157f` (U1), production: a computed-style dump of every element on Chat, Memory, Vault and Settings matched the build before Tailwind, plus profile add and delete and a chat reply with nested lists. Locally, the same dump matched, and memory add, edit and delete, a vault note add, error and delete, Link Google up to Google's page, and the Telegram link code all passed. To compare styles, dump `getComputedStyle` for every element into `localStorage` on the old build, then diff on the new one. Lazy images that have not loaded yet move the boxes below them.
 
 2026-11-27, commit `79ca021`, production: chat paging back to "Start of conversation" at desktop and phone width, the "New messages" pill, and a Markdown reply. Measure scroll movement in a `ResizeObserver` made after the page's own, since `requestAnimationFrame` reads the position before the page corrects it.
@@ -138,4 +140,4 @@ Earlier, commit `7a57a4b`, local: chat, Telegram link code and expiry, Personal 
 
 The browser pane's `type` action inserts text without key events, so it does not reach a Kernel live view. Use `key` presses inside the view.
 
-Not yet run by anyone following this skill: a sign-in from a signed-out browser, workstreams, a Telegram media group of 2 to 4 images, a vault login that reaches a secure area, and touch input in a takeover on a phone.
+Not yet run by anyone following this skill: workstreams, a Telegram media group of 2 to 4 images, a vault login that reaches a secure area, and touch input in a takeover on a phone.
