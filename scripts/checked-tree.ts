@@ -17,6 +17,13 @@ function workingTree(): string {
 	}
 }
 
+function stagesOnlyMarkdown(): boolean {
+	const staged = git(["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"])
+		.split("\0")
+		.filter(Boolean);
+	return staged.length > 0 && staged.every((file) => file.endsWith(".md"));
+}
+
 const record = git(["rev-parse", "--git-path", "checked-tree"]);
 const command = process.argv[2];
 
@@ -24,6 +31,7 @@ if (command === "record") {
 	writeFileSync(record, workingTree());
 	console.log("check passed on this tree");
 } else if (command === "verify") {
+	if (stagesOnlyMarkdown()) process.exit(0);
 	if (!existsSync(record) || readFileSync(record, "utf8") !== workingTree()) {
 		console.error(
 			"The working tree changed since `bun run check` last passed. Run `bun run check`, then commit. Markdown-only changes do not count.",
