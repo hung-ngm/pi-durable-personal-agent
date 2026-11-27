@@ -1,5 +1,5 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { ADDRESS, fields, googleFailure, list, textOf } from "./google-result";
 import { text } from "./result";
@@ -85,14 +85,7 @@ const MessageParameters = obj({
 	),
 });
 
-type Outgoing = {
-	to: readonly string[];
-	cc?: readonly string[];
-	bcc?: readonly string[];
-	subject: string;
-	body: string;
-	inReplyTo?: string;
-};
+type Outgoing = Omit<Static<typeof MessageParameters>, "threadId">;
 
 const oneLine = (value: string) => value.replace(/[\r\n]+/gu, " ").trim();
 

@@ -15,7 +15,6 @@ import {
 	readWorkstream,
 	SaveWorkstreamSchema,
 	saveWorkstream,
-	type WorkstreamStatus,
 } from "../memory/workstreams";
 import { text } from "./result";
 
@@ -76,9 +75,7 @@ export function memoryTools(deps: AgentDeps) {
 				"Find saved workstreams by text or status, including completed work. Results have a nextOffset for pagination. Read the matching record before resuming it.",
 			parameters: FindWorkstreamsSchema,
 			async execute(args) {
-				return json(
-					await findWorkstreams(deps.db, { ...args, status: args.status as WorkstreamStatus | undefined }),
-				);
+				return json(await findWorkstreams(deps.db, args));
 			},
 		}),
 		defineTool({

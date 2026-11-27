@@ -115,7 +115,7 @@ class Tab {
 			const at = view.entries.findIndex((entry) => text(entry) === last);
 			const live = view.docs["pi.live"] as LiveState | undefined;
 			return at !== -1 && at < view.entries.length - 1 && live?.run === undefined;
-		});
+		}, 50_000);
 	}
 
 	close(): void {
