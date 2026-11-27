@@ -1,4 +1,4 @@
-import { nullable, obj, opt, str } from "@earendil-works/pi-schema";
+import { nullable, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
@@ -18,11 +18,20 @@ const FIELDS = {
 } satisfies Record<string, { max: number; check?: (value: string) => boolean }>;
 
 type Field = keyof typeof FIELDS;
-export type PersonalInfo = Record<Field, string | null>;
 
-const FIELD_NAMES = Object.keys(FIELDS) as Field[];
-
-const EMPTY_PERSONAL_INFO = Object.fromEntries(FIELD_NAMES.map((name) => [name, null])) as PersonalInfo;
+const FIELD_NAMES: readonly Field[] = [
+	"firstName",
+	"lastName",
+	"email",
+	"phone",
+	"dateOfBirth",
+	"addressLine1",
+	"addressLine2",
+	"city",
+	"region",
+	"postalCode",
+	"countryCode",
+];
 
 const fieldSchema = (name: Field) =>
 	nullable(
@@ -31,19 +40,52 @@ const fieldSchema = (name: Field) =>
 		),
 	);
 
-const PersonalInfoSchema = obj(
-	Object.fromEntries(FIELD_NAMES.map((name) => [name, fieldSchema(name)])) as Record<
-		Field,
-		ReturnType<typeof fieldSchema>
-	>,
-);
+const PERSONAL_INFO_FIELDS = {
+	firstName: fieldSchema("firstName"),
+	lastName: fieldSchema("lastName"),
+	email: fieldSchema("email"),
+	phone: fieldSchema("phone"),
+	dateOfBirth: fieldSchema("dateOfBirth"),
+	addressLine1: fieldSchema("addressLine1"),
+	addressLine2: fieldSchema("addressLine2"),
+	city: fieldSchema("city"),
+	region: fieldSchema("region"),
+	postalCode: fieldSchema("postalCode"),
+	countryCode: fieldSchema("countryCode"),
+};
 
-export const PersonalInfoPatchSchema = obj(
-	Object.fromEntries(FIELD_NAMES.map((name) => [name, opt(fieldSchema(name))])) as Record<
-		Field,
-		ReturnType<typeof opt<ReturnType<typeof fieldSchema>>>
-	>,
-);
+const PersonalInfoSchema = obj(PERSONAL_INFO_FIELDS);
+
+export const PersonalInfoPatchSchema = obj({
+	firstName: opt(PERSONAL_INFO_FIELDS.firstName),
+	lastName: opt(PERSONAL_INFO_FIELDS.lastName),
+	email: opt(PERSONAL_INFO_FIELDS.email),
+	phone: opt(PERSONAL_INFO_FIELDS.phone),
+	dateOfBirth: opt(PERSONAL_INFO_FIELDS.dateOfBirth),
+	addressLine1: opt(PERSONAL_INFO_FIELDS.addressLine1),
+	addressLine2: opt(PERSONAL_INFO_FIELDS.addressLine2),
+	city: opt(PERSONAL_INFO_FIELDS.city),
+	region: opt(PERSONAL_INFO_FIELDS.region),
+	postalCode: opt(PERSONAL_INFO_FIELDS.postalCode),
+	countryCode: opt(PERSONAL_INFO_FIELDS.countryCode),
+});
+
+export type PersonalInfo = Static<typeof PersonalInfoSchema>;
+type PersonalInfoPatch = Static<typeof PersonalInfoPatchSchema>;
+
+const EMPTY_PERSONAL_INFO: PersonalInfo = {
+	firstName: null,
+	lastName: null,
+	email: null,
+	phone: null,
+	dateOfBirth: null,
+	addressLine1: null,
+	addressLine2: null,
+	city: null,
+	region: null,
+	postalCode: null,
+	countryCode: null,
+};
 
 function cleanField(name: Field, value: string | null): Parsed<string | null> {
 	if (value === null) return { ok: true, value: null };
@@ -55,7 +97,7 @@ function cleanField(name: Field, value: string | null): Parsed<string | null> {
 	return { ok: true, value: name === "countryCode" ? text.value.toUpperCase() : text.value };
 }
 
-function cleanFields<T extends Partial<PersonalInfo>>(input: T): Parsed<T> {
+function cleanPatch(input: PersonalInfoPatch): Parsed<Partial<PersonalInfo>> {
 	const out: Partial<PersonalInfo> = {};
 	for (const name of FIELD_NAMES) {
 		const value = input[name];
@@ -64,15 +106,18 @@ function cleanFields<T extends Partial<PersonalInfo>>(input: T): Parsed<T> {
 		if (!cleaned.ok) return cleaned;
 		out[name] = cleaned.value;
 	}
-	return { ok: true, value: out as T };
+	return { ok: true, value: out };
 }
 
-export const parsePersonalInfo = parser(PersonalInfoSchema, (value) => cleanFields(value as PersonalInfo));
+export const parsePersonalInfo = parser(PersonalInfoSchema, (value) => {
+	const cleaned = cleanPatch(value);
+	return cleaned.ok ? { ok: true, value: { ...EMPTY_PERSONAL_INFO, ...cleaned.value } } : cleaned;
+});
 
 export const parsePersonalInfoPatch = parser(PersonalInfoPatchSchema, (value) => {
 	if (Object.keys(value).length === 0)
 		return { ok: false, error: "Provide at least one profile field to update or remove." };
-	return cleanFields(value as Partial<PersonalInfo>);
+	return cleanPatch(value);
 });
 
 const COLUMNS = FIELD_NAMES.join(", ");

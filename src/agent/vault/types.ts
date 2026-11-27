@@ -1,4 +1,7 @@
-export type VaultKind = "login" | "card" | "note";
+import type { AddVaultItem, VaultPayload } from "./parse";
+
+export type { AddVaultItem, VaultPayload };
+export type VaultKind = VaultPayload["kind"];
 
 export type VaultItem = {
 	id: string;
@@ -9,27 +12,6 @@ export type VaultItem = {
 	origins: string[];
 };
 
-export type VaultPayload =
-	| { kind: "login"; username: string; password: string }
-	| {
-			kind: "card";
-			number: string;
-			holder: string;
-			expMonth: number;
-			expYear: number;
-			code: string;
-			postalCode: string;
-	  }
-	| { kind: "note"; value: string };
-
-export type AddVaultItem = {
-	name: string;
-	label: string;
-	origins: string[];
-	payload: VaultPayload;
-	setupId?: string;
-};
-
 export type AddResult =
 	| { ok: true; item: VaultItem; created: boolean }
 	| { ok: false; status: 400 | 409 | 503; error: string };
@@ -38,7 +20,10 @@ export type SinkKind = "browser" | "sandbox" | "dev";
 
 export type Sink = { kind: SinkKind; origin: string };
 
-export type CardSecret = { number: string; code: string; expMonth: number; expYear: number };
+export type CardSecret = Pick<
+	Extract<VaultPayload, { kind: "card" }>,
+	"number" | "code" | "expMonth" | "expYear"
+>;
 
 export type Secrets = { values: readonly string[]; card?: CardSecret };
 
