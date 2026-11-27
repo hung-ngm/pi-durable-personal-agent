@@ -161,7 +161,7 @@ Proved in production on 2026-11-27. A task barred from `playwright_execute` fini
   - `browser_snapshot` and `browser_text` after a fill hold the handle or nothing for tagged fields.
   - A screenshot sends the add-mask script before the capture and the remove-mask script after it, also on failure.
 - [ ] Live, in production: store a login for `https://the-internet.herokuapp.com` with its public test account and ask the agent to log in. Pass: the reply reports the secure area, with no approval card. Ask for a screenshot of the form after a fill. Pass: the password field is covered. Start a new task that opens `/secure`. Pass: it loads without a login.
-- [ ] Perf: `fill_from_vault`, 6 samples. Fail above 4 times the S8a warm maximum.
+- [ ] Perf: `fill_from_vault` in a warm browser, 6 samples. Fail above 4 times the S8a warm maximum. The first Kernel script in a new browser takes 1.4 to 2.2 s whatever the tool, so it is not a sample.
 
 #### S8d. Browser images (review-gated)
 
