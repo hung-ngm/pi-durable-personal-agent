@@ -14,9 +14,7 @@ import {
 } from "@web/components/ui/message-scroller";
 import { ArrowDownIcon, CircleAlertIcon } from "lucide-react";
 import { memo, type ReactNode, type UIEvent } from "react";
-import type { BrowserCard } from "../../../src/agent/browser/tasks";
-import type { VaultSetup } from "../../../src/agent/vault/types";
-import type { ApprovalCard } from "../../../src/channels/web-socket";
+import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
 import { viewer } from "../browser/live-view";
 import { store, useStore } from "../lib/store";

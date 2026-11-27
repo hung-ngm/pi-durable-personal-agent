@@ -1,23 +1,13 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { compile, lit, num, obj, oneOf, str, union } from "@earendil-works/pi-schema";
+import { compile, lit, num, obj, oneOf, type Schema, str, union } from "@earendil-works/pi-schema";
+import type { MissedRunRule, Routine, Timing } from "../../../shared/contracts";
 import type { Db } from "../db";
-import { latestRun, type MissedRunRule, nextRun, type Timing } from "./timing";
+import { latestRun, nextRun } from "./timing";
 
 export const MISSED_AFTER_MS = 5 * 60_000;
 export const PAUSE_AFTER_FAILURES_IN_A_ROW = 10;
 
-export type RoutineStatus = "active" | "paused" | "done";
-
-export type Routine = {
-	id: string;
-	title: string;
-	instruction: string;
-	timing: Timing;
-	missed: MissedRunRule;
-	status: RoutineStatus;
-	nextRunAt: number | null;
-	failures: number;
-};
+export type { Routine, RoutineStatus } from "../../../shared/contracts";
 
 export type ClaimedRun = {
 	routineId: string;
@@ -37,7 +27,7 @@ function scheduledAtToStart(routine: Routine, now: number): number | undefined {
 	return routine.missed === "run_once" ? latestRun(routine.timing, now) : undefined;
 }
 
-const StoredTimingSchema = union([
+const StoredTimingSchema: Schema<Timing> = union([
 	obj({ kind: lit("once"), at: num() }),
 	obj({ kind: lit("interval"), anchoredAt: num(), everyMinutes: num() }),
 	obj({ kind: lit("calendar"), repeat: oneOf(["daily", "weekdays"]), time: str(), tz: str() }),

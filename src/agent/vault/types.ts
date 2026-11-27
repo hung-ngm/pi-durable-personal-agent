@@ -1,16 +1,8 @@
+import type { VaultItem } from "../../../shared/contracts";
 import type { AddVaultItem, VaultPayload } from "./parse";
 
+export type { VaultItem, VaultKind, VaultSetup } from "../../../shared/contracts";
 export type { AddVaultItem, VaultPayload };
-export type VaultKind = VaultPayload["kind"];
-
-export type VaultItem = {
-	id: string;
-	name: string;
-	kind: VaultKind;
-	label: string;
-	hint: string;
-	origins: string[];
-};
 
 export type AddResult =
 	| { ok: true; item: VaultItem; created: boolean }
@@ -26,7 +18,5 @@ export type CardSecret = Pick<
 >;
 
 export type Secrets = { values: readonly string[]; card?: CardSecret };
-
-export type VaultSetup = { id: string; kind: VaultKind; name: string; label: string; origin: string };
 
 export const handle = (name: string) => `{{vault:${name}}}`;

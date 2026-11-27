@@ -1,4 +1,4 @@
-import type { EntryId, EntryRecord, TranscriptItem } from "@earendil-works/pi-durable";
+import type { EntryId, EntryRecord, JsonObject, TranscriptItem } from "@earendil-works/pi-durable";
 import { handleOf } from "../vault/form";
 import type { Gap } from "./store";
 
@@ -16,27 +16,29 @@ const VAULT_LINES: Record<string, string> = {
 	"app.vault_dismissed": "Dismissed the request for",
 };
 
-const field = (value: unknown, key: string): unknown =>
-	typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+type Json = JsonObject[string];
+
+const objectOf = (value: Json | undefined): JsonObject | undefined =>
+	typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
 
 function vaultName(data: EntryRecord["data"]): string {
-	const name = field(data, "name");
+	const name = objectOf(data)?.name;
 	return typeof name === "string" ? name : "";
 }
 
-export function liveOf(doc: unknown): Live {
-	const content = field(field(field(doc, "generation"), "message"), "content");
+export function liveOf(doc: JsonObject | undefined): Live {
+	const content = objectOf(objectOf(doc?.generation)?.message)?.content;
 	const texts = Array.isArray(content)
 		? content.flatMap((block) => {
-				const text = field(block, "text");
-				return field(block, "type") === "text" && typeof text === "string" ? [text] : [];
+				const part = objectOf(block);
+				return part?.type === "text" && typeof part.text === "string" ? [part.text] : [];
 			})
 		: undefined;
-	const failure = field(doc, "runFailure");
-	const reason = field(failure, "reason");
-	const detail = field(failure, "detail");
+	const failure = objectOf(doc?.runFailure);
+	const reason = failure?.reason;
+	const detail = failure?.detail;
 	return {
-		running: field(doc, "run") !== undefined,
+		running: doc?.run !== undefined,
 		streaming: texts?.join(""),
 		failure:
 			typeof reason === "string"
@@ -64,7 +66,7 @@ function rowOf(item: TranscriptItem): Row | undefined {
 		.join("");
 	const role = messages[0]?.role;
 	if (text === "" || role === undefined) return undefined;
-	const viaTelegram = field(entry.data, "channel") === "telegram";
+	const viaTelegram = objectOf(entry.data)?.channel === "telegram";
 	return { kind: "message", id: entry.id, role, text, viaTelegram };
 }
 

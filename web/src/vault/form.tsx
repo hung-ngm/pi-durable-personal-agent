@@ -5,7 +5,7 @@ import { Input } from "@web/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@web/components/ui/toggle-group";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import type { VaultItem, VaultKind, VaultSetup } from "../../../src/agent/vault/types";
+import type { VaultItem, VaultKind, VaultSetup } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 
 export const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };

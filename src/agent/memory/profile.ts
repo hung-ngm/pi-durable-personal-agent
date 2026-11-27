@@ -1,11 +1,12 @@
 import { obj, opt, str } from "@earendil-works/pi-schema";
+import type { ProfileFact } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { parser, trimmed } from "./parse";
 
 export const MAX_FACT_LENGTH = 300;
 export const MAX_FACTS = 100;
 
-export type ProfileFact = { id: string; text: string; updatedAt: number };
+export type { ProfileFact } from "../../../shared/contracts";
 
 const FactText = str({
 	maxLength: MAX_FACT_LENGTH,

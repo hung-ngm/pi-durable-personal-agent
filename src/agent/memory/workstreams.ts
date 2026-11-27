@@ -1,5 +1,12 @@
-import { arr, compile, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
+import { arr, compile, int, obj, oneOf, opt, type Schema, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
+import type {
+	Source,
+	WorkstreamContent,
+	WorkstreamRecord,
+	WorkstreamStatus,
+	WorkstreamSummary,
+} from "../../../shared/contracts";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
@@ -10,16 +17,16 @@ const INDEX_SIZE = 8;
 const STATUSES = ["active", "waiting", "completed", "cancelled"] as const;
 
 const IdSchema = str({ minLength: 1, maxLength: 80, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" });
-const StatusSchema = oneOf(STATUSES);
+const StatusSchema: Schema<WorkstreamStatus> = oneOf(STATUSES);
 const RevisionSchema = int({ minimum: 0 });
 
-const SourceSchema = obj({
+const SourceSchema: Schema<Source> = obj({
 	reference: str({ maxLength: 300 }),
 	observation: str({ maxLength: 300 }),
 	observedAt: str({ format: "date-time" }),
 });
 
-const ContentSchema = obj({
+const ContentSchema: Schema<WorkstreamContent> = obj({
 	title: str({ maxLength: 100 }),
 	objective: str({ maxLength: 500 }),
 	status: StatusSchema,
@@ -41,20 +48,15 @@ export const FindWorkstreamsSchema = obj({
 	offset: opt(int({ minimum: 0 })),
 });
 
-export type WorkstreamStatus = Static<typeof StatusSchema>;
-export type Source = Static<typeof SourceSchema>;
-export type WorkstreamContent = Static<typeof ContentSchema>;
+export type {
+	Source,
+	WorkstreamContent,
+	WorkstreamRecord,
+	WorkstreamStatus,
+	WorkstreamSummary,
+} from "../../../shared/contracts";
 export type SaveWorkstreamInput = Static<typeof SaveWorkstreamSchema>;
 export type ForgetWorkstreamInput = Static<typeof ForgetWorkstreamSchema>;
-
-export type WorkstreamRecord = {
-	id: string;
-	revision: number;
-	content: WorkstreamContent;
-	updatedAt: string;
-};
-export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
-	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
 
 export const SAVE_CONFLICT =
 	"Workstream changed or was forgotten. Read it again and reconcile your update; use a new ID for a forgotten workstream.";

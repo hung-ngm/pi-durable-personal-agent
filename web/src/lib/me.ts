@@ -1,6 +1,5 @@
+import type { Me } from "../../../shared/contracts";
 import { query, store } from "./store";
-
-export type Me = { email: string; telegramLinked: boolean };
 
 export const me = query<Me | null>("/api/me", { fallback: null });
 

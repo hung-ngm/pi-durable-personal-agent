@@ -2,7 +2,7 @@ import { Button } from "@web/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { useId, useState } from "react";
-import type { PersonalInfo } from "../../../src/agent/memory/personal-info";
+import type { PersonalInfo } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import type { Done } from "./types";
 

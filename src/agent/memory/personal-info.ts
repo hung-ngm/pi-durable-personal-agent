@@ -1,5 +1,6 @@
-import { nullable, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import { nullable, obj, opt, type Schema, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
+import type { PersonalInfo } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
@@ -54,7 +55,7 @@ const PERSONAL_INFO_FIELDS = {
 	countryCode: fieldSchema("countryCode"),
 };
 
-const PersonalInfoSchema = obj(PERSONAL_INFO_FIELDS);
+const PersonalInfoSchema: Schema<PersonalInfo> = obj(PERSONAL_INFO_FIELDS);
 
 export const PersonalInfoPatchSchema = obj({
 	firstName: opt(PERSONAL_INFO_FIELDS.firstName),
@@ -70,7 +71,8 @@ export const PersonalInfoPatchSchema = obj({
 	countryCode: opt(PERSONAL_INFO_FIELDS.countryCode),
 });
 
-export type PersonalInfo = Static<typeof PersonalInfoSchema>;
+export type { PersonalInfo } from "../../../shared/contracts";
+
 type PersonalInfoPatch = Static<typeof PersonalInfoPatchSchema>;
 
 const EMPTY_PERSONAL_INFO: PersonalInfo = {
