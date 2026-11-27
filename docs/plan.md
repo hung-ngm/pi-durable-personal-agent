@@ -15,13 +15,13 @@ A failed Prod check stops all other work. Roll back with `wrangler rollback` onl
 
 ```
 S0 to S7                  done (S5 and S6 await the owner's review)
-S8 browser
+S8 browser                 done, awaiting the owner's review
   S8a worker, run_browser   done, review-gated
   S8e no effects, browser card in chat   done, reviewed with S8a
   S8b ref tools, computer actions   done
   S8c vault autofill   done
-  S8d images (review-gated)   next
-S9 sandbox                 parallel to S8
+  S8d images   done, review-gated
+S9 sandbox                 next
 S10 activity page, README, deploy button   after S8 and S9
 ```
 
@@ -117,9 +117,7 @@ owner ─ chat or routine conversation (coordinator)
 web chat ─ browser card ─ live view iframe (watch, take over, full screen, stop)
 ```
 
-Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. The worker tool left is `capture_browser_image` with `session_id`, `label`, `source` (`viewport`, `full_page`, `element`, `image_resource`), and a `ref` that `element` and `image_resource` need. It stores a private image in R2 and needs no approval.
-
-It checks that `browser_sessions` holds its session id for this worker's task, as every worker tool does, and goes through `captureScreenshot`, so the vault mask covers it.
+Built in S8a: `run_browser`, `manage_browsers`, `playwright_execute`, `request_approval`, `complete_browser_task`. Built in S8b: `browser_snapshot`, `browser_text`, `browser_find`, `browser_wait_for`, `browser_act`, `computer_action`. Built in S8c: `vault_list`, `fill_from_vault`. Built in S8d: `capture_browser_image`.
 
 #### S8a. Worker, `run_browser`, Kernel session (done, review-gated)
 
@@ -145,21 +143,13 @@ Proved in production on 2026-11-27. The owner saved a login for `https://the-int
 - `fill_from_vault` is a probe script, then `openSecret` for the probed frame origin, then a fill script that checks the frame and `self.origin` again. It runs as a sequential tool, because the page has one focus and a second probe would retag the first call's fields.
 - Every screenshot runs between the `maskAdd` and `maskRemove` scripts. Snapshots drop the values of tagged fields.
 
-#### S8d. Browser images (review-gated)
+#### S8d. Browser images (done, review-gated)
 
-- [ ] Depends on: S8a.
-- [ ] Files: `src/agent/tools/browser-worker.ts`, `src/integrations/kernel-scripts.ts` (`image`), `src/agent/browser/images.ts`, `src/worker.ts` (`/artifacts/:id`), `src/agent/reply.ts`, `src/channels/` (Telegram `sendPhoto`, `sendMediaGroup`), `web/src/app.tsx` (render `![label](/artifacts/id)`), `test/browser.test.ts`, `test/telegram.test.ts`.
-- [ ] Shape: a `browser_images` row is `{ id, taskId, label, mediaType, byteSize, sha256, key, source }`, with `key` `browser-images/{id}` in R2.
-- [ ] Change: `capture_browser_image` captures under a memoized id, accepts PNG, JPEG, WebP, or GIF up to 10 MB, writes the bytes to `browser-images/{id}`, then upserts the row with their SHA-256. A rerun writes the same key, so one object.
-  - `viewport` is Kernel's screenshot. `full_page` is a JPEG cut so width plus height stays within Telegram's 10,000 px. `element` screenshots the ref. All three run under the vault mask.
-  - `image_resource` downloads the image under the ref with `context.request.get` inside the fixed `image` script, so the page's cookies apply. Proved on 2026-11-27: an infobox image came back as 200 `image/png`, and a 7.8 MB full-page PNG crossed `playwright.execute` as base64.
-  - `run_browser` lists the task's images as `![label](/artifacts/id)`, and the coordinator passes them on.
-  - The reply drops unknown ids and keeps the first 4. On Telegram the text goes without the references, then one photo or one media group uploaded from R2. `/artifacts/:id` needs the owner's session.
-- [ ] Unit: a capture stores one object, also on rerun. `/artifacts/:id` returns 401 without a session. A reply with two references sends one media group and text without them. A fifth reference is dropped. An unknown image id is dropped.
-- [ ] Live, in production: ask on Telegram for a photo of a product on a shop page. Pass: it arrives as an image, and web chat shows it inline.
-- [ ] Perf: `capture_browser_image` for a viewport, 6 samples. Fail above 3 times the S8a cold maximum.
+Proved in production on 2026-11-27 from web chat. A logo picture (PNG, 250×83), a viewport (1920×1080), a full page (JPEG, 1905×8095), and an infobox element (PNG, 310×1101) showed inline, and `/artifacts/:id` returned 401 without a session. A viewport capture took 1,057 to 1,099 ms warm and 2,666 ms cold over 6 samples, against a limit of 5,463 ms.
+
+- `capture_browser_image` writes `browser-images/{id}` in R2 under a memoized id, then upserts its `browser_images` row. The fixed `image` script takes the full page, an element, or the picture under a ref with `context.request.get`. Screenshots run under the reference-counted vault mask, so parallel captures stay masked.
+- `run_browser` lists images as `![label](/artifacts/id)`. The reply task sends Telegram text without them, then one photo or media group from R2. Web chat renders them inline.
 - [ ] Review: the owner checks images on Telegram and the web before S10.
-- [ ] README limits: the worker decides when an action is consequential, so `request_approval` is a prompt rule, not a code guard. `playwright_execute` runs model-written code, so a hostile page can make the worker read a filled field. The mask covers the plain, JSON, URL, hex, and base64 forms only. A vault value passes through Kernel's API inside a script.
 
 ### S9. Sandbox
 
@@ -198,6 +188,8 @@ Proved in production on 2026-11-27. The owner saved a login for `https://the-int
 - That a takeover on a phone accepts touch input. The pane's phone emulation sends mouse events, and Kernel's view ignored them.
 - What happens when the owner takes over while the worker still acts. A takeover is normally on a waiting task.
 - That the mask stops a value that model-written code reads and re-encodes.
+- That a Telegram reply delivers browser images as one photo or media group. Unit tests cover the upload, and the owner skipped the production check.
+- That `wrangler dev` on this machine can reach Kernel's browser hosts. Kernel's API answers, but every script there timed out at 30 to 35 s on 2026-11-27, so S8c and S8d were proved in production only.
 - That a filled login reaches the secure area and the saved profile opens it in a new task. The owner tested S8c with a fake account, so the site refused the login.
 - That Kernel's audit log does not keep the `code` body of a `playwright.execute` request (D27).
 - That `update_id` alone is a safe dedupe key. Telegram picks a random next id after a week with no updates.
