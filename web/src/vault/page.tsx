@@ -1,7 +1,28 @@
+import { Alert, AlertDescription } from "@web/components/ui/alert";
+import { Badge } from "@web/components/ui/badge";
+import { Button } from "@web/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@web/components/ui/dialog";
+import {
+	Item,
+	ItemActions,
+	ItemContent,
+	ItemDescription,
+	ItemGroup,
+	ItemTitle,
+} from "@web/components/ui/item";
+import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import type { VaultItem, VaultSetup } from "../../../src/agent/vault/types";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
+import { EmptyList, Page, PageSection } from "../shell/page";
 import { handleOf, KIND_LABEL, VaultForm } from "./form";
 import { dismissSetup, VaultSetupCard } from "./setup-card";
 
@@ -10,7 +31,12 @@ function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Pr
 		fallback: null,
 	});
 	if (setup === undefined) return null;
-	if (setup === null) return <p className="empty">This request is already closed.</p>;
+	if (setup === null)
+		return (
+			<Alert>
+				<AlertDescription>This request is already closed.</AlertDescription>
+			</Alert>
+		);
 	return (
 		<VaultSetupCard
 			setup={setup}
@@ -20,52 +46,76 @@ function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Pr
 	);
 }
 
+export function VaultList({ items, onDelete }: { items: VaultItem[]; onDelete: (name: string) => void }) {
+	if (items.length === 0) return <EmptyList>None yet.</EmptyList>;
+	return (
+		<ItemGroup>
+			{items.map((item) => (
+				<Item key={item.id} variant="outline" role="listitem">
+					<ItemContent className="min-w-0">
+						<ItemTitle className="line-clamp-none flex-wrap [overflow-wrap:anywhere]">
+							<span className="font-mono">{handleOf(item.name)}</span>
+							<Badge variant="secondary">{KIND_LABEL[item.kind]}</Badge>
+						</ItemTitle>
+						<ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+							{item.label}
+							{item.hint !== "" && ` · ${item.hint}`}
+						</ItemDescription>
+						<ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+							{item.origins.length === 0 ? "No origins" : item.origins.join(", ")}
+						</ItemDescription>
+					</ItemContent>
+					<ItemActions>
+						<Button size="sm" variant="ghost" onClick={() => onDelete(item.name)}>
+							Delete
+						</Button>
+					</ItemActions>
+				</Item>
+			))}
+		</ItemGroup>
+	);
+}
+
+function AddSecret({ onSaved }: { onSaved: () => Promise<void> }) {
+	const [opened, setOpened] = useState(0);
+	return (
+		<Dialog onOpenChange={(open) => open && setOpened(opened + 1)}>
+			<DialogTrigger render={<Button variant="outline" className="self-start" />}>
+				<PlusIcon data-icon="inline-start" />
+				Add a secret
+			</DialogTrigger>
+			<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+				<DialogHeader>
+					<DialogTitle>Add a secret</DialogTitle>
+					<DialogDescription>The agent sees only its handle, never the value.</DialogDescription>
+				</DialogHeader>
+				<VaultForm key={opened} onSaved={() => void onSaved()} />
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 export function VaultPage({ setupId }: { setupId: string | null }) {
 	const [items, vault] = useQuery<VaultItem[]>("/api/vault");
-	const [adding, setAdding] = useState(0);
 	const [error, setError] = useState<string>();
-	const load = vault.refresh;
 
 	const remove = async (name: string) => {
 		const reply = await sendJson("DELETE", `/api/vault/items/${encodeURIComponent(name)}`);
 		setError(reply.ok ? undefined : `Delete failed (${reply.status}).`);
-		await load();
+		await vault.refresh();
 	};
 
 	return (
-		<div className="page">
-			{error && <p className="error">{error}</p>}
+		<Page error={error}>
 			{setupId !== null && (
-				<section>
-					<h2>Requested by the agent</h2>
-					<SetupRequest setupId={setupId} onSaved={load} />
-				</section>
+				<PageSection title="Requested by the agent">
+					<SetupRequest setupId={setupId} onSaved={vault.refresh} />
+				</PageSection>
 			)}
-			<section>
-				<h2>Secrets</h2>
-				{items?.length === 0 && <p className="empty">None yet.</p>}
-				{items?.map((item) => (
-					<div key={item.id} className="card">
-						<p>
-							{handleOf(item.name)} <span className="muted">· {KIND_LABEL[item.kind]}</span>
-						</p>
-						<p className="muted">
-							{item.label}
-							{item.hint !== "" && ` · ${item.hint}`} ·{" "}
-							{item.origins.length === 0 ? "no origins" : item.origins.join(", ")}
-						</p>
-						<div className="actions">
-							<button type="button" className="quiet" onClick={() => remove(item.name)}>
-								Delete
-							</button>
-						</div>
-					</div>
-				))}
-			</section>
-			<section>
-				<h2>Add a secret</h2>
-				<VaultForm key={adding} onSaved={() => void load().then(() => setAdding(adding + 1))} />
-			</section>
-		</div>
+			<PageSection title="Secrets">
+				{items !== undefined && <VaultList items={items} onDelete={(name) => void remove(name)} />}
+				<AddSecret onSaved={vault.refresh} />
+			</PageSection>
+		</Page>
 	);
 }

@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/
 import { sendJson } from "@web/lib/http";
 import { me, meWhileLinking } from "@web/lib/me";
 import { clock, useStore } from "@web/lib/store";
+import { ErrorAlert } from "@web/shell/page";
 import { useState } from "react";
 
 type LinkCode = { code: string; url: string; username: string; expiresAt: number };
@@ -12,7 +13,9 @@ export function TelegramCard() {
 	return (
 		<Card>
 			<CardHeader>
-				<CardTitle>Telegram</CardTitle>
+				<CardTitle>
+					<h2>Telegram</h2>
+				</CardTitle>
 				<CardDescription>
 					{linked
 						? "Telegram linked"
@@ -39,9 +42,9 @@ function TelegramLink() {
 	};
 	if (link === undefined || expired)
 		return (
-			<div className="flex flex-col items-start gap-2">
+			<div className="flex flex-col items-start gap-3">
 				<Button onClick={start}>Link Telegram</Button>
-				{error !== undefined && <p className="m-0 text-sm text-destructive">{error}</p>}
+				{error !== undefined && <ErrorAlert>{error}</ErrorAlert>}
 			</div>
 		);
 	return <LinkCodeShown link={link} />;
