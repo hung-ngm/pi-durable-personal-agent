@@ -24,6 +24,10 @@ Pin every version exactly.
 ### Chat
 
 - The owner chats in a web app over a WebSocket, or in a private chat with a Telegram bot. Telegram images go to R2.
+- Web chat opens on the newest messages. Scrolling up loads older ones, page by page, back to the first message, marked "Start of conversation". Loading a page never moves what the owner is reading.
+- While the owner reads older messages, a new message or a streaming answer leaves the view still. A "New messages" pill appears. Tapping it scrolls to the bottom.
+- A dropped connection resumes with only the entries it missed.
+- The agent's answers render headings, bold, italic, lists, inline code, code blocks, links, and tables, in web chat and in Telegram. A half-written answer renders as it will once complete. The owner's own messages stay plain text.
 - A reply can carry up to 4 images from a browser task. Telegram shows them as photos. Web chat shows them inline.
 - The same message delivered twice creates one task.
 - A new channel, such as Linq, is one implementation of the `Channel` interface.
@@ -126,6 +130,9 @@ Pin every version exactly.
 - Check that a browser session belongs to the worker's task before every browser call.
 - Never put a Kernel live view URL in model input or in a chat socket frame. The web app mints it for the signed-in owner when a card opens its view.
 - The web app uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. `scripts/guard.ts` enforces it.
+- No HTML from the model reaches the web page. Markdown becomes a tree of the supported subset, and React renders the tree. A link renders only for an `http` or `https` URL or `/artifacts/<id>`. An image renders only for `/artifacts/<id>`. `scripts/guard.ts` refuses `dangerouslySetInnerHTML` and `innerHTML` in `web/src`.
+- `shared/` holds code that runs in both the Worker and the browser. It imports nothing from `src/`, `web/`, or `test/`.
+- Telegram replies use HTML parse mode. No chunk splits a tag. A chunk Telegram refuses with a 400 is sent once more as plain text.
 - Never store or log a Telegram file download URL. It holds the bot token.
 - Keep to Telegram's limits: one message per second per chat, 20 per minute in a group, about 30 per second in total. Each channel states its limits in its `Channel` metadata. After a 429, wait for `retry_after` with an alarm.
 
@@ -138,6 +145,8 @@ Linq and iMessage until access exists, Link checkout, address and contact vault 
 Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not internals. [docs/plan.md](docs/plan.md) has the build order.
 
 - A duplicate Telegram update creates one task. A wrong or missing secret header is rejected.
+- Web chat pages back past the watch window to the first entry. A request for older entries without the owner's session is refused. A reconnect receives only the entries it missed.
+- Markdown with an HTML or `javascript:` payload renders as inert text. An unclosed code block renders as code while it streams.
 - A Telegram update from anyone but the linked owner is dropped.
 - A risky tool pauses. The Durable Object is evicted. An approval resumes the tool, which runs once with the original arguments.
 - A denied or expired request blocks the tool and writes an audit row.
