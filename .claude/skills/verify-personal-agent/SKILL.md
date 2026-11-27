@@ -106,7 +106,7 @@ Run Cleanup after a failed attempt too.
 
 The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `https://pi-durable-personal-agent.prohungnguyenminh.workers.dev`. Drive it only after your commit is live:
 
-1. Wait until the CI run for `git rev-parse HEAD` has finished with conclusion `success`, deploy job included: `gh run list --commit <sha> --json status,conclusion`. `gh run watch` can return after the check job, before the deploy.
+1. Run `verify.sh deployed` with `run_in_background`. It polls the push run for `git rev-parse HEAD` every 10 seconds and prints `DEPLOYED <sha>` once the run and its deploy job both end in `success`. It exits 1 if HEAD is not on `origin/main`, if the run fails, or after 900 seconds, which a second argument changes. `gh run watch` can return after the check job, before the deploy.
 2. Prove the new code answers before you drive anything. Look for a string, handle or socket frame that only the new code produces.
 
 - There is nothing to launch and nothing to stop.
@@ -118,11 +118,12 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Helpers
 
-`scripts/verify.sh` is executable and takes two commands:
+`scripts/verify.sh` is executable and takes three commands:
 
 ```bash
 .claude/skills/verify-personal-agent/scripts/verify.sh run-dir
 .claude/skills/verify-personal-agent/scripts/verify.sh doctor [base-url]
+.claude/skills/verify-personal-agent/scripts/verify.sh deployed [timeout-seconds]
 ```
 
 ## Last proved

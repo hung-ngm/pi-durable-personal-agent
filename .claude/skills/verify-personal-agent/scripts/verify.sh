@@ -33,8 +33,35 @@ doctor)
 	[ "$fail" = 0 ] && echo "DOCTOR OK" || echo "DOCTOR FAILED"
 	exit "$fail"
 	;;
+deployed)
+	limit="${2:-900}"
+	sha="$(git rev-parse HEAD)"
+	if ! git merge-base --is-ancestor "$sha" origin/main; then
+		echo "HEAD ${sha:0:7} is not on origin/main. Push it first."
+		exit 1
+	fi
+	start=$SECONDS
+	while :; do
+		run="$(gh run list --commit "$sha" --event push --limit 1 --json databaseId,status,conclusion \
+			--jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null)"
+		read -r id status conclusion <<<"${run:-none waiting none}"
+		deploy=none
+		[ "$status" = completed ] && deploy="$(gh run view "$id" --json jobs --jq '.jobs[] | select(.name == "deploy") | .conclusion')"
+		echo "$(date -u +%H:%M:%S) ${sha:0:7} run ${id} ${status} ${conclusion:-none}, deploy ${deploy:-none}"
+		if [ "$status" = completed ]; then
+			[ "$conclusion" = success ] && [ "$deploy" = success ] && echo "DEPLOYED ${sha:0:7}" && exit 0
+			echo "NOT DEPLOYED: see gh run view $id --log-failed"
+			exit 1
+		fi
+		if [ $((SECONDS - start)) -ge "$limit" ]; then
+			echo "TIMED OUT after ${limit}s waiting for the run of ${sha:0:7}"
+			exit 1
+		fi
+		sleep 10
+	done
+	;;
 *)
-	echo "usage: verify.sh run-dir | doctor [base-url]" >&2
+	echo "usage: verify.sh run-dir | doctor [base-url] | deployed [timeout-seconds]" >&2
 	exit 2
 	;;
 esac
