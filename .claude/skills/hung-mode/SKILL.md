@@ -44,7 +44,7 @@ A change to `src/agent/routines/routines.ts`, `src/agent/alarm.ts`, or the alarm
 - When a check fails, fix the code. Do not add a `biome-ignore`, raise a number in `scripts/guard-allow.json`, add a comment to its kept list, or skip the hook.
 - When a check is wrong, change the check in its own commit and say why in the message.
 - When you correct the same mistake a second time, add a rule to `scripts/guard.ts` and show it failing on the mistake.
-- The hook hashes the whole working tree. Any write after the check, such as `covered.json` from `sync.ts --update`, needs a fresh `bun run check`. With a routine change, the order is `check --mutants`, then `sync.ts --update`, then `bun run check`, then commit.
+- The hook hashes the whole working tree, Markdown aside. Any write after the check, such as `covered.json` from `sync.ts --update`, needs a fresh `bun run check`. A commit that stages only `*.md` files passes without one. With a routine change, the order is `check --mutants`, then `sync.ts --update`, then `bun run check`, then commit.
 
 ## Editing and tests
 
