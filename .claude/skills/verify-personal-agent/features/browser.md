@@ -34,7 +34,7 @@ Preconditions: production, CI green for the commit, signed in, status "Connected
 - Local `wrangler dev` on this machine cannot run a task. Kernel's API answers, but every script times out at 30 to 35 s. Prove browser work in production, and say so.
 - The coordinator prefers `web_fetch` for a plain read. Ask for an image, or name `run_browser`.
 - The card has no read endpoint. `GET /api/browser` returns 404, so prove card state from the DOM, and prove results from the reply and `/artifacts`.
-- The card disappears when a task succeeds. Act on it while it says Working, or use a longer task.
+- The card disappears when a task succeeds, often within 40 s. To drive the card at leisure, ask the agent to open a page, ask you to take over, and leave the browser open. The card then says "Waiting for you" until you choose "Stop".
 - A pending approval keeps the conversation busy, and later messages wait. Always choose "Deny" or "Stop" before the run ends.
 - `/api/browser/*` needs a same-origin `Origin` header. Use the buttons.
 - The first script in a new browser is cold, 1.4 to 2.7 s. In Perf, report the first call apart from the warm ones, and set the limit from the matching baseline.
