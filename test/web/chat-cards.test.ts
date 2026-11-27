@@ -1,5 +1,7 @@
 import { BrowserCardView } from "@web/browser/card";
+import { viewer } from "@web/browser/live-view";
 import { Approval } from "@web/chat/approval";
+import { Thread } from "@web/chat/thread";
 import { VaultForm } from "@web/vault/form";
 import { VaultSetupCard } from "@web/vault/setup-card";
 import { createElement } from "react";
@@ -71,5 +73,30 @@ describe("chat cards", () => {
 		);
 		expect(waiting).toMatch(/data-slot="trace-line" data-status="pending"/);
 		expect(text(waiting)).toContain("|Waiting for you|");
+	});
+
+	it("lifts the viewport's containment while a browser view is full screen", () => {
+		const card = {
+			id: "t1",
+			title: "Open example.com",
+			domains: [],
+			startedAt: Date.now(),
+			state: "working" as const,
+			browser: true,
+		};
+		const thread = () =>
+			renderToStaticMarkup(
+				createElement(Thread, { view: undefined, waiting: [], cards: [card], approvals: [], setups: [] }),
+			);
+		expect(thread()).not.toContain('data-browser-full="');
+		viewer.set({ kind: "lost", why: "Gone", taskId: "t1", mode: "watch", full: true });
+		try {
+			const html = thread();
+			expect(html).toMatch(/data-slot="message-scroller-viewport"[^>]*data-browser-full="true"/);
+			expect(html).toContain("fixed inset-0 z-50");
+			expect(text(html)).toContain("|Exit full screen|");
+		} finally {
+			viewer.set({ kind: "closed" });
+		}
 	});
 });
