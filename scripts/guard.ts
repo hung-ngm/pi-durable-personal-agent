@@ -386,7 +386,7 @@ function check(file: string): Violation[] {
 		if (file.startsWith("web/src/") && !file.startsWith(SHADCN_UI) && rendersRawElement(node))
 			report(
 				node.getStart(source),
-				`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI} (D24). Render the shadcn component from @web/components/ui.`,
+				`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI}. Render the shadcn component from @web/components/ui.`,
 			);
 		if (shipped && isCast(node)) casts += 1;
 	});
