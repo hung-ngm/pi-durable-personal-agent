@@ -18,7 +18,8 @@
 		"noImplicitReturns": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
-		"erasableSyntaxOnly": true
+		"erasableSyntaxOnly": true,
+		"paths": { "@web/*": ["./web/src/*"] }
 	},
 	"include": ["src", "shared", "test"]
 }

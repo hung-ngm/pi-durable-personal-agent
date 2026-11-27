@@ -11,6 +11,17 @@ const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
 const D1_MIGRATIONS = "migrations";
 const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
 const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
+const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
+const SHADCN_UI = "web/src/components/ui/";
+const LEGACY_UI = [
+	"web/src/app.tsx",
+	"web/src/browser/card.tsx",
+	"web/src/chat/markdown.tsx",
+	"web/src/chat/thread.tsx",
+	"web/src/memory/page.tsx",
+	"web/src/settings/page.tsx",
+	"web/src/vault/page.tsx",
+];
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -306,6 +317,16 @@ function isCast(node: ts.Node): boolean {
 	return ts.isAsExpression(node) && !(ts.isTypeReferenceNode(node.type) && node.type.getText() === "const");
 }
 
+function rawTag(node: ts.Node): string | undefined {
+	if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return undefined;
+	return ts.isIdentifier(node.tagName) ? node.tagName.text : undefined;
+}
+
+function rendersRawElement(node: ts.Node): boolean {
+	const tag = rawTag(node);
+	return tag !== undefined && RAW_ELEMENTS.has(tag);
+}
+
 function check(file: string): Violation[] {
 	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
 	const violations: Violation[] = [];
@@ -323,6 +344,7 @@ function check(file: string): Violation[] {
 	const layers = LAYERS.filter((layer) => file.startsWith(layer.from) && !under(file, layer.except ?? []));
 	const shipped = under(file, ["src/", "shared/", "web/src/"]);
 	let casts = 0;
+	let rawElements = 0;
 	everyNode(source, (node) => {
 		if (
 			(ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) &&
@@ -371,8 +393,18 @@ function check(file: string): Violation[] {
 				node.getStart(source),
 				`${node.text} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
 			);
+		if (file.startsWith("web/src/") && rendersRawElement(node)) {
+			rawElements += 1;
+			if (!file.startsWith(SHADCN_UI) && !LEGACY_UI.includes(file))
+				report(
+					node.getStart(source),
+					`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI} (D24). Render the shadcn component from @web/components/ui.`,
+				);
+		}
 		if (shipped && isCast(node)) casts += 1;
 	});
+	if (LEGACY_UI.includes(file) && rawElements === 0)
+		report(0, "renders no raw element any more. Delete it from LEGACY_UI in scripts/guard.ts.");
 
 	const allowedCasts = allow.casts[file] ?? 0;
 	if (shipped && casts > allowedCasts)
@@ -453,6 +485,14 @@ const violations = [...files.flatMap(check), ...inexactVersions(), ...changedMig
 for (const file of [...Object.keys(allow.comments), ...Object.keys(allow.casts)])
 	if (!files.includes(file))
 		violations.push({ file: ALLOW_FILE, line: 1, message: `lists ${file}, which no longer exists.` });
+
+for (const file of LEGACY_UI)
+	if (!files.includes(file))
+		violations.push({
+			file: "scripts/guard.ts",
+			line: 1,
+			message: `LEGACY_UI lists ${file}, which no longer exists.`,
+		});
 
 for (const { file, line, message } of violations) console.error(`${file}:${line} ${message}`);
 if (violations.length > 0) {
