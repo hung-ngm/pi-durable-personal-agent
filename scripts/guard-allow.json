@@ -5,11 +5,7 @@
 		]
 	},
 	"casts": {
-		"src/agent/memory/workstreams.ts": 1,
-		"src/agent/routines/routines.ts": 1,
 		"src/agent/routines/timing.ts": 1,
-		"src/channels/telegram.ts": 2,
-		"src/channels/web-socket.ts": 1,
 		"src/worker.ts": 1
 	},
 	"migrations": {

@@ -1,13 +1,44 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { ADDRESS, fields, googleFailure, list, textOf } from "./google-result";
+import { ADDRESS, googleFailure, googleValue } from "./google-result";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3";
 const EVENT_FIELDS =
 	"items(id,status,summary,description,location,start,end,attendees(email,responseStatus),htmlLink)";
+
+const EventTime = opt(obj({ dateTime: opt(str()), date: opt(str()), timeZone: opt(str()) }, { open: true }));
+
+const EventSchema = obj(
+	{
+		id: opt(str()),
+		status: opt(str()),
+		summary: opt(str()),
+		htmlLink: opt(str()),
+		start: EventTime,
+		end: EventTime,
+	},
+	{ open: true },
+);
+
+const EventList = compile(obj({ items: opt(arr(EventSchema)) }, { open: true }));
+
+const CreatedEvent = compile(EventSchema);
+
+const Reason = obj({ reason: opt(str()) }, { open: true });
+
+const Period = obj({ start: opt(str()), end: opt(str()) }, { open: true });
+
+const FreeBusy = compile(
+	obj(
+		{
+			calendars: opt(map(obj({ busy: opt(arr(Period)), errors: opt(arr(Reason)) }, { open: true }))),
+		},
+		{ open: true },
+	),
+);
 
 const instant = (description: string) =>
 	str({ minLength: 1, maxLength: 40, description: `${description}, RFC 3339 with an offset.` });
@@ -36,9 +67,12 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 					fields: EVENT_FIELDS,
 				});
 				const calendar = encodeURIComponent(calendarId ?? "primary");
-				const listed = await deps.google.call(`${CALENDAR}/calendars/${calendar}/events?${params}`);
+				const listed = googleValue(
+					await deps.google.call(`${CALENDAR}/calendars/${calendar}/events?${params}`),
+					EventList,
+				);
 				if (!listed.ok) return googleFailure(listed, deps.appUrl);
-				const events = list(fields(listed.value).items);
+				const events = listed.value.items ?? [];
 				if (events.length === 0) return text("No events in that range.");
 				return text(untrusted("calendar", JSON.stringify(events, null, 1)));
 			},
@@ -55,28 +89,25 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 			replay: "safe",
 			async execute({ calendars, timeMin, timeMax, timezone }) {
 				const ids = calendars ?? ["primary"];
-				const busy = await deps.google.call(`${CALENDAR}/freeBusy`, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						timeMin,
-						timeMax,
-						timeZone: timezone ?? "UTC",
-						items: ids.map((id) => ({ id })),
+				const busy = googleValue(
+					await deps.google.call(`${CALENDAR}/freeBusy`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							timeMin,
+							timeMax,
+							timeZone: timezone ?? "UTC",
+							items: ids.map((id) => ({ id })),
+						}),
 					}),
-				});
+					FreeBusy,
+				);
 				if (!busy.ok) return googleFailure(busy, deps.appUrl);
-				const found = Object.entries(fields(fields(busy.value).calendars)).map(([id, value]) => {
-					const entry = fields(value);
-					return {
-						calendar: id,
-						busy: list(entry.busy).map((period) => ({
-							start: textOf(fields(period).start),
-							end: textOf(fields(period).end),
-						})),
-						errors: list(entry.errors).map((error) => textOf(fields(error).reason)),
-					};
-				});
+				const found = Object.entries(busy.value.calendars ?? {}).map(([id, entry]) => ({
+					calendar: id,
+					busy: (entry.busy ?? []).map((period) => ({ start: period.start ?? "", end: period.end ?? "" })),
+					errors: (entry.errors ?? []).map((error) => error.reason ?? ""),
+				}));
 				const errors = found.flatMap((entry) => entry.errors.map((reason) => `${entry.calendar}: ${reason}`));
 				if (errors.length > 0) return text(`Could not read availability for ${errors.join(", ")}.`, true);
 				return text(
@@ -120,16 +151,17 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 					}),
 				});
 				if (!event.ok && event.status === 409) event = await deps.google.call(`${events}/${id}`);
-				if (!event.ok) return googleFailure(event, deps.appUrl);
-				const created = fields(event.value);
+				const created = googleValue(event, CreatedEvent);
+				if (!created.ok) return googleFailure(created, deps.appUrl);
+				const { id: eventId, status, summary, start, end, htmlLink } = created.value;
 				return text(
 					JSON.stringify({
-						id: textOf(created.id),
-						status: textOf(created.status),
-						summary: textOf(created.summary),
-						start: created.start,
-						end: created.end,
-						link: textOf(created.htmlLink),
+						id: eventId ?? "",
+						status: status ?? "",
+						summary: summary ?? "",
+						start,
+						end,
+						link: htmlLink ?? "",
 					}),
 				);
 			},

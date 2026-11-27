@@ -1,14 +1,20 @@
 import type { Op } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import { bool, compile, lit, obj, type Static, str, union } from "@earendil-works/pi-schema";
 import type { BrowserCard } from "../agent/browser/tasks";
 import type { Inbound } from "../agent/intake";
 import type { VaultSetup } from "../agent/vault/types";
 
 export type ApprovalCard = { id: string; tool: string; arguments: string; expiresAt: number };
 
-export type ClientFrame =
-	| { type: "send"; id: string; text: string }
-	| { type: "decide"; approvalId: string; allow: boolean };
+const ClientFrameSchema = union([
+	obj({ type: lit("send"), id: str(), text: str() }, { open: true }),
+	obj({ type: lit("decide"), approvalId: str(), allow: bool() }, { open: true }),
+]);
+
+const clientFrame = compile(ClientFrameSchema);
+
+export type ClientFrame = Static<typeof ClientFrameSchema>;
 export type ServerFrame =
 	| { type: "view"; view: ConversationView }
 	| { type: "ops"; ops: readonly Op[] }
@@ -58,14 +64,13 @@ export function parseClientFrame(data: string | ArrayBuffer): Inbound | null {
 	} catch {
 		return null;
 	}
-	if (typeof frame !== "object" || frame === null) return null;
-	const { type, id, text, approvalId, allow } = frame as Record<string, unknown>;
-	if (type === "decide") {
-		if (typeof approvalId !== "string" || !/^[A-Za-z0-9-]{1,48}$/.test(approvalId)) return null;
-		if (typeof allow !== "boolean") return null;
+	if (!clientFrame.check(frame)) return null;
+	if (frame.type === "decide") {
+		const { approvalId, allow } = frame;
+		if (!/^[A-Za-z0-9-]{1,48}$/.test(approvalId)) return null;
 		return { id: `web:decision:${approvalId}`, channel: "web", kind: "decision", approvalId, allow };
 	}
-	if (type !== "send" || typeof id !== "string" || typeof text !== "string") return null;
+	const { id, text } = frame;
 	if (!/^[A-Za-z0-9-]{1,64}$/.test(id) || text.trim() === "" || text.length > MAX_TEXT) return null;
 	return { id: `web:${id}`, channel: "web", kind: "message", text };
 }

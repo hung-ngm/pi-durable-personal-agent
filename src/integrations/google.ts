@@ -1,3 +1,4 @@
+import { arr, compile, obj, opt, str } from "@earendil-works/pi-schema";
 import { getAuth } from "../auth/auth";
 import { GOOGLE_SCOPES } from "../auth/options";
 import type { GoogleLink, GoogleResult } from "./google-types";
@@ -15,24 +16,26 @@ const RATE_REASONS = new Set([
 ]);
 const SCOPE_REASONS = new Set(["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]);
 
-const fields = (value: unknown): Record<string, unknown> =>
-	typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {};
+const Reasons = opt(arr(obj({ reason: opt(str()) }, { open: true })));
 
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const ErrorBody = compile(
+	obj({ error: obj({ errors: Reasons, details: Reasons }, { open: true }) }, { open: true }),
+);
+
+const IdToken = compile(obj({ email: str() }, { open: true }));
 
 function reasons(body: unknown): string[] {
-	const error = fields(fields(body).error);
-	return [...list(error.errors), ...list(error.details)]
-		.map((item) => fields(item).reason)
-		.filter((reason): reason is string => typeof reason === "string");
+	if (!ErrorBody.check(body)) return [];
+	const { errors = [], details = [] } = body.error;
+	return [...errors, ...details].flatMap((item) => (item.reason === undefined ? [] : [item.reason]));
 }
 
 function emailOf(idToken: string | null | undefined): string {
 	const payload = idToken?.split(".")[1];
 	if (payload === undefined) return "";
 	try {
-		const email = fields(JSON.parse(atob(payload.replaceAll("-", "+").replaceAll("_", "/")))).email;
-		return typeof email === "string" ? email : "";
+		const claims: unknown = JSON.parse(atob(payload.replaceAll("-", "+").replaceAll("_", "/")));
+		return IdToken.check(claims) ? claims.email : "";
 	} catch {
 		return "";
 	}

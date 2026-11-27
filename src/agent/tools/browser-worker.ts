@@ -3,6 +3,7 @@ import { defineTool, type ToolExecutionApi, type ToolExecutionResult } from "@ea
 import {
 	arr,
 	bool,
+	compile,
 	int,
 	lit,
 	num,
@@ -12,6 +13,7 @@ import {
 	type Static,
 	str,
 	union,
+	unknown,
 } from "@earendil-works/pi-schema";
 import type {
 	ComputerAction,
@@ -468,21 +470,28 @@ const FILL_ROLES = [
 	"value",
 ] as const;
 
-type FillRole = (typeof FILL_ROLES)[number];
+const FillRoleSchema = oneOf(FILL_ROLES);
 
-type Probe = { origin: string; frame: { index: number; url: string }; roles: FillRole[] };
+type FillRole = Static<typeof FillRoleSchema>;
 
-const isFillRole = (value: unknown): value is FillRole => FILL_ROLES.some((role) => role === value);
+const isFillRole = compile(FillRoleSchema).check;
 
-function probeOf(value: Record<string, unknown>): Probe | undefined {
-	const origin = stringField(value, "origin");
-	const frame = isRecord(value.frame) ? value.frame : undefined;
-	const index = frame?.index;
-	const url = frame === undefined ? undefined : stringField(frame, "url");
-	const roles = Array.isArray(value.roles) ? value.roles.filter(isFillRole) : [];
-	if (origin === undefined || typeof index !== "number" || url === undefined || roles.length === 0)
-		return undefined;
-	return { origin, frame: { index, url }, roles };
+const ProbeSchema = compile(
+	obj(
+		{
+			origin: str(),
+			frame: obj({ index: num(), url: str() }, { open: true }),
+			roles: arr(unknown()),
+		},
+		{ open: true },
+	),
+);
+
+function probeOf(value: unknown) {
+	if (!ProbeSchema.check(value)) return undefined;
+	const roles = value.roles.filter(isFillRole);
+	if (roles.length === 0) return undefined;
+	return { origin: value.origin, frame: { index: value.frame.index, url: value.frame.url }, roles };
 }
 
 function fillValues(payload: VaultPayload): Partial<Record<FillRole, string>> {
