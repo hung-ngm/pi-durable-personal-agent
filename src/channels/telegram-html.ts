@@ -1,0 +1,134 @@
+import { type Block, type Inline, parse, plainInline, plainText, splitBlocks } from "../../shared/markdown";
+
+const escapeHtml = (text: string) =>
+	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export function telegramHtml(markdown: string): string {
+	return blocks(parse(markdown), 0);
+}
+
+export function telegramPlain(markdown: string): string {
+	return plainText(parse(markdown));
+}
+
+function blocks(nodes: readonly Block[], depth: number): string {
+	return nodes.map((node) => block(node, depth)).join("\n\n");
+}
+
+function block(node: Block, depth: number): string {
+	switch (node.type) {
+		case "paragraph":
+			return inlines(node.content);
+		case "heading":
+			return `<b>${inlines(node.content)}</b>`;
+		case "rule":
+			return "———";
+		case "code":
+			return node.lang === ""
+				? `<pre>${escapeHtml(node.text)}</pre>`
+				: `<pre><code class="language-${node.lang}">${escapeHtml(node.text)}</code></pre>`;
+		case "list":
+			return node.items
+				.map((item, index) => {
+					const marker = node.ordered ? `${node.start + index}.` : "•";
+					const body = item.map((child) => block(child, depth + 1)).join("\n");
+					return `${"  ".repeat(depth)}${marker} ${body}`;
+				})
+				.join("\n");
+		case "table": {
+			const rows = [node.head, ...node.rows].map((row) => row.map(plainInline));
+			const widths = node.head.map((_, column) =>
+				Math.max(...rows.map((row) => [...(row[column] ?? "")].length)),
+			);
+			const lines = rows.map((row) =>
+				row
+					.map((cell, column) => cell.padEnd((widths[column] ?? 0) + cell.length - [...cell].length))
+					.join(" | "),
+			);
+			return `<pre>${escapeHtml(lines.map((line) => line.trimEnd()).join("\n"))}</pre>`;
+		}
+	}
+}
+
+function inlines(nodes: readonly Inline[]): string {
+	return nodes.map(inline).join("");
+}
+
+function inline(node: Inline): string {
+	switch (node.type) {
+		case "text":
+			return escapeHtml(node.text);
+		case "strong":
+			return `<b>${inlines(node.content)}</b>`;
+		case "em":
+			return `<i>${inlines(node.content)}</i>`;
+		case "code":
+			return `<code>${escapeHtml(node.text)}</code>`;
+		case "link":
+			return node.href.local
+				? inlines(node.content)
+				: `<a href="${escapeHtml(node.href.url)}">${inlines(node.content)}</a>`;
+		case "image":
+			return escapeHtml(node.alt);
+		case "break":
+			return "\n";
+	}
+}
+
+const size = (markdown: string) => telegramHtml(markdown).length;
+
+export function chunkMarkdown(text: string, limit: number): string[] {
+	const pieces = splitBlocks(text).flatMap((source) =>
+		size(source) <= limit ? [source] : tooBig(source, limit),
+	);
+	return pack(pieces, "\n\n", (body) => body, limit);
+}
+
+function tooBig(source: string, limit: number): string[] {
+	const [only] = parse(source);
+	if (only?.type === "code") {
+		const fence = only.text.includes("```") ? "~~~~" : "```";
+		const wrap = (body: string) => `${fence}${only.lang}\n${body}\n${fence}`;
+		return pack(only.text.split("\n"), "\n", wrap, limit);
+	}
+	const literal = (body: string) => body.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+	return pack(telegramPlain(source).split("\n"), "\n", literal, limit);
+}
+
+function pack(
+	units: readonly string[],
+	join: string,
+	wrap: (body: string) => string,
+	limit: number,
+): string[] {
+	const fits = (body: string) => size(wrap(body)) <= limit;
+	const out: string[] = [];
+	let current: string | undefined;
+	for (const unit of units.flatMap((each) => splitToFit(each, fits))) {
+		const candidate = current === undefined ? unit : `${current}${join}${unit}`;
+		if (current !== undefined && !fits(candidate)) {
+			out.push(wrap(current));
+			current = unit;
+		} else current = candidate;
+	}
+	if (current !== undefined) out.push(wrap(current));
+	return out;
+}
+
+function splitToFit(unit: string, fits: (body: string) => boolean): string[] {
+	const out: string[] = [];
+	let rest = [...unit];
+	while (rest.length > 1 && !fits(rest.join(""))) {
+		let low = 1;
+		let high = rest.length - 1;
+		while (low < high) {
+			const middle = Math.ceil((low + high) / 2);
+			if (fits(rest.slice(0, middle).join(""))) low = middle;
+			else high = middle - 1;
+		}
+		const space = rest.lastIndexOf(" ", low);
+		out.push(rest.slice(0, space > 0 ? space : low).join(""));
+		rest = rest.slice(space > 0 ? space + 1 : low);
+	}
+	return rest.length > 0 ? [...out, rest.join("")] : out;
+}

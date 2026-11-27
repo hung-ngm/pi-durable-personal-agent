@@ -118,7 +118,7 @@ export function replyTask(
 				const chunks =
 					parsed.text === "" && images.length > 0
 						? []
-						: split(parsed.text === "" ? "(no answer)" : parsed.text, channel.limits.maxTextLength);
+						: channel.chunk(parsed.text === "" ? "(no answer)" : parsed.text);
 				await runtime.commit(
 					() => ({
 						status: "running",
@@ -203,12 +203,6 @@ function answerText(entry: EntryRecord | undefined): string {
 		)
 		.join("")
 		.trim();
-}
-
-function split(text: string, size: number): string[] {
-	const chunks: string[] = [];
-	for (let start = 0; start < text.length; start += size) chunks.push(text.slice(start, start + size));
-	return chunks;
 }
 
 export type ReplyTask = ReturnType<typeof replyTask>;
