@@ -1,7 +1,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { Channel, ReplyImage, SendResult } from "../channels/channel";
-import type { AuditStart, Settled } from "./audit";
+import { deliveryOutcome, type Effects } from "./audit";
 import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "./browser/images";
 import { MESSAGE_ENTRY, type MessageEntryData } from "./intake";
 
@@ -24,7 +24,6 @@ type ReplyState =
 			chunks: string[];
 			images?: BrowserImage[];
 			next: number;
-			inFlight: boolean;
 			attempt?: number;
 	  };
 
@@ -40,26 +39,9 @@ export type ReplyMedia = {
 	load(image: BrowserImage): Promise<ReplyImage | null>;
 };
 
-export type SendAudit = {
-	start(entry: Omit<AuditStart, "startedAt">): Promise<unknown>;
-	settle(key: string, status: Settled, outcome: string | null): Promise<void>;
-};
-
-const SETTLED_SEND: Record<SendResult["kind"], Settled> = {
-	sent: "succeeded",
-	retry: "failed",
-	rejected: "failed",
-	unknown: "outcome_unknown",
-};
-
-function sendOutcome(result: SendResult): string | null {
-	if (result.kind === "sent") return null;
-	return result.kind === "retry" ? `rate limited, retry after ${result.afterSeconds} s` : result.detail;
-}
-
 export function replyTask(
 	channel: Channel,
-	audit: SendAudit,
+	effects: Effects,
 	routineSettled: RoutineSettled,
 	mask: (text: string) => string,
 	media: ReplyMedia,
@@ -123,45 +105,40 @@ export function replyTask(
 				await runtime.commit(
 					() => ({
 						status: "running",
-						checkpoint: { phase: "send", chatId, chunks, images, next: 0, inFlight: false },
+						checkpoint: { phase: "send", chatId, chunks, images, next: 0 },
 					}),
 					context,
 				);
 			},
 			send: async (task, runtime, context) => {
-				const { chatId, chunks, images = [], next, inFlight, attempt = 0 } = task.state.checkpoint;
+				const { chatId, chunks, images = [], next, attempt = 0 } = task.state.checkpoint;
 				const steps = chunks.length + (images.length > 0 ? 1 : 0);
-				const key = `reply:${task.id}:${next}:${attempt}`;
 				const done = (result: ReplyResult) =>
 					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
 				if (steps === 0) return done({ delivery: "sent" });
-				if (inFlight) {
-					await audit.settle(key, "outcome_unknown", "the Durable Object restarted during the send");
-					return done({ delivery: "outcome_unknown", detail: `step ${next} of ${steps}` });
-				}
-				await audit.start({
-					key,
-					action: `${channel.id}_send`,
-					detail: `reply ${task.input.requestId}, ${next < chunks.length ? "chunk" : "images"} ${next + 1} of ${steps}`,
-				});
-				await runtime.commit(
-					() => ({
-						status: "running",
-						checkpoint: { phase: "send", chatId, chunks, images, next, inFlight: true, attempt },
-					}),
-					context,
+				const effect = await effects.run(
+					{
+						key: `reply:${task.id}:${next}:${attempt}`,
+						action: `${channel.id}_send`,
+						detail: `reply ${task.input.requestId}, ${next < chunks.length ? "chunk" : "images"} ${next + 1} of ${steps}`,
+					},
+					() =>
+						next < chunks.length
+							? channel.send(chatId, chunks[next] ?? "")
+							: sendImages(channel, media, chatId, images),
+					deliveryOutcome,
 				);
-				const result =
-					next < chunks.length
-						? await channel.send(chatId, chunks[next] ?? "")
-						: await sendImages(channel, media, chatId, images);
-				await audit.settle(key, SETTLED_SEND[result.kind], sendOutcome(result));
+				const result: SendResult = effect.ran
+					? effect.value
+					: effect.status === "succeeded"
+						? { kind: "sent" }
+						: { kind: "unknown", detail: `step ${next + 1} of ${steps} was already ${effect.status}` };
 				switch (result.kind) {
 					case "sent": {
 						if (next + 1 === steps) return done({ delivery: "sent" });
 						return runtime.sleepUntil(
 							runtime.now() + gapMs,
-							{ phase: "send", chatId, chunks, images, next: next + 1, inFlight: false },
+							{ phase: "send", chatId, chunks, images, next: next + 1 },
 							context,
 						);
 					}
@@ -170,7 +147,7 @@ export function replyTask(
 							return done({ delivery: "not_sent", detail: `rate limited ${attempt + 1} times` });
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
-							{ phase: "send", chatId, chunks, images, next, inFlight: false, attempt: attempt + 1 },
+							{ phase: "send", chatId, chunks, images, next, attempt: attempt + 1 },
 							context,
 						);
 					case "rejected":

@@ -2,8 +2,10 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine } from "../shared/contracts";
+import { auditRows } from "../src/agent/audit";
 
 import {
+	eventually,
 	fakeTelegram,
 	linkTelegram,
 	ORIGIN,
@@ -13,6 +15,7 @@ import {
 	until,
 	update,
 	webhook,
+	withDb,
 } from "./helpers";
 import type { ScriptStep, UserAgent } from "./worker";
 
@@ -140,6 +143,10 @@ describe("routines", () => {
 		);
 		await afterDowntime(MINUTE + 1_000);
 		await until(() => telegram.sent().some((sent) => sent.startsWith("Tea or coffee?")));
+		const asked = await eventually(async () =>
+			(await withDb(session.userId, (db) => auditRows(db))).find((row) => row.key.startsWith("ask_user:")),
+		);
+		expect(asked).toMatchObject({ action: "telegram_send", status: "succeeded" });
 
 		await evictDurableObject(owner());
 		const answer = update(OWNER_TG, { text: "tea please" });

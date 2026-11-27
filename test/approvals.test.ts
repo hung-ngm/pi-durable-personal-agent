@@ -271,14 +271,16 @@ describe("audited sends", () => {
 				return { kind: "sent" } as const;
 			},
 		};
-		const sendAudit = {
-			start: async () => calls.push("audit"),
-			settle: async () => undefined,
+		const effects = {
+			run: async () => {
+				calls.push("effect");
+				throw new Error("no effect expected");
+			},
 		};
 		const media = { find: async () => [], load: async () => null };
 		const task = replyTask(
 			channel,
-			sendAudit,
+			effects,
 			async () => undefined,
 			(text) => text,
 			media,
@@ -290,7 +292,7 @@ describe("audited sends", () => {
 			},
 			sleepUntil: async () => calls.push("sleep"),
 		};
-		const checkpoint = { phase: "send", chatId: "1", chunks: [], images: [], next: 0, inFlight: false };
+		const checkpoint = { phase: "send", chatId: "1", chunks: [], images: [], next: 0 };
 		await task.definition.phases.send?.(
 			{ id: "t1", input: { requestId: "r1" }, state: { checkpoint } } as never,
 			runtime as never,
@@ -317,6 +319,40 @@ describe("audited sends", () => {
 		expect(rows).toHaveLength(6);
 		expect(rows.every((row) => row.status === "failed")).toBe(true);
 	}, 20_000);
+
+	it("audits the approval request and the edit that closes it", async () => {
+		await script(session.userId, [echo("hi"), "Done."]);
+		await say("echo hi");
+		const message = await asked();
+		await webhook(tap(OWNER_TG, message.approve ?? ""));
+		await until(() => telegram.sent().includes("Done."));
+		const rows = await eventually(async () => {
+			const found = (await audit()).filter((row) => row.key.startsWith("approval-"));
+			return found.length === 2 && found.every((row) => row.status !== "started") && found;
+		});
+		expect(rows.map((row) => [row.action, row.status]).sort()).toEqual([
+			["telegram_edit", "succeeded"],
+			["telegram_send", "succeeded"],
+		]);
+	});
+
+	it("settles effects a dead instance left started as outcome_unknown on open, but not tool rows", async () => {
+		await say("hello");
+		await until(() => telegram.sent().length > 0);
+		await withDb(session.userId, async (db) => {
+			for (const key of ["approval-close:a1", "tool:999"])
+				await db.run(
+					"INSERT INTO audit (key, action, detail, status, started_at) VALUES (?, 'telegram_edit', 'x', 'started', 1)",
+					key,
+				);
+		});
+		await evictDurableObject(owner());
+		await runDurableObjectAlarm(owner());
+
+		const rows = await audit();
+		expect(rows.find((row) => row.key === "approval-close:a1")?.status).toBe("outcome_unknown");
+		expect(rows.find((row) => row.key === "tool:999")?.status).toBe("started");
+	});
 
 	it("audits send_message without asking for approval", async () => {
 		await script(session.userId, [{ tool: "send_message", args: { text: "Ping." } }, "Sent it."]);
