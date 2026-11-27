@@ -128,6 +128,8 @@ The production Worker is the URL in `BETTER_AUTH_URL` in `wrangler.jsonc`: `http
 
 ## Last proved
 
+2026-11-28, commit `46d157f` (U1), production: a computed-style dump of every element on Chat, Memory, Vault and Settings matched the build before Tailwind, plus profile add and delete and a chat reply with nested lists. Locally, the same dump matched, and memory add, edit and delete, a vault note add, error and delete, Link Google up to Google's page, and the Telegram link code all passed. To compare styles, dump `getComputedStyle` for every element into `localStorage` on the old build, then diff on the new one. Lazy images that have not loaded yet move the boxes below them.
+
 2026-11-27, commit `79ca021`, production: chat paging back to "Start of conversation" at desktop and phone width, the "New messages" pill, and a Markdown reply. Measure scroll movement in a `ResizeObserver` made after the page's own, since `requestAnimationFrame` reads the position before the page corrects it.
 
 Earlier, commit `c5d67fe`, production: doctor, memory `profile-add` and `profile-delete`, chat, and a reminder created, fired and deleted. Earlier the same day: browser tasks and images from web chat, and one Telegram photo, in [features/browser.md](features/browser.md).

@@ -122,11 +122,14 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 
 **Web app**
 - The chat socket carries whole-list frames, `approvals`, `setups`, and `browser`, pushed by `UserAgent.#broadcast` when the rows change. The thread renders them below the messages.
-- `lib/store.ts` has `store`, `query`, `useQuery`, and `clock`. `chat/store.ts` owns the chat socket and the `ConversationTranscript`. `browser/viewer.ts` is the live-view state machine, and `browser/live-view.ts` holds its store and DOM actions. Until U1 these files sit flat in `web/src`.
+- `lib/store.ts` has `store`, `query`, `useQuery`, and `clock`. `chat/store.ts` owns the chat socket and the `ConversationTranscript`. `browser/viewer.ts` is the live-view state machine, and `browser/live-view.ts` holds its store and DOM actions.
 - The Worker serves `dist/web` with `not_found_handling: "single-page-application"`, so `/memory`, `/vault`, and `/settings` load the app. The vault setup link is `/vault?setup=<id>`. Google linking returns to `/settings`, with `?error=<code>` on failure.
-- Copied shadcn files compile under the strict `web/tsconfig.json`, including `exactOptionalPropertyTypes`. When `bunx --bun shadcn add <name>` writes a file that fails `bun run check`, make the smallest edit that passes and keep it. A later `shadcn add --overwrite` needs the same edit, and `git diff` shows it.
+- Run the CLI as `bunx shadcn@4.23.1`. `bunx --bun shadcn` fails under Bun 1.4.4, whose `undici` has no `EnvHttpProxyAgent`. `init` cannot detect the app in `web/`, so `components.json` was written by hand. `add` writes `cn` imports from the `cn` package, not from `@web/lib/utils`.
+- Copied shadcn files compile under the strict `web/tsconfig.json`, including `exactOptionalPropertyTypes`. When `bunx shadcn@4.23.1 add <name>` writes a file that fails `bun run check`, make the smallest edit that passes and keep it. A later `shadcn add --overwrite` needs the same edit, and `git diff` shows it.
 - The shadcn skill lives in `.claude/skills/shadcn`. It loads in projects with a `components.json`. `skills-lock.json` pins its source commit.
 - Tests render components with `renderToStaticMarkup` inside the Workers pool, as `test/markdown.test.ts` does. There is no DOM test runner.
+- `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: body colour and background, `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility. The block sits below Tailwind's utilities, so a utility class on a shadcn component still wins, but an element with no utility for that property, such as a `p` with no margin class, gets the old default. U6 deletes the block with the rest of `style.css`.
+- `scripts/guard.ts` fails when a file in `LEGACY_UI` stops rendering a raw element, so each U step removes its files from the list in the commit that rebuilds them.
 - `.claude/skills/verify-personal-agent` finds elements by visible handle: button and textbox names, the heading "Agent", and the connection text. A step that changes a handle updates that skill in the same commit.
 - References: OpenInstinct at `refs/OpenInstinct` (MIT) for layout, tokens, and test style. The shadcn chatbot template at `github.com/shadcn-ui/chatbot-template` for the Chat pattern. OpenInstinct's `web/components/ai-elements` is the older Vercel AI SDK Elements set (Apache-2.0). Do not copy from it.
 
@@ -156,20 +159,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### U1. Foundation and layout
 
-- [ ] Depends on: nothing.
-- [ ] Files: `package.json`, `bun.lock`, `components.json`, `tsconfig.json`, `vitest.config.ts`, `biome.json`, `web/vite.config.ts`, `web/tsconfig.json`, `web/index.html`, every file under `web/src` (moved), `scripts/guard.ts`, `test/viewer.test.ts`, `test/markdown.test.ts`.
-- [ ] Change:
-  1. Move each file to its place in the target layout with `git mv`, and change only its imports. Commit the moves alone, so the diff shows renames.
-  2. Add `sendJson()` in `web/src/lib/http.ts`, and move every caller onto it: `postJson` in `app.tsx`, `send` in `memory.tsx`, `postTask` in `live-view.ts`, and the inline JSON calls in `vault.tsx` and `settings.tsx`. Delete the old helpers in the same commit.
-  3. Add `tailwindcss@4.3.5`, `@tailwindcss/vite@4.3.5`, and `shadcn@4.23.1` as exact dev dependencies. Run `bunx --bun shadcn init` with style `base-nova`, base color `neutral`, CSS variables on, and the CSS file `web/src/globals.css`. Set the aliases to `@web/components`, `@web/components/ui`, `@web/lib`, `@web/lib/utils`, and `@web/hooks`. If `init` does not detect the Vite app in `web/`, write `components.json` by hand from the shadcn manual installation page. The style adds `@base-ui/react`, `class-variance-authority`, `cn`, `lucide-react`, and `tw-animate-css`. Pin each one to an exact version. `web/src/lib/utils.ts` re-exports `cn` from the `cn` package.
-  4. In `globals.css`, replace shadcn's `.dark` variant with the media variant from D25, and put the dark tokens under `@media (prefers-color-scheme: dark)`. Import `style.css` after `globals.css`. Tailwind keeps its base styles in a cascade layer, and `style.css` has none, so the old rules still win on pages not yet rebuilt.
-  5. Turn on `css.parser.tailwindDirectives` in `biome.json`.
-  6. Add the D24 raw-element rule to `scripts/guard.ts`, with `LEGACY_UI` listing every file that renders one of those elements today.
-  7. Update the web paths under **Facts** in this file.
-- [ ] Result: the app looks and works as before. `bunx --bun shadcn info --json` reports `base-nova` and the `@web` aliases, and `bunx --bun shadcn add button` writes `web/src/components/ui/button.tsx`, which imports `cn` from `@web/lib/utils`.
-- [ ] Unit: the existing tests pass on the moved files. The guard refuses a raw `<button>` in a file that is not in `LEGACY_UI`. Prove it once with a scratch file, then delete the file.
-- [ ] Live: every journey in `verify-personal-agent` passes on `wrangler dev` with its current handles.
-- [ ] Perf: bundle sizes against the baseline. Fails if JS grows by more than 5 kB gzipped, because U1 ships no new component. Fails if CSS passes 15 kB gzipped.
+- [x] Done in production at `46d157f`. The files sit in the target layout, every POST, PUT and DELETE goes through `sendJson()` in `lib/http.ts`, Tailwind 4 and shadcn `base-nova` are set up with the `@web` alias, and the guard enforces D24 with `LEGACY_UI`. Bundle: JS 74.3 kB gzipped, CSS 3.9 kB gzipped. A computed-style dump of every element on Chat, Memory, Vault and Settings matched the old build.
 
 ### U2. Routes, header, and sign-in
 
