@@ -1,5 +1,5 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { createRoutine, deleteRoutine, listRoutines, type Routine } from "../routines/routines";
 import { type Timing, validTimeZone } from "../routines/timing";
@@ -23,10 +23,7 @@ const TimingSchema = union([
 	}),
 ]);
 
-type TimingInput =
-	| { kind: "once"; at: string }
-	| { kind: "interval"; every_minutes: number; starting_at?: string }
-	| { kind: "calendar"; repeat: "daily" | "weekdays" | "weekly"; time: string; tz: string; weekday?: number };
+type TimingInput = Static<typeof TimingSchema>;
 
 function parseTiming(input: TimingInput, now: number): Timing | string {
 	const instant = (iso: string) => (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? Date.parse(iso) : Number.NaN);
@@ -76,7 +73,7 @@ export function routineTools(deps: AgentDeps) {
 				),
 			}),
 			async execute(args, api, context) {
-				const timing = parseTiming(args.timing as TimingInput, deps.now());
+				const timing = parseTiming(args.timing, deps.now());
 				if (typeof timing === "string") return text(timing, true);
 				const id = await api.memo("routine", crypto.randomUUID().slice(0, 8), context);
 				const routine = await createRoutine(

@@ -1,12 +1,12 @@
-import { arr, compile, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, compile, int, lit, obj, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Parsed } from "../memory/parse";
-import type { AddVaultItem, Secrets, VaultPayload } from "./types";
+import type { Secrets } from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MIN_SECRET_LENGTH = 8;
 const MAX_ORIGINS = 20;
 
-const Payload = union([
+export const VaultPayloadSchema = union([
 	obj({ kind: lit("login"), username: str({ maxLength: 200 }), password: str({ maxLength: 1000 }) }),
 	obj({
 		kind: lit("card"),
@@ -20,16 +20,19 @@ const Payload = union([
 	obj({ kind: lit("note"), value: str({ maxLength: 10_000 }) }),
 ]);
 
-const AddSchema = obj({
+export const AddVaultItemSchema = obj({
 	name: str({ maxLength: 40 }),
 	label: str({ maxLength: 80 }),
 	origins: arr(str({ maxLength: 300 }), { maxItems: MAX_ORIGINS }),
-	payload: Payload,
+	payload: VaultPayloadSchema,
 	setupId: opt(str({ maxLength: 64 })),
 });
 
-const validateAdd = compile(AddSchema);
-const validatePayload = compile(Payload);
+export type VaultPayload = Static<typeof VaultPayloadSchema>;
+export type AddVaultItem = Static<typeof AddVaultItemSchema>;
+
+const validateAdd = compile(AddVaultItemSchema);
+const validatePayload = compile(VaultPayloadSchema);
 
 const long = (value: string) => value.length >= MIN_SECRET_LENGTH;
 

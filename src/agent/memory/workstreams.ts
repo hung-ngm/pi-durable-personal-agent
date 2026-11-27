@@ -1,4 +1,4 @@
-import { arr, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
@@ -7,35 +7,16 @@ const PAGE_SIZE = 20;
 const INDEX_SIZE = 8;
 
 const STATUSES = ["active", "waiting", "completed", "cancelled"] as const;
-export type WorkstreamStatus = (typeof STATUSES)[number];
-
-export type Source = { reference: string; observation: string; observedAt: string };
-export type WorkstreamContent = {
-	title: string;
-	objective: string;
-	status: WorkstreamStatus;
-	notes: string;
-	nextStep: string;
-	sources: Source[];
-};
-export type WorkstreamRecord = {
-	id: string;
-	revision: number;
-	content: WorkstreamContent;
-	updatedAt: string;
-};
-export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
-	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
-
-export const SAVE_CONFLICT =
-	"Workstream changed or was forgotten. Read it again and reconcile your update; use a new ID for a forgotten workstream.";
-export const MEMORY_FULL =
-	"Workstream memory is full (100 records). Ask which obsolete workstream to forget before adding another.";
-export const FORGET_CONFLICT = "Workstream changed. Read the current revision before forgetting it.";
 
 const IdSchema = str({ minLength: 1, maxLength: 80, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" });
 const StatusSchema = oneOf(STATUSES);
 const RevisionSchema = int({ minimum: 0 });
+
+const SourceSchema = obj({
+	reference: str({ maxLength: 300 }),
+	observation: str({ maxLength: 300 }),
+	observedAt: str({ format: "date-time" }),
+});
 
 const ContentSchema = obj({
 	title: str({ maxLength: 100 }),
@@ -43,14 +24,7 @@ const ContentSchema = obj({
 	status: StatusSchema,
 	notes: str({ maxLength: 3_000 }),
 	nextStep: str({ maxLength: 300 }),
-	sources: arr(
-		obj({
-			reference: str({ maxLength: 300 }),
-			observation: str({ maxLength: 300 }),
-			observedAt: str({ format: "date-time" }),
-		}),
-		{ maxItems: 8 },
-	),
+	sources: arr(SourceSchema, { maxItems: 8 }),
 });
 
 export const SaveWorkstreamSchema = obj({
@@ -66,21 +40,36 @@ export const FindWorkstreamsSchema = obj({
 	offset: opt(int({ minimum: 0 })),
 });
 
-export type SaveWorkstreamInput = { id: string; expectedRevision: number; content: WorkstreamContent };
-export type ForgetWorkstreamInput = { id: string; expectedRevision: number };
+export type WorkstreamStatus = Static<typeof StatusSchema>;
+export type Source = Static<typeof SourceSchema>;
+export type WorkstreamContent = Static<typeof ContentSchema>;
+export type SaveWorkstreamInput = Static<typeof SaveWorkstreamSchema>;
+export type ForgetWorkstreamInput = Static<typeof ForgetWorkstreamSchema>;
+
+export type WorkstreamRecord = {
+	id: string;
+	revision: number;
+	content: WorkstreamContent;
+	updatedAt: string;
+};
+export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
+	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
+
+export const SAVE_CONFLICT =
+	"Workstream changed or was forgotten. Read it again and reconcile your update; use a new ID for a forgotten workstream.";
+export const MEMORY_FULL =
+	"Workstream memory is full (100 records). Ask which obsolete workstream to forget before adding another.";
+export const FORGET_CONFLICT = "Workstream changed. Read the current revision before forgetting it.";
 
 function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
-	const fields = [
-		["title", trimmed(content.title, "title", 100)],
-		["objective", trimmed(content.objective, "objective", 500)],
-		["notes", trimmed(content.notes, "notes", 3_000, 0)],
-		["nextStep", trimmed(content.nextStep, "nextStep", 300, 0)],
-	] as const;
-	const out: Partial<WorkstreamContent> = { status: content.status };
-	for (const [name, result] of fields) {
-		if (!result.ok) return result;
-		out[name] = result.value;
-	}
+	const title = trimmed(content.title, "title", 100);
+	if (!title.ok) return title;
+	const objective = trimmed(content.objective, "objective", 500);
+	if (!objective.ok) return objective;
+	const notes = trimmed(content.notes, "notes", 3_000, 0);
+	if (!notes.ok) return notes;
+	const nextStep = trimmed(content.nextStep, "nextStep", 300, 0);
+	if (!nextStep.ok) return nextStep;
 	const sources: Source[] = [];
 	for (const source of content.sources) {
 		const reference = trimmed(source.reference, "reference", 300);
@@ -93,11 +82,21 @@ function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
 			observedAt: source.observedAt,
 		});
 	}
-	return { ok: true, value: { ...(out as WorkstreamContent), sources } };
+	return {
+		ok: true,
+		value: {
+			title: title.value,
+			objective: objective.value,
+			status: content.status,
+			notes: notes.value,
+			nextStep: nextStep.value,
+			sources,
+		},
+	};
 }
 
 export const parseWorkstreamSave = parser(SaveWorkstreamSchema, (input) => {
-	const content = cleanContent(input.content as WorkstreamContent);
+	const content = cleanContent(input.content);
 	return content.ok ? { ok: true, value: { ...input, content: content.value } } : content;
 });
 
