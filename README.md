@@ -154,7 +154,7 @@ To deploy your own copy, follow these steps:
 
 3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**. CI runs `wrangler d1 migrations apply --remote` before each deploy, and that command fails with error 7403 when the token has no D1 permission.
 4. In AI Gateway, open the `default` gateway and store your Anthropic API key under **Provider Keys**. If the gateway does not exist yet, create it with that name.
-5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain.
+5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain. On the Workers Free plan, Email Service sends only to verified addresses, so verify `OWNER_EMAIL`.
 6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL. `BROWSER_MODEL` picks the browser worker's model. Leave it empty to use `MODEL`.
 7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
 8. In Google Cloud, enable the Gmail, Google Calendar and People APIs. On the OAuth consent screen, add yourself as a test user. Create an OAuth client of type **Web application** with the redirect URI `<your worker URL>/api/auth/callback/google`.

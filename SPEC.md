@@ -1,171 +1,49 @@
 # Personal agent spec
 
-An open-source personal agent that one person deploys on their own Cloudflare account. The owner talks to it over Telegram or web chat. It remembers the owner, runs scheduled work, uses a real browser and a Linux sandbox, and asks before anything risky. Secrets never reach the model. The agent runtime is Pi Durable 1.6.0.
+An open-source personal agent that one person deploys on their own Cloudflare account. The owner talks to it over Telegram or web chat. It remembers the owner, runs scheduled work, uses a real browser and a Linux sandbox, and asks before anything risky. Secrets never reach the model.
+
+`package.json` pins every version. [README.md](README.md) covers setup, secrets, and bindings.
 
 ## Stack
 
-Pin every version exactly.
-
-- Package manager: [Bun](https://bun.com/docs).
-- Agent runtime: `@earendil-works/pi-durable@1.6.0`. Storage written by 1.6 cannot roll back to 1.5.
-- Platform: Cloudflare Workers with `nodejs_compat` and `wrangler@4.168.0`.
-- Web app: a React 19 single-page app, built with Vite and served from the Worker's static assets. It uses Tailwind CSS 4 and shadcn/ui in the `base-nova` style, which builds on Base UI. Pin `shadcn@4.23.1`, `tailwindcss@4.3.5`, and `@base-ui/react@1.9.0`.
-- App state: one SQLite-backed Durable Object per user, `UserAgent`.
-- Auth: [`better-auth@1.7.28`](https://better-auth.com/docs) on D1.
-- Models: Claude Opus 5.5 (`claude-opus-5-5`) through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider. The gateway bills the owner's Anthropic key (BYOK).
-- Messaging: a Telegram bot. Call the Bot API with `fetch`, not an SDK. Receive updates on a webhook.
-- Email: the `send_email` binding `EMAIL`. It sends the sign-in code and nothing else.
-- Browser: Kernel, through `@onkernel/sdk@0.154.0`. Do not bundle `@onkernel/browser-loop`. It needs Node and `sharp`.
-- Sandbox: `@cloudflare/sandbox@1.0.3`.
-- Files: a private R2 bucket.
-- Web search: Exa.
+- Runtime: Pi Durable on Cloudflare Workers, with one SQLite-backed Durable Object, `UserAgent`, per user. Bun is the package manager.
+- Auth: Better Auth on D1, with an emailed one-time code.
+- Model: Claude Opus 5.5 through Cloudflare AI Gateway, billed to the owner's Anthropic key.
+- Channels: a Telegram bot on a webhook, and a React web app served from the Worker's static assets, built on Tailwind CSS 4 and shadcn/ui.
+- Tools: Kernel browsers, the Cloudflare sandbox, Exa search, Gmail, Calendar, Contacts, and a private R2 bucket.
 
 ## Features
 
-### Chat
-
-- The owner chats in a web app over a WebSocket, or in a private chat with a Telegram bot. Telegram images go to R2.
-- Web chat opens on the newest messages. Scrolling up loads older ones, page by page, back to the first message, marked "Start of conversation". Loading a page never moves what the owner is reading.
-- While the owner reads older messages, a new message or a streaming answer leaves the view still. A "New messages" pill appears. Tapping it scrolls to the bottom.
-- A dropped connection resumes with only the entries it missed.
-- The agent's answers render headings, bold, italic, lists, inline code, code blocks, links, and tables, in web chat and in Telegram. A half-written answer renders as it will once complete. The owner's own messages stay plain text.
-- A reply can carry up to 4 images from a browser task. Telegram shows them as photos. Web chat shows them inline.
-- The same message delivered twice creates one task.
-- A new channel, such as Linq, is one implementation of the `Channel` interface.
-
-### Web app
-
-- The web app has four pages, each with its own URL: chat at `/`, `/memory`, `/vault`, and `/settings`. The back button moves between them.
-- The chat keeps its scroll position while another page shows.
-- Every page works at 375 px wide with no horizontal scrolling.
-- The web app follows the system light or dark setting.
-- The owner links Telegram and Google on the Settings page.
-
-### Sign-in
-
-- The owner signs in with an email address and a one-time code, sent with `env.EMAIL.send()`.
-- Only `OWNER_EMAIL` can sign up or receive a code.
-- The owner links Telegram by sending the bot a one-time code that the web app shows.
-- The owner links a Google account for Gmail, Calendar, and Contacts.
-
-### Memory
-
-- The agent writes memory without approval. It saves only reusable facts the owner states about themselves. It never saves third-party claims, secrets, or one-off preferences.
-- Memory has three slots. Personal Info is 11 optional form fields. The profile is a list of stable facts and preferences. Workstreams are up to 100 revisioned records of ongoing work.
-- A chat turn loads Personal Info, the profile, and an index of at most 8 active or waiting workstreams. Tools read or search the rest.
-- A routine run loads Personal Info and the profile. It sees no workstreams and cannot change memory.
-- The owner edits every slot on the Memory page.
-
-### Scheduled work
-
-- The owner asks for reminders and routines in plain language.
-- A routine runs on time when nobody is chatting.
-- A scheduled run can ask the owner a question and continue after the answer.
-- A routine pauses after 10 failures in a row.
-- After downtime, each routine follows its missed-run rule: skip, or run once.
-
-### Approvals
-
-- The agent asks before it sends an email, writes to the calendar, messages anyone but the owner, or lets the sandbox reach a new host.
-- In the browser, the agent asks before a purchase, a message to another person, a destructive change, or another consequential action. A search or a sign-in needs no approval.
-- A purchase request names the merchant, item, quantity, option, and total. An approval covers that total or a lower one. A higher total or a changed term needs a new request.
-- Using a vault secret needs no tap. The owner approves a secret's origins once, when they add it. Each use writes an audit row.
-- Saving an email draft needs no tap. It writes an audit row.
-- The owner taps **Approve** or **Deny** in the web app or on the bot's Telegram message.
-- An approval covers the exact action the owner saw. Changed arguments need a new request.
-- A Telegram message too long to show every argument has no buttons. It links to the web card.
-- An unanswered request expires after 30 minutes. A new message never cancels or changes it.
-- A message sent while a request is pending in the same conversation waits until the decision or the expiry. The request says so.
-- Every risky action writes an audit row before it runs.
-
-### Vault
-
-- The owner stores logins, cards, and notes in an encrypted vault. A login is a username and a password. A note is one secret string, such as an API key.
-- Every secret has an allowlist of exact origins, such as `https://github.com`, set when it is added. A secret with an empty allowlist cannot be used.
-- The model sees only handles such as `{{vault:github}}`. A tool lists each handle with its kind, label, account hint, and origins.
-- A handle becomes its value in two places only: a browser autofill, and a request header leaving the sandbox. In both, the destination origin must be on the allowlist. A handle in any other tool argument stays plain text.
-- Secret values are replaced with their handles in inbound messages, tool output, history, outgoing messages, approval requests, audit rows, and logs, when the text is written. Adding a secret does not clean older history.
-- The agent never takes a secret as a chat message. It sends a setup request that names the kind, the handle, a label, and an origin.
-- In web chat, a setup request is a form in the conversation, prefilled with the handle and the origin. The form sends the secret over HTTPS, outside the chat socket. The secret never reaches the model, the WebSocket, or stored history.
-- In Telegram, a setup request is a link to the vault page with the same form.
-- After a save, the conversation gets a message naming the handle and the origins, and the agent continues. The owner can dismiss a request instead.
-- The owner can add or delete a secret but never read one back. To change a secret, delete it and add it again.
-
-### Browser
-
-- The agent does tasks on real websites in a Kernel browser.
-- A browser worker does the browsing. The main agent gives it one bounded assignment with `run_browser` and gets back a status, a message, and up to 4 images. A later call with the same task id continues that worker with its browser and context.
-- Only the worker has browser tools. The worker never messages the owner. It returns blockers to the main agent, which asks every question.
-- The worker writes Playwright code first, uses actions on accessibility refs second, and uses mouse, keyboard, and screenshots last.
-- The agent uses web search and page fetch before the browser, and never uses the browser for general search.
-- Logins persist between tasks in one browser profile per user. Browsers are read-only on the profile by default, so tasks run in parallel. A sign-in uses the one browser that may save, deleted when the sign-in is done.
-- In web chat, each browser task that is running or still holds an open browser is a card in the conversation. The card shows the live browser, and opens on its own when the browser opens or the task starts waiting. The owner can watch, go full screen, take over to click and type in it, hand back, and stop the task.
-- The agent asks the owner to take over only for a CAPTCHA, 3-D Secure, a passkey, or a push approval, and only after one wait for Kernel's CAPTCHA solver. Never for typing a password. A missing login is a vault setup request. A one-time code is a question in chat.
-- A message sent during a task waits until the task ends.
-- The worker fills a vault secret into the form that holds the focused control. The server fills only when the origin of the frame that receives the secret is on its allowlist.
-- Screenshots hide filled form fields and password fields. The worker's rules forbid reading a filled field.
-- The worker can save an image of the viewport, the full page, an element, or a picture on the page. A picture downloads with the page's cookies. Images are private to the owner.
-
-### Linux sandbox
-
-- The agent runs commands, reads and writes files, and exposes ports in one sandbox per user.
-- Files survive a sandbox stop and restart.
-- Model keys and vault values never enter the sandbox. Sandbox code sends a handle in a request header. A response that repeats the value reaches the sandbox with the handle.
-
-### Tools
-
-- Web search and page fetch through Exa.
-- Gmail read, draft, and send. Calendar read and write. Contacts read.
-- Reminders, ask the owner, and send a message.
-
-### Activity
-
-- One page shows the audit log, pending approvals, routines, browser tasks with their results and visited sites, and sandbox sessions.
+- **Chat.** The owner chats on the web or in a private Telegram chat. Web chat loads older messages as the owner scrolls up, and keeps the view still while new ones arrive. Answers render Markdown in both places. A message delivered twice creates one task.
+- **Sign-in.** Only `OWNER_EMAIL` can sign in. The owner links Telegram with a code that the web app shows, and links Google on the Settings page.
+- **Memory.** The agent saves reusable facts that the owner states about themselves, without asking. It never saves third-party claims, secrets, or one-off preferences. Memory holds Personal Info, a profile of facts, and up to 100 workstreams. The owner edits all of it on the Memory page. A routine run reads memory but cannot change it.
+- **Scheduled work.** The owner asks for reminders and routines in plain language. A routine runs on time with nobody chatting, and it can ask the owner a question. It pauses after 10 failures in a row.
+- **Approvals.** The agent asks before it sends an email, writes to the calendar, messages anyone but the owner, or lets the sandbox reach a new host. It also asks before a consequential browser action, such as a purchase. The owner taps **Approve** or **Deny** on the web or in Telegram. An approval covers the exact action shown, and a request expires after 30 minutes. Every risky action writes an audit row before it runs.
+- **Vault.** The owner stores logins, cards, and notes. Each secret has an allowlist of exact origins. The model sees only handles, such as `{{vault:github}}`. A handle becomes its value only in a browser autofill or a sandbox request header, and only for an allowlisted origin. Every stored or sent text has values replaced by their handles. The agent asks for a secret with a setup form, never in chat. The owner can add or delete a secret but never read one back.
+- **Browser.** A browser worker does web tasks for the main agent in Kernel browsers. Logins persist in one profile per user. Only the worker has browser tools, and it never messages the owner. In web chat, each task is a card where the owner can watch, take over, hand back, and stop. The agent asks for a takeover only for a CAPTCHA, 3-D Secure, a passkey, or a push approval.
+- **Linux sandbox.** One sandbox per user runs commands, reads and writes files, and exposes ports. Files survive a stop and restart. Model keys and vault values never enter it.
+- **Activity.** One page shows the audit log, pending approvals, routines, browser tasks, and sandbox sessions.
 
 ## Rules
 
-- One `UserAgent` Durable Object owns all state for its user. D1 holds only the Better Auth tables and the Telegram link.
-- Build the tool registry inside the Durable Object, never at module scope.
-- A deploy resets every Durable Object onto the new code (`code_update_strategy: immediate`), so the Worker and the objects never run different versions.
-- Drive long work with alarms and Pi wake-ups. Do not wait in memory.
-- Use the incoming message id as the Pi `requestId`. For Telegram it is the `update_id`.
-- Give every outgoing side effect an `api.memo` key. Write an intent row before the call.
-- After a crash, mark an unfinished side effect `outcome_unknown`. Do not retry it. Tell the owner.
-- Pi does not check who sends a signal. Check the owner's identity before every `harness.signal()` call.
-- Gate approvals with Pi's `beforeTool` hook, a signal, and an approval row keyed on a hash of the tool name and arguments.
-- Reject a Telegram webhook whose `X-Telegram-Bot-Api-Secret-Token` header is not `TELEGRAM_WEBHOOK_SECRET`.
-- Answer only the linked owner's private chat. Drop every other Telegram update.
-- Give browser tools only to the browser worker. Give it no tool that messages the owner, changes memory, or changes a routine.
-- Check that a browser session belongs to the worker's task before every browser call.
-- Never put a Kernel live view URL in model input or in a chat socket frame. The web app mints it for the signed-in owner when a card opens its view.
-- Code under `web/src`, copied shadcn components included, uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. A dependency may use effects inside its own package. `scripts/guard.ts` enforces it.
-- The web UI is built from shadcn/ui components, copied into `web/src/components/ui` with the pinned `shadcn` CLI and composed into the shadcn AI Elements patterns. Code outside that folder renders no raw `button`, `input`, `select`, `textarea`, or `table` element, and every file in the folder is used from outside it, directly or through another used component. `scripts/guard.ts` enforces both.
-- No HTML from the model reaches the web page. Markdown becomes a tree of the supported subset, and React renders the tree. A link renders only for an `http` or `https` URL or `/artifacts/<id>`. An image renders only for `/artifacts/<id>`. `scripts/guard.ts` refuses `dangerouslySetInnerHTML` and `innerHTML` in `web/src`.
-- `shared/` holds code that runs in both the Worker and the browser. It imports nothing from `src/`, `web/`, or `test/`.
-- Telegram replies use HTML parse mode. No chunk splits a tag. A chunk Telegram refuses with a 400 is sent once more as plain text.
-- Never store or log a Telegram file download URL. It holds the bot token.
-- Keep to Telegram's limits: one message per second per chat, 20 per minute in a group, about 30 per second in total. Each channel states its limits in its `Channel` metadata. After a 429, wait for `retry_after` with an alarm.
+- One `UserAgent` owns all state for its user. D1 holds only the Better Auth tables and the Telegram link.
+- A deploy resets every Durable Object onto the new code.
+- Long work runs on alarms and Pi wake-ups, never in memory.
+- Every outgoing side effect has an `api.memo` key and an intent row written before the call. After a crash, the agent marks an unfinished side effect `outcome_unknown`, does not retry it, and tells the owner.
+- Check the owner's identity before every `harness.signal()` call.
+- Accept a Telegram update only with the webhook secret and only from the linked owner's private chat. Never store or log a Telegram file URL, because it holds the bot token.
+- Never put a Kernel live view URL in model input or in a chat socket frame.
+- No model HTML reaches the web page. Markdown becomes a tree that React renders, and links and images pass an allowlist.
+- Code in `web/src` uses no React effect hooks. Outside `components/ui`, it renders no raw `button`, `input`, `select`, `textarea`, or `table`. `shared/` imports nothing from `src/`, `web/`, or `test/`. `scripts/guard.ts` enforces these rules.
 
 ## Out of scope
 
-Linq and iMessage until access exists, Link checkout, address and contact vault items, password import from a browser, logins that use only a one-time code, Telegram groups and channels, payments and wallets, voice, a mobile app, Slack, and more than one user per deploy.
+Linq, iMessage, Telegram groups, payments, voice, a mobile app, Slack, and more than one user per deploy.
 
 ## Done means
 
-Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not internals. [docs/plan.md](docs/plan.md) has the build order. This list holds only what is not yet proven. The tests in `test/` keep every item already proven, and the git history records each one.
+The tests in `test/` cover every proven item. These items are left:
 
-- A vault secret never appears in the sandbox, and a response that repeats it reaches the sandbox with the handle.
+- A vault secret never appears in the sandbox. A response that repeats it reaches the sandbox as the handle.
 - A sandbox file survives a stop and restart.
-- In production, the owner signs in with an email code, chats, approves one email to themselves over Telegram, runs one browser task and takes it over from its chat card, and runs one sandbox command.
-
-## Configuration
-
-- Secrets: `KERNEL_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `VAULT_MASTER_KEY`, `CF_AIG_TOKEN`, `EXA_API_KEY`.
-- Variables: `BETTER_AUTH_URL`, `AI_GATEWAY_ACCOUNT_ID`, `AI_GATEWAY_ID`, `MODEL`, `BROWSER_MODEL`, `OWNER_EMAIL`, `EMAIL_FROM`.
-- `BROWSER_MODEL` is the worker's model. Empty means `MODEL`.
-- `AI_GATEWAY_ID` is `default`. AI Gateway creates it on the first authenticated request.
-- Deploy: GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-- Bindings: the `USER_AGENT` Durable Object with a SQLite migration, the `Sandbox` Durable Object with its container image, D1 `DB`, R2 `FILES`, the `send_email` binding `EMAIL`, and a cron trigger at `*/5 * * * *`.
-- `TELEGRAM_WEBHOOK_SECRET` is the Bot API `secret_token`: 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `_`, and `-`.
-- `EMAIL_FROM` must be on a sending domain onboarded to Email Service, whose zone uses Cloudflare DNS.
-- On the Workers Free plan, Email Service sends only to verified addresses, so `OWNER_EMAIL` must be one.
+- In production, the owner signs in, chats, approves one email over Telegram, runs and takes over one browser task, and runs one sandbox command.
