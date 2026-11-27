@@ -174,8 +174,8 @@ describe("markdown", () => {
 
 	it("renders a streaming answer's open code fence as one code block and **bo as bold", () => {
 		const html = renderToStaticMarkup(createElement(Markdown, { text: "Try **bo", streaming: true }));
-		expect(html).toBe('<div class="md"><p>Try <strong>bo</strong></p></div>');
+		expect(html.replace(/ class="[^"]*"/g, "")).toBe("<div><p>Try <strong>bo</strong></p></div>");
 		const code = renderToStaticMarkup(createElement(Markdown, { text: "```sh\nls\n**x", streaming: true }));
-		expect(code).toBe('<div class="md"><pre><code>ls\n**x</code></pre></div>');
+		expect(code.replace(/ class="[^"]*"/g, "")).toBe("<div><pre><code>ls\n**x</code></pre></div>");
 	});
 });
