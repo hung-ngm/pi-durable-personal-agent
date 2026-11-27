@@ -35,7 +35,7 @@ A change to `src/agent/routines/routines.ts`, `src/agent/alarm.ts`, or the alarm
 - After the wrap-up passes, commit and push without asking.
 - A step that needs a new secret is the exception. Name the secret, and wait until the user says it is set before you push.
 - The last commit message of a step is the handoff: what changed, how you proved it in production, what comes next.
-- Write each commit message to a scratchpad file and commit with `git commit -F <file>`. The hook scans the whole command, so words in an inline message can trip it.
+- Write each commit message to a scratchpad file and commit with `git commit -F <file>`. An inline message that names `.dev.vars` still trips the hook.
 
 ## The checks are the rules
 
@@ -55,7 +55,7 @@ A change to `src/agent/routines/routines.ts`, `src/agent/alarm.ts`, or the alarm
 
 ## What only the user does
 
-- The user sets secrets, buys things, and types credentials. Never read, print or enter a secret value. `.dev.vars` is closed to you beyond its key names. Run `cut -d= -f1 .dev.vars` as its own Bash call, with nothing chained to it.
+- The user sets secrets, buys things, and types credentials. Never read, print or enter a secret value. `.dev.vars` is closed to you beyond its key names. `cut -d= -f1 .dev.vars` prints them. The hook checks each command in a chain and allows that one exactly.
 - For a task only the user can do, give numbered steps in chat, one action each.
 
 ## Wrap-up
