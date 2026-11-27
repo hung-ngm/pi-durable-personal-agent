@@ -19,5 +19,5 @@
 		"noUnusedParameters": true,
 		"erasableSyntaxOnly": true
 	},
-	"include": ["src", "test"]
+	"include": ["src", "shared", "test"]
 }
