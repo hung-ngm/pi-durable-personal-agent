@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import ts from "typescript";
 
-const ROOTS = ["src", "test", "web/src", "scripts"];
+const ROOTS = ["src", "shared", "test", "web/src", "scripts"];
 const ALLOW_FILE = "scripts/guard-allow.json";
 const STEP_LABEL = /(^|_)[sS]\d+[a-z]?(_|$)|^[sS]\d+[a-z]?[A-Z]/;
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
 const D1_MIGRATIONS = "migrations";
 const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
+const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -35,6 +36,11 @@ const PURE_RULES_MAY_NOT_IMPORT = [
 const LAYERS: Layer[] = [
 	{ from: "src/", mayNotImport: ["test/", "web/"], why: "The Worker never depends on tests or the web app." },
 	{ from: "web/src/", mayNotImport: ["src/"], why: "The web app shares types with the Worker, never code." },
+	{
+		from: "shared/",
+		mayNotImport: ["src/", "web/", "test/", "cloudflare:"],
+		why: "Shared code runs in both the Worker and the browser, so it depends on neither.",
+	},
 	{
 		from: "src/agent/memory/",
 		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
@@ -261,6 +267,7 @@ const allow = JSON.parse(readFileSync(ALLOW_FILE, "utf8")) as Allow;
 const under = (file: string, prefixes: string[]) => prefixes.some((prefix) => file.startsWith(prefix));
 
 function sourceFiles(dir: string): string[] {
+	if (!existsSync(dir)) return [];
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory()) return entry.name.startsWith(".") ? [] : sourceFiles(path);
@@ -314,7 +321,7 @@ function check(file: string): Violation[] {
 			);
 
 	const layers = LAYERS.filter((layer) => file.startsWith(layer.from) && !under(file, layer.except ?? []));
-	const shipped = under(file, ["src/", "web/src/"]);
+	const shipped = under(file, ["src/", "shared/", "web/src/"]);
 	let casts = 0;
 	everyNode(source, (node) => {
 		if (
@@ -358,6 +365,11 @@ function check(file: string): Violation[] {
 			report(
 				node.getStart(source),
 				`${node.text} is banned (D32). Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler.`,
+			);
+		if (file.startsWith("web/src/") && ts.isIdentifier(node) && HTML_SINKS.has(node.text))
+			report(
+				node.getStart(source),
+				`${node.text} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
 			);
 		if (shipped && isCast(node)) casts += 1;
 	});
