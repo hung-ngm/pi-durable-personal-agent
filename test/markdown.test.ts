@@ -178,4 +178,20 @@ describe("markdown", () => {
 		const code = renderToStaticMarkup(createElement(Markdown, { text: "```sh\nls\n**x", streaming: true }));
 		expect(code.replace(/ class="[^"]*"/g, "")).toBe("<div><pre><code>ls\n**x</code></pre></div>");
 	});
+
+	it("marks nested bullet lists disc, circle, then square, and numbers ordered lists at any depth", () => {
+		const html = renderToStaticMarkup(
+			createElement(Markdown, { text: "- one\n  - two\n    1. three\n       - four" }),
+		);
+		const lists = [...html.matchAll(/<(ul|ol)[^>]*class="([^"]*)"/g)].map(([, tag, classes = ""]) => [
+			tag,
+			classes.split(" ").find((name) => name.startsWith("list-")),
+		]);
+		expect(lists).toEqual([
+			["ul", "list-disc"],
+			["ul", "list-[circle]"],
+			["ol", "list-decimal"],
+			["ul", "list-[square]"],
+		]);
+	});
 });
