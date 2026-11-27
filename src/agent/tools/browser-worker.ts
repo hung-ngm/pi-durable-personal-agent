@@ -551,7 +551,7 @@ function vaultTool(deps: BrowserDeps) {
 				description: "A handle from vault_list, such as {{vault:github}}.",
 			}),
 		}),
-		async execute(args, api, context) {
+		async execute(args, api) {
 			const owned = await sessionFor(deps, api, args.session_id);
 			if ("error" in owned) return owned.error;
 			const name = vaultName(args.handle);
@@ -560,8 +560,7 @@ function vaultTool(deps: BrowserDeps) {
 				: undefined;
 			if (item === undefined) return text("That handle names no vault secret. Call vault_list.", true);
 			if (item.kind === "login" && !owned.session.writer) return text(WRITER_NEEDED, true);
-			const nonce = await api.memo("fill.nonce", crypto.randomUUID(), context);
-			const probe = await runScript(deps, owned, "probe", { kind: item.kind, nonce }, FILL_TIMEOUT_SECONDS);
+			const probe = await runScript(deps, owned, "probe", { kind: item.kind }, FILL_TIMEOUT_SECONDS);
 			if (probe.kind !== "ok") return runFailure(probe);
 			const status = stringField(probe.value, "status");
 			if (status === "no_focus") return text(NO_FOCUS, true);
@@ -587,7 +586,7 @@ function vaultTool(deps: BrowserDeps) {
 				deps,
 				owned,
 				"fill",
-				{ origin, frame: found.frame, nonce, values },
+				{ kind: item.kind, origin, frame: found.frame, values },
 				FILL_TIMEOUT_SECONDS,
 			);
 			if (fill.kind === "kernel") return kernelFailure(fill.failure);
