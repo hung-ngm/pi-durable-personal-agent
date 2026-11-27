@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { GoogleLink } from "../../../src/integrations/google-types";
+import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 
 const LINK_ERRORS: Record<string, string> = {
@@ -15,26 +16,19 @@ export function SettingsPage() {
 	});
 
 	const connect = async () => {
-		const response = await fetch("/api/auth/link-social", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ provider: "google", callbackURL: "/settings", errorCallbackURL: "/settings" }),
+		const reply = await sendJson<{ url?: string }>("POST", "/api/auth/link-social", {
+			provider: "google",
+			callbackURL: "/settings",
+			errorCallbackURL: "/settings",
 		});
-		const body: { url?: string } = await response.json().catch(() => ({}));
-		if (response.ok && body.url !== undefined) location.assign(body.url);
-		else setError(`Could not start Google linking (${response.status}).`);
+		const url = reply.ok ? reply.body?.url : undefined;
+		if (url !== undefined) location.assign(url);
+		else setError(`Could not start Google linking (${reply.status}).`);
 	};
 
 	const unlink = async (accountId: string) => {
-		const response = await fetch("/api/auth/unlink-account", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ accountId }),
-		});
-		const body: { code?: string } = await response.json().catch(() => ({}));
-		setError(
-			response.ok ? undefined : (LINK_ERRORS[body.code ?? ""] ?? `Unlink failed (${response.status}).`),
-		);
+		const reply = await sendJson("POST", "/api/auth/unlink-account", { accountId });
+		setError(reply.ok ? undefined : (LINK_ERRORS[reply.code ?? ""] ?? `Unlink failed (${reply.status}).`));
 		await google.refresh();
 	};
 

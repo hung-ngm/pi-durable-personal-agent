@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { VaultItem, VaultKind, VaultSetup } from "../../../src/agent/vault/types";
+import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 
 const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
@@ -67,27 +68,21 @@ export function VaultForm({
 		event.preventDefault();
 		setBusy(true);
 		setError(undefined);
-		const response = await fetch("/api/vault/items", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				name: name.trim(),
-				label: label.trim(),
-				origins: originsOf(origins),
-				payload: payloadOf(kind, fields),
-				...(setup === undefined ? {} : { setupId: setup.id }),
-			}),
+		const reply = await sendJson<VaultItem>("POST", "/api/vault/items", {
+			name: name.trim(),
+			label: label.trim(),
+			origins: originsOf(origins),
+			payload: payloadOf(kind, fields),
+			...(setup === undefined ? {} : { setupId: setup.id }),
 		});
 		setBusy(false);
-		if (response.ok) {
-			const item: VaultItem = await response.json();
+		if (reply.ok && reply.body !== undefined) {
 			setFields({});
-			setSaved(item.name);
-			onSaved(item);
+			setSaved(reply.body.name);
+			onSaved(reply.body);
 			return;
 		}
-		const body: { error?: string } | null = await response.json().catch(() => null);
-		setError(body?.error ?? `Save failed (${response.status}).`);
+		setError((reply.ok ? undefined : reply.error) ?? `Save failed (${reply.status}).`);
 	};
 
 	if (saved !== undefined)
@@ -163,7 +158,7 @@ export function VaultForm({
 }
 
 async function dismiss(id: string): Promise<void> {
-	await fetch(`/api/vault/setups/${encodeURIComponent(id)}/dismiss`, { method: "POST" });
+	await sendJson("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
 }
 
 export function VaultSetupCard({ setup }: { setup: VaultSetup }) {
@@ -192,8 +187,8 @@ export function VaultPage({ setupId }: { setupId: string | null }) {
 	const load = vault.refresh;
 
 	const remove = async (name: string) => {
-		const response = await fetch(`/api/vault/items/${encodeURIComponent(name)}`, { method: "DELETE" });
-		setError(response.ok ? undefined : `Delete failed (${response.status}).`);
+		const reply = await sendJson("DELETE", `/api/vault/items/${encodeURIComponent(name)}`);
+		setError(reply.ok ? undefined : `Delete failed (${reply.status}).`);
 		await load();
 	};
 
