@@ -28,6 +28,36 @@
 }
 body {
 	margin: 0;
+	color: inherit;
+	background: transparent;
+}
+p,
+pre {
+	margin: 1em 0;
+}
+h3,
+h4,
+h5 {
+	font-weight: bold;
+}
+ul {
+	list-style: disc;
+}
+ol {
+	list-style: decimal;
+}
+a {
+	text-decoration: underline;
+}
+code,
+pre {
+	font-family: monospace;
+}
+::placeholder {
+	color: rgb(117 117 117);
+}
+option {
+	padding: 0 2px 1px;
 }
 .app {
 	display: flex;
@@ -444,6 +474,7 @@ button.tab.active {
 	font-size: 13px;
 }
 .md .table {
+	display: block;
 	overflow-x: auto;
 }
 .md table {

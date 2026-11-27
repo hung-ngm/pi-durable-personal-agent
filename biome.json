@@ -17,6 +17,11 @@
 			"!.codex"
 		]
 	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
 	"formatter": {
 		"indentStyle": "tab",
 		"lineWidth": 110

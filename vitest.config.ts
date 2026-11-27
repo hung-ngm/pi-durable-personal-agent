@@ -16,5 +16,6 @@ export default defineConfig(async () => ({
 			},
 		}),
 	],
+	resolve: { alias: { "@web": path.join(import.meta.dirname, "web/src") } },
 	test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"] },
 }));
