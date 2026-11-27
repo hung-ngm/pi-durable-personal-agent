@@ -251,6 +251,25 @@ export function fakeHost(
 	};
 }
 
+export async function storedText(userId: string): Promise<string> {
+	return runInDurableObject(env.USER_AGENT.getByName(userId), (_instance, state) => {
+		const decoder = new TextDecoder();
+		const tables = state.storage.sql
+			.exec<{ name: string }>(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name <> 'vault_items'",
+			)
+			.toArray();
+		return tables
+			.flatMap(({ name }) => state.storage.sql.exec(`SELECT * FROM "${name}"`).toArray())
+			.map((row) =>
+				Object.values(row)
+					.map((value) => (value instanceof ArrayBuffer ? decoder.decode(value) : String(value)))
+					.join("\t"),
+			)
+			.join("\n");
+	});
+}
+
 export async function modelRequests(userId: string): Promise<Message[][]> {
 	const requests = await runInDurableObject(env.USER_AGENT.getByName(userId), (instance: UserAgent) =>
 		instance.requests(),
@@ -273,6 +292,7 @@ export function fakeKernel() {
 	let clipboard = "";
 	let run: (code: string) => unknown = () => ({ value: 1, url: "https://example.com/" });
 	let created = 0;
+	let screenshotStatus = 200;
 	const json = (body: unknown, status = 200) =>
 		Response.json(body, { status, headers: { "x-has-more": "false" } });
 	const view = (browser: FakeBrowser) => ({
@@ -319,6 +339,8 @@ export function fakeKernel() {
 		if (parts[2] === "computer") {
 			const op = parts.slice(3).join("/");
 			computer.push({ sessionId: browser.id, op, body: input });
+			if (op === "screenshot" && screenshotStatus !== 200)
+				return json({ message: "screenshot failed" }, screenshotStatus);
 			if (op === "screenshot")
 				return new Response(
 					Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0)),
@@ -347,6 +369,9 @@ export function fakeKernel() {
 		active: () => [...browsers.values()].filter((browser) => !browser.deleted),
 		onExecute(handler: (code: string) => unknown) {
 			run = handler;
+		},
+		failScreenshots(status: number) {
+			screenshotStatus = status;
 		},
 	};
 }

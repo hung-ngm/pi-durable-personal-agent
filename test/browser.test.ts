@@ -1,11 +1,20 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type BrowserCard, listTasks } from "../src/agent/browser/tasks";
 import type { AddVaultItem } from "../src/agent/vault/types";
 import type { ServerFrame } from "../src/channels/web-socket";
-import { ACT_SCRIPT, SNAPSHOT_SCRIPT, TEXT_SCRIPT, WAIT_SCRIPT } from "../src/integrations/kernel-scripts";
+import {
+	ACT_SCRIPT,
+	FILL_SCRIPT,
+	MASK_ADD_SCRIPT,
+	MASK_REMOVE_SCRIPT,
+	PROBE_SCRIPT,
+	SNAPSHOT_SCRIPT,
+	TEXT_SCRIPT,
+	WAIT_SCRIPT,
+} from "../src/integrations/kernel-scripts";
 import {
 	fakeKernel,
 	fakeTelegram,
@@ -18,6 +27,7 @@ import {
 	type Session,
 	script,
 	signIn,
+	storedText,
 	tap,
 	until,
 	update,
@@ -37,6 +47,8 @@ const WORKER_TOOLS = [
 	"browser_wait_for",
 	"browser_act",
 	"computer_action",
+	"vault_list",
+	"fill_from_vault",
 	"request_approval",
 	"complete_browser_task",
 ];
@@ -153,7 +165,8 @@ describe("browser worker", () => {
 		const worker = modelView(requests.find(isWorker) ?? []).tools;
 		expect(coordinator).toContain("run_browser");
 		expect(coordinator).not.toEqual(expect.arrayContaining(["manage_browsers"]));
-		for (const tool of WORKER_TOOLS) expect(coordinator).not.toContain(tool);
+		for (const tool of WORKER_TOOLS.filter((name) => name !== "vault_list"))
+			expect(coordinator).not.toContain(tool);
 		expect(worker.sort()).toEqual([...WORKER_TOOLS].sort());
 
 		const [result] = await toolResults("run_browser");
@@ -398,7 +411,16 @@ describe("browser worker", () => {
 	});
 });
 
-const SCRIPT_BODIES = { snapshot: SNAPSHOT_SCRIPT, text: TEXT_SCRIPT, wait: WAIT_SCRIPT, act: ACT_SCRIPT };
+const SCRIPT_BODIES = {
+	snapshot: SNAPSHOT_SCRIPT,
+	text: TEXT_SCRIPT,
+	wait: WAIT_SCRIPT,
+	act: ACT_SCRIPT,
+	probe: PROBE_SCRIPT,
+	fill: FILL_SCRIPT,
+	maskAdd: MASK_ADD_SCRIPT,
+	maskRemove: MASK_REMOVE_SCRIPT,
+};
 
 function scriptCall(code: string) {
 	const name = Object.entries(SCRIPT_BODIES).find(([, body]) => code.endsWith(body))?.[0];
@@ -726,5 +748,244 @@ describe("browser ref tools and computer actions", () => {
 			{ expect: expectation, timeoutMs: 3000, pollMs: 250 },
 			{ expect: { type: "title", changed: true }, timeoutMs: 2000, pollMs: 250 },
 		]);
+	});
+});
+
+const LOGIN_PASSWORD = "s3cret pa$$/word+?";
+const LOGIN_URL = "https://github.com/login";
+const GITHUB_LOGIN: AddVaultItem = {
+	name: "github",
+	label: "GitHub",
+	origins: ["https://github.com"],
+	payload: { kind: "login", username: "octo", password: LOGIN_PASSWORD },
+};
+const fillFromVault = (handle = "{{vault:github}}"): ScriptStep => ({
+	tool: "fill_from_vault",
+	args: { session_id: "kb1", handle },
+});
+const screenshot: ScriptStep = {
+	tool: "computer_action",
+	args: { session_id: "kb1", actions: [{ type: "screenshot" }] },
+};
+
+function kernelSequence(): string[] {
+	return kernel.calls.flatMap((call) => {
+		const parts = call.url.pathname.split("/").filter(Boolean);
+		const body = call.json as { code?: string } | undefined;
+		if (parts[2] === "playwright") return [scriptCall(body?.code ?? "").name ?? "code"];
+		if (parts[2] === "computer") return [parts.slice(3).join("/")];
+		return [];
+	});
+}
+
+describe("vault autofill and screenshot masks", () => {
+	it("fills a login into an allowlisted frame, and only Kernel sees the value", async () => {
+		await owner().addVaultItem(GITHUB_LOGIN);
+		const frame = { index: 0, url: LOGIN_URL };
+		kernel.onExecute((code) => {
+			const call = scriptCall(code);
+			switch (call.name) {
+				case "probe":
+					return {
+						value: { status: "ok", origin: "https://github.com", frame, roles: ["username", "password"] },
+						url: LOGIN_URL,
+					};
+				case "fill":
+					return { value: { filledClaims: ["username", "password"], success: true }, url: LOGIN_URL };
+				case "snapshot":
+					return {
+						value: {
+							title: "Sign in",
+							snapshot: `- textbox "Username" [ref=e3]: octo\n- textbox "Password" [ref=e4]: ${LOGIN_PASSWORD}`,
+						},
+						url: LOGIN_URL,
+					};
+				case "text":
+					return { value: { found: true, text: `Signed in with ${LOGIN_PASSWORD}` }, url: LOGIN_URL };
+				default:
+					return { value: { done: true }, url: LOGIN_URL };
+			}
+		});
+		const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+			vi.spyOn(console, level),
+		);
+		await script(session.userId, [
+			delegate("Task: Sign in to GitHub\n\nSign in at https://github.com/login."),
+			create({ save_changes: true, start_url: LOGIN_URL }),
+			{ tool: "vault_list", args: {} },
+			fillFromVault(),
+			{ tool: "browser_snapshot", args: { session_id: "kb1" } },
+			{ tool: "browser_text", args: { session_id: "kb1" } },
+			{ tool: "browser_find", args: { session_id: "kb1", query: "password" } },
+			screenshot,
+			complete("success", "Signed in."),
+			"Finished.",
+			"You are signed in.",
+		]);
+		await say("sign in to github");
+		await until(() => telegram.sent().includes("You are signed in."));
+		const logged = logs.flatMap((spy) => spy.mock.calls.map((call) => JSON.stringify(call))).join("\n");
+		for (const spy of logs) spy.mockRestore();
+
+		const [result] = await toolMessages("fill_from_vault");
+		expect(result?.isError).toBe(false);
+		expect(text(result as Message)).toBe(
+			"kind: login\norigin: https://github.com\nfilledClaims: username, password\nsuccess: true",
+		);
+		expect((await toolResults("vault_list"))[0]).toContain("{{vault:github}} login, GitHub, octo");
+		const calls = kernel.scripts.map((call) => scriptCall(call.code));
+		const probe = calls.find((call) => call.name === "probe");
+		expect(probe?.input).toEqual({ kind: "login", nonce: expect.any(String) });
+		expect(calls.find((call) => call.name === "fill")?.input).toEqual({
+			origin: "https://github.com",
+			frame,
+			nonce: probe?.input.nonce,
+			values: { username: "octo", password: LOGIN_PASSWORD },
+		});
+		expect(kernel.scripts.some((call) => call.code.includes(LOGIN_PASSWORD))).toBe(true);
+
+		expect((await toolResults("browser_snapshot"))[0]).toContain(
+			'- textbox "Password" [ref=e4]: {{vault:github}}',
+		);
+		expect((await toolResults("browser_text"))[0]).toContain("Signed in with {{vault:github}}");
+		expect((await toolResults("browser_find"))[0]).toContain(
+			'- textbox "Password" [ref=e4]: {{vault:github}}',
+		);
+		expect(kernelSequence()).toEqual([
+			"probe",
+			"fill",
+			"snapshot",
+			"text",
+			"snapshot",
+			"maskAdd",
+			"screenshot",
+			"maskRemove",
+		]);
+
+		const audit = await withDb(session.userId, (db) =>
+			db.all<{ status: string; detail: string; outcome: string }>(
+				"SELECT status, detail, outcome FROM audit WHERE action = 'fill_from_vault'",
+			),
+		);
+		expect(audit).toEqual([
+			{
+				status: "succeeded",
+				detail: '{"handle":"{{vault:github}}","session_id":"kb1"}',
+				outcome: "kind: login\norigin: https://github.com\nfilledClaims: username, password\nsuccess: true",
+			},
+		]);
+		const seen = [
+			JSON.stringify(await modelRequests(session.userId)),
+			await storedText(session.userId),
+			JSON.stringify(telegram.calls),
+			logged,
+		];
+		for (const place of seen) expect(place).not.toContain(LOGIN_PASSWORD);
+	});
+
+	it("refuses a focused frame off the allowlist and sends no fill, also when the top page is on it", async () => {
+		await owner().addVaultItem(GITHUB_LOGIN);
+		const pages = [
+			{ url: "https://evil.example/login", frame: { index: 0, url: "https://evil.example/login" } },
+			{ url: LOGIN_URL, frame: { index: 1, url: "https://evil.example/embed" } },
+		];
+		kernel.onExecute(() => {
+			const page = pages.shift();
+			return {
+				value: { status: "ok", origin: "https://evil.example", frame: page?.frame, roles: ["password"] },
+				url: page?.url,
+			};
+		});
+		await script(session.userId, [
+			delegate(),
+			create({ save_changes: true }),
+			fillFromVault(),
+			fillFromVault("github"),
+			complete("failure", "Refused."),
+			"Finished.",
+			"Not signed in.",
+		]);
+		await say("sign in");
+		await until(() => telegram.sent().includes("Not signed in."));
+
+		const results = await toolMessages("fill_from_vault");
+		expect(results.map((result) => [result.isError, text(result)])).toEqual([
+			[true, "https://evil.example is not on the allowlist of github. Nothing was filled."],
+			[true, "https://evil.example is not on the allowlist of github. Nothing was filled."],
+		]);
+		expect(kernelSequence()).toEqual(["probe", "probe"]);
+	});
+
+	it("refuses a login on a read-only browser before touching the page", async () => {
+		await owner().addVaultItem(GITHUB_LOGIN);
+		await runWorker([fillFromVault()], "Refused.");
+
+		const [result] = await toolMessages("fill_from_vault");
+		expect(result?.isError).toBe(true);
+		expect(text(result as Message)).toContain(
+			'A login needs a writable browser. Create one with manage_browsers action "create" and save_changes: true',
+		);
+		expect(kernel.scripts).toEqual([]);
+	});
+
+	it("fills a card into its cc-* fields on a read-only browser", async () => {
+		await owner().addVaultItem({
+			name: "visa",
+			label: "Visa",
+			origins: ["https://shop.example"],
+			payload: {
+				kind: "card",
+				number: "4111111111111111",
+				holder: "Ada Owner",
+				expMonth: 3,
+				expYear: 2029,
+				code: "123",
+				postalCode: "94110",
+			},
+		});
+		const roles = ["cc-number", "cc-exp-month", "cc-exp-year", "cc-csc"];
+		kernel.onExecute((code) =>
+			scriptCall(code).name === "probe"
+				? {
+						value: {
+							status: "ok",
+							origin: "https://shop.example",
+							frame: { index: 0, url: "https://shop.example/pay" },
+							roles,
+						},
+						url: "https://shop.example/pay",
+					}
+				: { value: { filledClaims: roles, success: true }, url: "https://shop.example/pay" },
+		);
+		await runWorker([fillFromVault("{{vault:visa}}")], "Paid.");
+
+		expect((await toolResults("fill_from_vault"))[0]).toBe(
+			"kind: card\norigin: https://shop.example\nfilledClaims: cc-number, cc-exp-month, cc-exp-year, cc-csc\nsuccess: true",
+		);
+		const fill = kernel.scripts.map((call) => scriptCall(call.code)).find((call) => call.name === "fill");
+		expect(fill?.input.values).toEqual({
+			"cc-number": "4111111111111111",
+			"cc-exp-month": "03",
+			"cc-exp-year": "2029",
+			"cc-csc": "123",
+		});
+	});
+
+	it("creates browsers with telemetry and replays off", async () => {
+		await runWorker([], "Opened.");
+		const created = kernel.calls.find((call) => call.method === "POST" && call.url.pathname === "/browsers");
+		expect(created?.json).toMatchObject({ telemetry: { enabled: false }, start_replay: false });
+	});
+
+	it("removes the screenshot mask after a failed capture", async () => {
+		kernel.failScreenshots(400);
+		await runWorker([screenshot], "Failed.");
+
+		const [result] = await toolMessages("computer_action");
+		expect(result?.isError).toBe(true);
+		expect(text(result as Message)).toBe(
+			"Ran 0 of 1 computer actions.\nThe Kernel request failed: HTTP 400.",
+		);
+		expect(kernelSequence()).toEqual(["maskAdd", "screenshot", "maskRemove"]);
 	});
 });

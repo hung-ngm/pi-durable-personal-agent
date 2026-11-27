@@ -1,7 +1,16 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
-import { ACT_SCRIPT, SNAPSHOT_SCRIPT, TEXT_SCRIPT, WAIT_SCRIPT } from "./kernel-scripts";
+import {
+	ACT_SCRIPT,
+	FILL_SCRIPT,
+	MASK_ADD_SCRIPT,
+	MASK_REMOVE_SCRIPT,
+	PROBE_SCRIPT,
+	SNAPSHOT_SCRIPT,
+	TEXT_SCRIPT,
+	WAIT_SCRIPT,
+} from "./kernel-scripts";
 
 export type KernelError = "not_found" | "conflict" | "rate_limited" | "failed";
 
@@ -11,7 +20,16 @@ export type KernelBrowser = { sessionId: string; profileWriter: boolean; deleted
 
 export type Executed = { success: true; result: unknown } | { success: false; error: string };
 
-const SCRIPTS = { snapshot: SNAPSHOT_SCRIPT, text: TEXT_SCRIPT, wait: WAIT_SCRIPT, act: ACT_SCRIPT } as const;
+const SCRIPTS = {
+	snapshot: SNAPSHOT_SCRIPT,
+	text: TEXT_SCRIPT,
+	wait: WAIT_SCRIPT,
+	act: ACT_SCRIPT,
+	probe: PROBE_SCRIPT,
+	fill: FILL_SCRIPT,
+	maskAdd: MASK_ADD_SCRIPT,
+	maskRemove: MASK_REMOVE_SCRIPT,
+} as const;
 
 export type ScriptName = keyof typeof SCRIPTS;
 
@@ -133,6 +151,8 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">): Browsers {
 						profile: { id: await profileId(input.profile), save_changes: input.saveChanges },
 						stealth: true,
 						headless: false,
+						telemetry: { enabled: false },
+						start_replay: false,
 						timeout_seconds: input.timeoutSeconds,
 						...(input.startUrl === undefined ? {} : { start_url: input.startUrl }),
 						...(input.viewport === undefined ? {} : { viewport: input.viewport }),

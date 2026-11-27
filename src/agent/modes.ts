@@ -42,6 +42,8 @@ const BROWSER_TOOLS = [
 	"browser_wait_for",
 	"browser_act",
 	"computer_action",
+	"vault_list",
+	"fill_from_vault",
 	"request_approval",
 	"complete_browser_task",
 ];

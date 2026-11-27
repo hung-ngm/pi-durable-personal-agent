@@ -225,7 +225,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "an openSecret() call",
-		only: ["src/agent/vault/", "src/agent/tools/dev.ts"],
+		only: ["src/agent/vault/", "src/agent/tools/dev.ts", "src/agent/tools/browser-worker.ts"],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
 		matches: (node) => calls(node, ["openSecret"]),
 	},
