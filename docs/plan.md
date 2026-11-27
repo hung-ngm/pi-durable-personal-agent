@@ -137,7 +137,7 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 
 Unit tests run on workerd with Pi's faux model and assert what an owner could observe.
 
-U1 to U6 are done in production. At U6 the first load is JS 117.9 kB gzipped (`index` 87.8, `alert` 20.8, `badge` 8.6, `textarea` 0.4, `rolldown-runtime` 0.4) and CSS 14.8 kB gzipped. The Memory, Vault and Settings pages load with `React.lazy`: the largest page chunk is 25.9 kB, and the Dialog chunk 15.2 kB. S10 keeps the budget of JS 150 kB and CSS 25 kB gzipped on first load.
+U1 to U6 are done in production, U6 at `5ecfe8c`. At U6 the first load is JS 117.9 kB gzipped (`index` 87.8, `alert` 20.8, `badge` 8.6, `textarea` 0.4, `rolldown-runtime` 0.4) and CSS 14.8 kB gzipped. The Memory, Vault and Settings pages load with `React.lazy`: the largest page chunk is 25.9 kB, and the Dialog chunk 15.2 kB. S10 keeps the budget of JS 150 kB and CSS 25 kB gzipped on first load.
 
 ### What S9 uses from S6
 
