@@ -136,6 +136,53 @@ describe("mask", () => {
 		expect(leaks(rows)).toEqual([]);
 	});
 
+	it("shows the handle for a grouped card number, its code and expiry in an approval request and its audit row", async () => {
+		await owner().addVaultItem({
+			name: "visa",
+			label: "Visa",
+			origins: ["https://shop.example"],
+			payload: {
+				kind: "card",
+				number: "4111111111111111",
+				holder: "Octo Cat",
+				expMonth: 3,
+				expYear: 2030,
+				code: "737",
+				postalCode: "94107",
+			},
+		});
+		await script(session.userId, [
+			{ tool: "dev_risky_echo", args: { text: "card 4111 1111 1111 1111 exp 03/30 cvv 737" } },
+			"Waiting.",
+		]);
+		await say("echo my card");
+		const request = await until(() =>
+			telegram.sent().find((sent) => sent.startsWith("Approve this action?")),
+		);
+		expect(request).toContain("card {{vault:visa}} exp {{vault:visa}} cvv {{vault:visa}}");
+		const rows = await runInDurableObject(owner(), (_instance, state) =>
+			JSON.stringify(state.storage.sql.exec("SELECT * FROM audit").toArray()),
+		);
+		for (const text of [request, rows, await lastRequest()])
+			for (const leak of ["4111 1111", "03/30", "737"]) expect(text).not.toContain(leak);
+	});
+
+	it("writes an audit row before it opens a secret for dev_vault_echo", async () => {
+		await script(session.userId, [
+			{ tool: "dev_vault_echo", args: { name: "github", origin: "https://github.com" } },
+			"Done.",
+		]);
+		await say("show me my github password");
+		await until(() => telegram.sent().includes("Done."));
+		const rows = await runInDurableObject(owner(), (_instance, state) =>
+			state.storage.sql
+				.exec("SELECT action, status, detail, outcome FROM audit WHERE action = 'dev_vault_echo'")
+				.toArray(),
+		);
+		expect(rows).toMatchObject([{ action: "dev_vault_echo", status: "succeeded" }]);
+		expect(leaks(JSON.stringify(rows))).toEqual([]);
+	});
+
 	it("passes a handle in any other tool argument through as plain text", async () => {
 		await script(session.userId, [{ tool: "send_message", args: { text: `use ${HANDLE}` } }, "Sent."]);
 		await say("message me the handle");
