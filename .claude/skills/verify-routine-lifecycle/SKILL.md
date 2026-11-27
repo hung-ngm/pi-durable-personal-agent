@@ -81,6 +81,17 @@ A counterexample is a list of model actions. Replay it against the code, one ste
 
 Replay with `runInDurableObject`, `evictDurableObject`, `runDurableObjectAlarm` and `travel` as in `test/routines.test.ts`.
 
+## A covered unit changed, but no model action did
+
+A new deps field in `#open`, a log line, or a rename can change a covered unit's hash without changing what the model describes.
+
+1. Quote the changed lines and say why no action in the coverage table covers them.
+2. Run `check --mutants`.
+3. Run `bun .claude/skills/verify-routine-lifecycle/sync.ts --update`.
+4. Run `bun run check`, then commit.
+
+Never move code out of a covered unit, or widen a lint exception, to get past `sync.ts`. That holds for a spike too.
+
 ## Update the model for an intended change
 
 1. Read the diff of each unit `sync.ts` named. Find its actions in the coverage table.
