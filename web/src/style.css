@@ -162,18 +162,6 @@ button.quiet {
 	border-radius: 8px;
 	padding: 6px 10px;
 }
-.card.approval {
-	border-width: 2px;
-}
-.card.approval pre {
-	margin: 6px 0 0;
-	font-size: 13px;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-.card.vault {
-	border-width: 2px;
-}
 .card select {
 	width: 100%;
 	font: inherit;
@@ -183,60 +171,7 @@ button.quiet {
 	border-radius: 8px;
 	padding: 6px 10px;
 }
-.card.browser {
-	margin-bottom: 0;
-}
-.card.browser.control {
-	border-width: 2px;
-	border-color: var(--fg);
-}
 .card .error {
 	color: var(--danger);
 	font-size: 13px;
-}
-.browser-shell {
-	display: flex;
-	flex-direction: column;
-	margin-top: 10px;
-}
-.browser-view {
-	position: relative;
-	aspect-ratio: 16 / 10;
-	background: #000;
-	border-radius: 8px;
-	overflow: hidden;
-}
-.browser-view iframe {
-	display: block;
-	width: 100%;
-	height: 100%;
-	border: 0;
-}
-.browser-status {
-	position: absolute;
-	inset: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 10px;
-	color: #e7e5e4;
-	font-size: 14px;
-	background: #000;
-}
-.browser-status button {
-	padding: 6px 14px;
-	font-size: 13px;
-}
-.browser-shell.full {
-	position: fixed;
-	inset: 0;
-	z-index: 50;
-	margin: 0;
-	padding: 12px 16px 16px;
-	background: var(--bg);
-}
-.browser-shell.full .browser-view {
-	flex: 1;
-	aspect-ratio: auto;
 }

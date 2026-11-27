@@ -1,169 +1,9 @@
-import { type FormEvent, useState } from "react";
-import type { VaultItem, VaultKind, VaultSetup } from "../../../src/agent/vault/types";
+import { useState } from "react";
+import type { VaultItem, VaultSetup } from "../../../src/agent/vault/types";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
-
-const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
-const KINDS: VaultKind[] = ["login", "card", "note"];
-
-const SECRET_FIELDS: Record<VaultKind, { key: string; label: string; secret: boolean }[]> = {
-	login: [
-		{ key: "username", label: "Username", secret: false },
-		{ key: "password", label: "Password", secret: true },
-	],
-	card: [
-		{ key: "number", label: "Card number", secret: true },
-		{ key: "holder", label: "Name on card", secret: false },
-		{ key: "expMonth", label: "Expiry month (1 to 12)", secret: false },
-		{ key: "expYear", label: "Expiry year (YYYY)", secret: false },
-		{ key: "code", label: "Security code", secret: true },
-		{ key: "postalCode", label: "Billing postal code", secret: false },
-	],
-	note: [{ key: "value", label: "Secret", secret: true }],
-};
-
-export const handleOf = (name: string) => `{{vault:${name}}}`;
-
-function originsOf(text: string): string[] {
-	return text
-		.split(/[\s,]+/)
-		.map((origin) => origin.trim())
-		.filter((origin) => origin !== "");
-}
-
-function payloadOf(kind: VaultKind, fields: Record<string, string>) {
-	const value = (key: string) => fields[key] ?? "";
-	if (kind === "login") return { kind, username: value("username"), password: value("password") };
-	if (kind === "note") return { kind, value: value("value") };
-	return {
-		kind,
-		number: value("number"),
-		holder: value("holder"),
-		expMonth: Number(value("expMonth")),
-		expYear: Number(value("expYear")),
-		code: value("code"),
-		postalCode: value("postalCode"),
-	};
-}
-
-export function VaultForm({
-	setup,
-	onSaved,
-	onDismiss,
-}: {
-	setup?: VaultSetup;
-	onSaved: (item: VaultItem) => void;
-	onDismiss?: () => void;
-}) {
-	const [kind, setKind] = useState<VaultKind>(setup?.kind ?? "login");
-	const [name, setName] = useState(setup?.name ?? "");
-	const [label, setLabel] = useState(setup?.label ?? "");
-	const [origins, setOrigins] = useState(setup?.origin ?? "");
-	const [fields, setFields] = useState<Record<string, string>>({});
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string>();
-	const [saved, setSaved] = useState<string>();
-
-	const save = async (event: FormEvent) => {
-		event.preventDefault();
-		setBusy(true);
-		setError(undefined);
-		const reply = await sendJson<VaultItem>("POST", "/api/vault/items", {
-			name: name.trim(),
-			label: label.trim(),
-			origins: originsOf(origins),
-			payload: payloadOf(kind, fields),
-			...(setup === undefined ? {} : { setupId: setup.id }),
-		});
-		setBusy(false);
-		if (reply.ok && reply.body !== undefined) {
-			setFields({});
-			setSaved(reply.body.name);
-			onSaved(reply.body);
-			return;
-		}
-		setError((reply.ok ? undefined : reply.error) ?? `Save failed (${reply.status}).`);
-	};
-
-	if (saved !== undefined)
-		return (
-			<section className="card vault" aria-label="Vault secret saved">
-				<p>Saved as {handleOf(saved)}</p>
-			</section>
-		);
-	const list = originsOf(origins);
-	return (
-		<form className="card vault fields" aria-label="Add a vault secret" onSubmit={save}>
-			{setup !== undefined && (
-				<p>
-					The agent asks for a {KIND_LABEL[setup.kind].toLowerCase()}: {setup.label}
-				</p>
-			)}
-			{setup === undefined && (
-				<label>
-					<span className="muted">Kind</span>
-					<select
-						value={kind}
-						onChange={(event) => setKind(KINDS.find((option) => option === event.target.value) ?? "login")}
-					>
-						{KINDS.map((option) => (
-							<option key={option} value={option}>
-								{KIND_LABEL[option]}
-							</option>
-						))}
-					</select>
-				</label>
-			)}
-			<label>
-				<span className="muted">Handle name (lowercase letters, digits, dashes)</span>
-				<input value={name} onChange={(event) => setName(event.target.value)} />
-			</label>
-			<label>
-				<span className="muted">Label</span>
-				<input value={label} onChange={(event) => setLabel(event.target.value)} />
-			</label>
-			<label>
-				<span className="muted">Allowed origins, such as https://github.com</span>
-				<input value={origins} onChange={(event) => setOrigins(event.target.value)} />
-			</label>
-			{SECRET_FIELDS[kind].map((field) => (
-				<label key={field.key}>
-					<span className="muted">{field.label}</span>
-					<input
-						type={field.secret ? "password" : "text"}
-						autoComplete="off"
-						value={fields[field.key] ?? ""}
-						onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })}
-					/>
-				</label>
-			))}
-			<p className="muted">
-				{list.length === 0
-					? "No origins: the agent cannot use this secret anywhere."
-					: `Saving lets the agent use this secret only on: ${list.join(", ")}`}
-			</p>
-			{error && <p className="error">{error}</p>}
-			<div className="actions">
-				<button type="submit" disabled={busy || name.trim() === ""}>
-					Save
-				</button>
-				{onDismiss !== undefined && (
-					<button type="button" className="quiet" onClick={onDismiss}>
-						Dismiss
-					</button>
-				)}
-			</div>
-		</form>
-	);
-}
-
-async function dismiss(id: string): Promise<void> {
-	await sendJson("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
-}
-
-export function VaultSetupCard({ setup }: { setup: VaultSetup }) {
-	return <VaultForm setup={setup} onSaved={() => undefined} onDismiss={() => void dismiss(setup.id)} />;
-}
+import { handleOf, KIND_LABEL, VaultForm } from "./form";
+import { dismissSetup, VaultSetupCard } from "./setup-card";
 
 function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Promise<void> }) {
 	const [setup, request] = useQuery<VaultSetup | null>(`/api/vault/setups/${encodeURIComponent(setupId)}`, {
@@ -172,10 +12,10 @@ function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Pr
 	if (setup === undefined) return null;
 	if (setup === null) return <p className="empty">This request is already closed.</p>;
 	return (
-		<VaultForm
+		<VaultSetupCard
 			setup={setup}
-			onSaved={onSaved}
-			onDismiss={() => void dismiss(setup.id).then(request.refresh)}
+			onSaved={() => void onSaved()}
+			onDismiss={() => void dismissSetup(setup.id).then(request.refresh)}
 		/>
 	);
 }
