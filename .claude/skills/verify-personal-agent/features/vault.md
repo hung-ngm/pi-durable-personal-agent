@@ -6,7 +6,7 @@ The owner keeps logins, cards and notes in the vault. The agent sees each one on
 
 - `vault-setup`: the agent asks for a secret, a form card shows in web chat, and saving it posts a "Saved as" note.
 - `vault-mask`: a stored value typed into chat is shown and stored as its handle.
-- `vault-page`: the Vault page lists, adds and deletes secrets. Its form picks the kind with the toggle buttons "Login", "Card" and "Note".
+- `vault-page`: the Vault page lists secrets under "Secrets", each with its handle, kind badge, origins and a "Delete" button. The button "Add a secret" opens a dialog titled "Add a secret" with the form, which picks the kind with the toggle buttons "Login", "Card" and "Note". After a save the dialog shows "Saved as {{vault:…}}"; Escape or "Close" shuts it.
 - `vault-dismiss`: "Dismiss" on the card closes the request and posts "Dismissed the request for {{vault:…}}".
 - `vault-telegram`: from Telegram, the agent sends a `/vault?setup=<id>` link that opens the form under "Requested by the agent", or shows "This request is already closed.".
 - `vault-fill`: the browser worker fills a saved login with `fill_from_vault`, one call at a time, and every screenshot covers the filled and password fields.

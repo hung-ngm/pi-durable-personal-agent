@@ -1,13 +1,60 @@
+import { Button } from "@web/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { GoogleLink } from "../../../src/integrations/google-types";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
+import { Page } from "../shell/page";
 import { TelegramCard } from "./telegram";
 
 const LINK_ERRORS: Record<string, string> = {
 	SESSION_NOT_FRESH: "Sign out and in again, then unlink. Unlinking needs a sign-in from the last day.",
 	access_denied: "Google linking was cancelled.",
 };
+
+const scopeName = (scope: string) => scope.split("/").at(-1);
+
+export function GoogleCard({
+	link,
+	onLink,
+	onUnlink,
+}: {
+	link: GoogleLink | undefined;
+	onLink: () => void;
+	onUnlink: (accountId: string) => void;
+}) {
+	const linked = link?.status === "linked" ? link : undefined;
+	const missing = linked?.missingScopes ?? [];
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>
+					<h2>Google</h2>
+				</CardTitle>
+				<CardDescription>
+					{link === undefined && "Checking the link."}
+					{link?.status === "unlinked" && "Not linked. The agent cannot read Gmail, Calendar or Contacts."}
+					{linked !== undefined && `Google linked${linked.email === "" ? "" : ` as ${linked.email}`}`}
+				</CardDescription>
+			</CardHeader>
+			{missing.length > 0 && (
+				<CardContent className="text-sm text-muted-foreground">
+					Missing permissions: {missing.map(scopeName).join(", ")}. Link again to grant them.
+				</CardContent>
+			)}
+			{link !== undefined && (
+				<CardContent className="flex flex-wrap gap-2">
+					{(linked === undefined || missing.length > 0) && <Button onClick={onLink}>Link Google</Button>}
+					{linked !== undefined && (
+						<Button variant="outline" onClick={() => onUnlink(linked.accountId)}>
+							Unlink
+						</Button>
+					)}
+				</CardContent>
+			)}
+		</Card>
+	);
+}
 
 export function SettingsPage() {
 	const [link, google] = useQuery<GoogleLink>("/api/google");
@@ -34,45 +81,9 @@ export function SettingsPage() {
 	};
 
 	return (
-		<div className="page">
-			{error && <p className="error">{error}</p>}
-			<section>
-				<h2>Google</h2>
-				{link?.status === "unlinked" && (
-					<div className="card">
-						<p className="muted">Not linked. The agent cannot read Gmail, Calendar or Contacts.</p>
-						<div className="actions">
-							<button type="button" onClick={connect}>
-								Link Google
-							</button>
-						</div>
-					</div>
-				)}
-				{link?.status === "linked" && (
-					<div className="card">
-						<p>Google linked{link.email === "" ? "" : ` as ${link.email}`}</p>
-						{link.missingScopes.length > 0 && (
-							<p className="muted">
-								Missing permissions: {link.missingScopes.map((scope) => scope.split("/").at(-1)).join(", ")}.
-								Link again to grant them.
-							</p>
-						)}
-						<div className="actions">
-							{link.missingScopes.length > 0 && (
-								<button type="button" onClick={connect}>
-									Link Google
-								</button>
-							)}
-							<button type="button" className="quiet" onClick={() => unlink(link.accountId)}>
-								Unlink
-							</button>
-						</div>
-					</div>
-				)}
-			</section>
-			<section>
-				<TelegramCard />
-			</section>
-		</div>
+		<Page error={error}>
+			<GoogleCard link={link} onLink={() => void connect()} onUnlink={(id) => void unlink(id)} />
+			<TelegramCard />
+		</Page>
 	);
 }

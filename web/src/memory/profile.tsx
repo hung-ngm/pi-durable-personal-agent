@@ -1,0 +1,100 @@
+import { Button } from "@web/components/ui/button";
+import { Field, FieldLabel } from "@web/components/ui/field";
+import { Input } from "@web/components/ui/input";
+import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/item";
+import { useId, useState } from "react";
+import type { ProfileFact } from "../../../src/agent/memory/profile";
+import { sendJson } from "../lib/http";
+import { EmptyList } from "../shell/page";
+import type { Done } from "./types";
+
+function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
+	const id = useId();
+	const [text, setText] = useState<string>();
+	if (text === undefined)
+		return (
+			<Item variant="outline" size="sm" role="listitem">
+				<ItemContent className="min-w-0">
+					<p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{fact.text}</p>
+				</ItemContent>
+				<ItemActions>
+					<Button size="sm" variant="ghost" onClick={() => setText(fact.text)}>
+						Edit
+					</Button>
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={async () => onChanged(await sendJson("DELETE", `/api/memory/profile/${fact.id}`))}
+					>
+						Delete
+					</Button>
+				</ItemActions>
+			</Item>
+		);
+	const save = async () => {
+		const reply = await sendJson("PUT", `/api/memory/profile/${fact.id}`, { text });
+		if (reply.ok) setText(undefined);
+		onChanged(reply);
+	};
+	return (
+		<Item variant="outline" size="sm" role="listitem">
+			<Field className="min-w-0 flex-1">
+				<FieldLabel htmlFor={id} className="sr-only">
+					Fact
+				</FieldLabel>
+				<Input id={id} value={text} onChange={(event) => setText(event.target.value)} />
+			</Field>
+			<ItemActions>
+				<Button size="sm" onClick={save}>
+					Save
+				</Button>
+				<Button size="sm" variant="ghost" onClick={() => setText(undefined)}>
+					Cancel
+				</Button>
+			</ItemActions>
+		</Item>
+	);
+}
+
+function AddFact({ onAdded }: { onAdded: Done }) {
+	const id = useId();
+	const [text, setText] = useState("");
+	const add = async () => {
+		const reply = await sendJson("POST", "/api/memory/profile", { text });
+		if (reply.ok) setText("");
+		onAdded(reply);
+	};
+	return (
+		<Field orientation="horizontal">
+			<FieldLabel htmlFor={id} className="sr-only">
+				New fact
+			</FieldLabel>
+			<Input
+				id={id}
+				placeholder="A fact or preference"
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+			/>
+			<Button disabled={text.trim() === ""} onClick={add}>
+				Add
+			</Button>
+		</Field>
+	);
+}
+
+export function ProfileList({ facts, onChanged }: { facts: ProfileFact[]; onChanged: Done }) {
+	return (
+		<>
+			{facts.length === 0 ? (
+				<EmptyList>No facts yet. Add one, or tell the agent about yourself in chat.</EmptyList>
+			) : (
+				<ItemGroup>
+					{facts.map((fact) => (
+						<FactItem key={`${fact.id}:${fact.updatedAt}`} fact={fact} onChanged={onChanged} />
+					))}
+				</ItemGroup>
+			)}
+			<AddFact onAdded={onChanged} />
+		</>
+	);
+}

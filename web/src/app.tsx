@@ -1,14 +1,18 @@
 import { Separator } from "@web/components/ui/separator";
+import { lazy, Suspense } from "react";
 import { ChatPage } from "./chat/page";
 import { chat } from "./chat/store";
 import { me } from "./lib/me";
 import { useRoute } from "./lib/router";
 import { useStore } from "./lib/store";
-import { MemoryPage } from "./memory/page";
-import { SettingsPage } from "./settings/page";
 import { Header } from "./shell/header";
 import { SignInPage } from "./sign-in/page";
-import { VaultPage } from "./vault/page";
+
+const MemoryPage = lazy(() => import("./memory/page").then((module) => ({ default: module.MemoryPage })));
+const VaultPage = lazy(() => import("./vault/page").then((module) => ({ default: module.VaultPage })));
+const SettingsPage = lazy(() =>
+	import("./settings/page").then((module) => ({ default: module.SettingsPage })),
+);
 
 export function App() {
 	const current = useStore(me);
@@ -24,9 +28,11 @@ function Shell() {
 		<div className="mx-auto flex h-dvh w-full max-w-190 flex-col px-4">
 			<Header page={route.page} status={status} />
 			<Separator />
-			{route.page === "memory" && <MemoryPage />}
-			{route.page === "vault" && <VaultPage key={route.setupId} setupId={route.setupId} />}
-			{route.page === "settings" && <SettingsPage />}
+			<Suspense>
+				{route.page === "memory" && <MemoryPage />}
+				{route.page === "vault" && <VaultPage key={route.setupId} setupId={route.setupId} />}
+				{route.page === "settings" && <SettingsPage />}
+			</Suspense>
 			<ChatPage hidden={route.page !== "chat"} />
 		</div>
 	);

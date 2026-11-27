@@ -53,6 +53,7 @@ Use whichever browser tool the session has. Find elements by the handles below, 
 | headings "Personal Info", "Profile (N of 100)", "Workstreams (N of 100)", "Routines" | The four Memory sections. |
 | textbox with placeholder "A fact or preference", button "Add" | Adds a profile fact. "Add" stays disabled while the box is blank. |
 | button "Link Telegram", text "Telegram linked" | The Telegram link state, in the Telegram card on Settings. |
+| button "Add a secret", dialog "Add a secret" | On Vault. The button opens the vault form in a dialog. Each secret is an item with its own "Delete". |
 
 Rules that hold for every journey:
 

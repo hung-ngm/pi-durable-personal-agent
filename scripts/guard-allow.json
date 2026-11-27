@@ -13,8 +13,7 @@
 		"src/agent/tools/routines.ts": 1,
 		"src/channels/telegram.ts": 2,
 		"src/channels/web-socket.ts": 1,
-		"src/worker.ts": 1,
-		"web/src/memory/page.tsx": 2
+		"src/worker.ts": 1
 	},
 	"migrations": {
 		"src/agent/db.ts#1": "d0b9adf2ef3469da",
