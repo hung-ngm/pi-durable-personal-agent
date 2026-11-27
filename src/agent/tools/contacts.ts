@@ -1,7 +1,7 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { googleFailure, googleValue } from "./google-result";
+import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -40,8 +40,9 @@ const present = (value: string | undefined) => (value === undefined || value ===
 
 export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 	return [
-		defineTool({
+		appTool({
 			name: "contacts_search",
+			modes: ["chat", "routine"],
 			description:
 				"Search the owner's Google Contacts by name, email address or phone number. Returns names, email addresses, phone numbers and organizations.",
 			parameters: obj({

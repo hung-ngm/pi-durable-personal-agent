@@ -1,5 +1,5 @@
 {
-	"syncCommit": "0f6dfb519a3e458e8370ffdc33f46a5f070f91ae",
+	"syncCommit": "6ed4cfd0a7c6b9bf54c24e8cfe0844343191ad9c",
 	"units": [
 		{
 			"file": "src/agent/routines/routines.ts",
@@ -123,7 +123,7 @@
 				"DeleteRoutine",
 				"RoutinesChanged"
 			],
-			"sha256": "c89f9030cfbbd33b50a5c880ffdd60ffc77fec031af956f68f9ae7d53f341a98"
+			"sha256": "68a0c175fe3e00deeeb6f5d8988d0d4ccaa745c2c629c756f338243b02116410"
 		},
 		{
 			"file": "src/agent/db.ts",

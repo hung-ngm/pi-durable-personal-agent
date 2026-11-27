@@ -1,9 +1,9 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Routine, Timing } from "../../../shared/contracts";
 import type { AgentDeps } from "../harness";
 import { createRoutine, deleteRoutine, listRoutines } from "../routines/routines";
 import { validTimeZone } from "../routines/timing";
+import { appTool } from "./manifest";
 import { text } from "./result";
 
 const TimingSchema = union([
@@ -58,8 +58,9 @@ export function describeRoutine(routine: Routine): string {
 
 export function routineTools(deps: AgentDeps) {
 	return [
-		defineTool({
+		appTool({
 			name: "create_routine",
+			modes: ["chat", "routine"],
 			description:
 				"Schedule a reminder or a routine. Each run is a new turn in the routine's own conversation, where you follow `instruction`; your final reply in that run is sent to the owner on Telegram. For a reminder, make the instruction 'Remind the owner to ...'. For wall-clock recurrence use calendar timing with the owner's time zone.",
 			parameters: obj({
@@ -92,8 +93,9 @@ export function routineTools(deps: AgentDeps) {
 				return text(`Scheduled. ${describeRoutine(routine)}`);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "list_routines",
+			modes: ["chat", "routine"],
 			description: "List the owner's reminders and routines.",
 			parameters: obj({}),
 			async execute() {
@@ -101,8 +103,9 @@ export function routineTools(deps: AgentDeps) {
 				return text(routines.length === 0 ? "No routines." : routines.map(describeRoutine).join("\n"));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "delete_routine",
+			modes: ["chat", "routine"],
 			description: "Delete a reminder or routine by id.",
 			parameters: obj({ id: str() }),
 			async execute({ id }) {

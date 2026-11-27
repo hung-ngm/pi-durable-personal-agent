@@ -1,10 +1,10 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { inputChannel } from "../intake";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
 import { requestSetup } from "../vault/setups";
 import { handle } from "../vault/types";
+import { appTool } from "./manifest";
 import { text } from "./result";
 
 const SetupParameters = obj({
@@ -20,8 +20,9 @@ const SetupParameters = obj({
 
 export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setupsChanged" | "appUrl">) {
 	return [
-		defineTool({
+		appTool({
 			name: "vault_list",
+			modes: ["chat", "routine", "browser"],
 			description:
 				"List the owner's vault secrets as handles such as {{vault:github}}, with kind, label, account hint and allowed origins. Values are never shown.",
 			parameters: obj({}),
@@ -39,8 +40,9 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "request_vault_setup",
+			modes: ["chat", "routine"],
 			description:
 				"Ask the owner to store a secret in the vault. The owner types it into a form the model never sees. Never ask for a secret value in chat.",
 			parameters: SetupParameters,

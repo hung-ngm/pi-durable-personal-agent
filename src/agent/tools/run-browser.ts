@@ -1,7 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
 	configure,
-	defineTool,
 	type ModelRef,
 	SubmissionSettled,
 	type ToolRegistration,
@@ -11,6 +10,7 @@ import { findImages, imageReference } from "../browser/images";
 import { closeSession, openSessions } from "../browser/sessions";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
+import { appTool } from "./manifest";
 import { text } from "./result";
 
 export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserChanged"> & {
@@ -39,8 +39,9 @@ export async function closeTaskBrowsers(deps: Pick<AgentDeps, "db" | "now" | "br
 
 export function runBrowserTools(deps: RunBrowserDeps) {
 	return [
-		defineTool({
+		appTool({
 			name: "run_browser",
+			modes: ["chat", "routine"],
 			description:
 				"Give one bounded browser assignment to the browser worker and wait for its result. Begin message with `Task: <at most 10 words>`, a blank line, then the full assignment. Pass taskId to continue the same worker with its browser and context.",
 			parameters: obj({

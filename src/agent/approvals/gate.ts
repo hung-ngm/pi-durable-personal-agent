@@ -10,7 +10,7 @@ import { recordBlocked, settleAudit, startAudit } from "../audit";
 import type { Db } from "../db";
 import type { Mask } from "../vault/mask";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
-import { actionHash, canonicalJson, riskOf } from "./policy";
+import { actionHash, canonicalJson, type Risk } from "./policy";
 
 export const Decision = defineSignal({ name: "app.approval", version: 1, schema: obj({ allow: bool() }) });
 
@@ -20,6 +20,7 @@ export type GateDeps = {
 	approvalOpened(approval: Approval): Promise<void>;
 	approvalClosed(approval: Approval): Promise<void>;
 	mask: Mask;
+	riskOf(tool: string): Risk | undefined;
 };
 
 const CUT_OFF = new Set(["interrupted", "restart_limit", "aborted", "abandoned"]);
@@ -43,7 +44,7 @@ export function approvalGate(deps: GateDeps) {
 		hooks: [
 			hook(ToolTask, {
 				beforeTool: async (call, api, context) => {
-					const risk = riskOf(call.name);
+					const risk = deps.riskOf(call.name);
 					if (risk === undefined) return undefined;
 					const start = {
 						key: auditKey(api.taskId),
@@ -80,7 +81,7 @@ export function approvalGate(deps: GateDeps) {
 					return undefined;
 				},
 				afterTool: async (call, result, api, context) => {
-					if (riskOf(call.name) === undefined) return undefined;
+					if (deps.riskOf(call.name) === undefined) return undefined;
 					const key = auditKey(api.taskId);
 					const codes = (result.diagnostics ?? []).map((diagnostic) => diagnostic.code);
 					if (codes.includes("blocked")) {

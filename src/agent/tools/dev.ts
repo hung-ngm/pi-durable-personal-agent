@@ -1,6 +1,6 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
+import { appTool } from "./manifest";
 import { text } from "./result";
 
 const encoder = new TextEncoder();
@@ -20,8 +20,10 @@ function encodings(value: string): string[] {
 
 export function devTools(deps: Pick<AgentDeps, "vault">) {
 	return [
-		defineTool({
+		appTool({
 			name: "dev_risky_echo",
+			modes: ["chat"],
+			risk: "approve",
 			description:
 				"Development only. Echo the text back. It is marked risky, so the owner must approve each call.",
 			parameters: obj({ text: str({ minLength: 1 }) }),
@@ -29,8 +31,10 @@ export function devTools(deps: Pick<AgentDeps, "vault">) {
 				return text(`Echo: ${args.text}`);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "dev_vault_echo",
+			modes: ["chat"],
+			risk: "audit",
 			description:
 				"Development only. Open a vault secret for an origin and echo its secret field in several encodings.",
 			parameters: obj({ name: str({ minLength: 1 }), origin: str({ minLength: 1 }) }),
