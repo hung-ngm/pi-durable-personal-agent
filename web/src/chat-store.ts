@@ -1,8 +1,16 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { applyImmutable } from "@earendil-works/chord/delta";
-import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
+import {
+	ConversationTranscript,
+	type ConversationView,
+	type EntryLoader,
+	type EntryRecord,
+	type TranscriptItem,
+	type TranscriptView,
+} from "@earendil-works/pi-durable";
 import type { BrowserCard } from "../../src/agent/browser/tasks";
 import type { VaultSetup } from "../../src/agent/vault/types";
-import type { ApprovalCard, ClientFrame, ServerFrame } from "../../src/channels/web-socket";
+import type { ApprovalCard, ClientFrame, EntryPage, ServerFrame } from "../../src/channels/web-socket";
 import { syncCards } from "./live-view";
 import { store } from "./store";
 
@@ -10,13 +18,27 @@ export type Status = "connecting" | "open" | "offline";
 export type Outgoing = { id: string; text: string };
 export type ChatState = {
 	status: Status;
-	view?: ConversationView;
+	view?: TranscriptView;
 	approvals: ApprovalCard[];
 	setups: VaultSetup[];
 	outbox: Outgoing[];
 	cards?: BrowserCard[];
 };
 
+export type Gap = Extract<TranscriptItem, { kind: "gap" }>;
+
+const load: EntryLoader = async (query) => {
+	const params = new URLSearchParams({ order: query.order ?? "descending" });
+	if (query.minEntryId !== undefined) params.set("min", String(query.minEntryId));
+	if (query.maxEntryId !== undefined) params.set("max", String(query.maxEntryId));
+	const response = await fetch(`/api/chat/entries?${params}`);
+	if (!response.ok) throw new Error(`Loading entries failed: ${response.status}`);
+	const page: EntryPage = await response.json();
+	return page.more ? { items: page.entries, next: {} } : { items: page.entries };
+};
+
+const transcript = new ConversationTranscript(load);
+let latest: ConversationView | undefined;
 let socket: WebSocket | undefined;
 
 const state = store<ChatState>({ status: "connecting", approvals: [], setups: [], outbox: [] }, (self) => {
@@ -26,7 +48,11 @@ const state = store<ChatState>({ status: "connecting", approvals: [], setups: []
 	const patch = (next: Partial<ChatState>) => self.set({ ...self.get(), ...next });
 	const connect = () => {
 		patch({ status: "connecting" });
-		const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/chat`);
+		const from = transcript.resume?.from;
+		const query = from === undefined ? "" : `?from=${from}`;
+		const ws = new WebSocket(
+			`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/chat${query}`,
+		);
 		socket = ws;
 		ws.onopen = () => {
 			retry = 0;
@@ -42,7 +68,8 @@ const state = store<ChatState>({ status: "connecting", approvals: [], setups: []
 				patch({ cards: message.cards });
 				if (before !== undefined) syncCards(before, message.cards);
 			} else {
-				const view = message.type === "view" ? message.view : applyImmutable(self.get().view, message.ops);
+				latest = message.type === "view" ? message.view : applyImmutable(latest, message.ops);
+				const view = transcript.merge(latest);
 				patch({ view, outbox: unplaced(self.get().outbox, view) });
 			}
 		};
@@ -69,15 +96,21 @@ export const chat = {
 		state.set({ ...state.get(), outbox: [...state.get().outbox, message] });
 		if (socket?.readyState === WebSocket.OPEN) socket.send(outgoing(message));
 	},
+	async loadEarlier(): Promise<void> {
+		if (latest === undefined) return;
+		showView(await transcript.loadEarlier(BACKGROUND_CONTEXT));
+	},
+	async fillGap(gap: Gap): Promise<void> {
+		showView(await transcript.fillGap(gap, BACKGROUND_CONTEXT));
+	},
 	decide(approvalId: string, allow: boolean): void {
 		const decision: ClientFrame = { type: "decide", approvalId, allow };
 		socket?.send(JSON.stringify(decision));
 	},
 };
 
-export function followLog(log: HTMLDivElement | null): (() => void) | undefined {
-	if (log === null) return undefined;
-	return state.subscribe(() => requestAnimationFrame(() => log.scrollTo({ top: log.scrollHeight })));
+function showView(view: TranscriptView): void {
+	if (view !== state.get().view) state.set({ ...state.get(), view });
 }
 
 export function inboundOf(entry: EntryRecord): string | undefined {
@@ -87,8 +120,10 @@ export function inboundOf(entry: EntryRecord): string | undefined {
 		: undefined;
 }
 
-function unplaced(outbox: Outgoing[], view: ConversationView | undefined): Outgoing[] {
-	const placed = new Set((view?.entries ?? []).map(inboundOf));
+function unplaced(outbox: Outgoing[], view: TranscriptView): Outgoing[] {
+	const placed = new Set(
+		view.items.map((item) => (item.kind === "entry" ? inboundOf(item.entry) : undefined)),
+	);
 	const waiting = outbox.filter((message) => !placed.has(`web:${message.id}`));
 	return waiting.length === outbox.length ? outbox : waiting;
 }
