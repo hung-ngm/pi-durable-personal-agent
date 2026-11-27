@@ -13,8 +13,11 @@ export type SendResult =
 	| { kind: "rejected"; detail: string }
 	| { kind: "unknown"; detail: string };
 
+export type ReplyImage = { label: string; mediaType: string; bytes: Uint8Array };
+
 export type Channel = {
 	id: ChannelId;
 	limits: ChannelLimits;
 	send(to: string, text: string): Promise<SendResult>;
+	sendImages?(to: string, images: ReplyImage[]): Promise<SendResult>;
 };

@@ -27,6 +27,7 @@ import {
 } from "./approvals/approvals";
 import { Decision } from "./approvals/gate";
 import { settleAudit, startAudit } from "./audit";
+import { type BrowserImage, findImages } from "./browser/images";
 import { closeSession, openSessions } from "./browser/sessions";
 import { browserCards, completeTask, getTask } from "./browser/tasks";
 import { type Db, openDb } from "./db";
@@ -175,6 +176,18 @@ export class UserAgent extends DurableObject<Env> {
 			},
 			(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
 			this.#vault.mask,
+			{
+				find: (ids) => findImages(this.#db, ids),
+				load: async (image) => {
+					const object = await this.env.FILES.get(image.key);
+					if (object === null) return null;
+					return {
+						label: image.label,
+						mediaType: image.mediaType,
+						bytes: new Uint8Array(await object.arrayBuffer()),
+					};
+				},
+			},
 		);
 		const deps: AgentDeps = {
 			db: this.#db,
@@ -192,6 +205,7 @@ export class UserAgent extends DurableObject<Env> {
 			web: exaClient(this.env),
 			google: googleClient(this.env, this.#ownerId),
 			browsers: kernelClient(this.env, logTiming),
+			files: this.env.FILES,
 			browserProfile: await profileName(this.#ownerId),
 			browserModel: browserModel(this.env, this.#access),
 			devTools: this.devTools(),
@@ -524,6 +538,11 @@ export class UserAgent extends DurableObject<Env> {
 		await closeTaskBrowsers(this.#deps, taskId);
 		await this.#broadcastBrowser();
 		return true;
+	}
+
+	async browserImage(id: string): Promise<BrowserImage | null> {
+		const [image] = await findImages(this.#db, [id]);
+		return image ?? null;
 	}
 
 	async memory(): Promise<Memory> {

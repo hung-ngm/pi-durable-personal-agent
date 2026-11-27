@@ -82,6 +82,7 @@ export type AgentDeps = {
 	web: Web;
 	google: Google;
 	browsers: Browsers;
+	files: R2Bucket;
 	browserProfile: string;
 	browserModel: BrowserModel;
 	devTools: boolean;

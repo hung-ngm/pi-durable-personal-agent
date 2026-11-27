@@ -1,3 +1,4 @@
+import { IMAGE_ID } from "./agent/browser/images";
 import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
 import { parsePersonalInfo } from "./agent/memory/personal-info";
@@ -187,6 +188,20 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 	return new Response(null, { status: 200 });
 }
 
+async function artifactImage(env: Env, userId: string, id: string): Promise<Response> {
+	const image = IMAGE_ID.test(id) ? await env.USER_AGENT.getByName(userId).browserImage(id) : null;
+	const object = image === null ? null : await env.FILES.get(image.key);
+	if (image === null || object === null) return new Response("Not found", { status: 404 });
+	return new Response(object.body, {
+		headers: {
+			"Content-Type": image.mediaType,
+			"Cache-Control": "private, max-age=86400",
+			"Content-Security-Policy": "default-src 'none'",
+			"X-Content-Type-Options": "nosniff",
+		},
+	});
+}
+
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
@@ -200,6 +215,8 @@ export default {
 
 		const owner = await sessionOwner(env, request);
 		if (owner === null) return unauthorized();
+		const artifact = /^\/artifacts\/([^/]+)$/.exec(url.pathname)?.[1];
+		if (artifact !== undefined && request.method === "GET") return artifactImage(env, owner.userId, artifact);
 		if (url.pathname === "/api/me") {
 			return Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) });
 		}

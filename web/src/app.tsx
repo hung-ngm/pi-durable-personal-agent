@@ -1,5 +1,5 @@
 import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ApprovalCard } from "../../src/channels/web-socket";
 import { BrowserCardView } from "./browser-card";
@@ -286,6 +286,30 @@ function vaultName(data: EntryRecord["data"]): string {
 		: "";
 }
 
+const IMAGE_REFERENCE = /!\[([^\]\n]*)\]\(\/artifacts\/([A-Za-z0-9]+)\)/g;
+
+function MessageText({ text }: { text: string }) {
+	const parts: ReactNode[] = [];
+	let at = 0;
+	for (const match of text.matchAll(IMAGE_REFERENCE)) {
+		parts.push(text.slice(at, match.index));
+		parts.push(
+			<a
+				key={match.index}
+				className="msg-image"
+				href={`/artifacts/${match[2]}`}
+				target="_blank"
+				rel="noreferrer"
+			>
+				<img src={`/artifacts/${match[2]}`} alt={match[1]} loading="lazy" />
+			</a>,
+		);
+		at = match.index + match[0].length;
+	}
+	parts.push(text.slice(at));
+	return <>{parts}</>;
+}
+
 function Entry({ entry }: { entry: EntryRecord }) {
 	const vaultLine = VAULT_LINES[entry.kind];
 	if (vaultLine !== undefined)
@@ -308,7 +332,7 @@ function Entry({ entry }: { entry: EntryRecord }) {
 	const viaTelegram = (entry.data as MessageEntryData | undefined)?.channel === "telegram";
 	return (
 		<p className={`msg ${messages[0].role}`}>
-			{text}
+			<MessageText text={text} />
 			{viaTelegram && <span className="via">via Telegram</span>}
 		</p>
 	);

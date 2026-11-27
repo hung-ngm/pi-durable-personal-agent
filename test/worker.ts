@@ -1,4 +1,4 @@
-import type { JsonObject } from "@earendil-works/pi-ai";
+import type { JsonObject, JsonValue, Message } from "@earendil-works/pi-ai";
 import {
 	createModels,
 	type FauxResponseStep,
@@ -21,6 +21,25 @@ export type ScriptStep =
 	| { providerError: true };
 type Script = { responses: ScriptStep[]; next: number };
 
+function lastResult(messages: readonly Message[]): string {
+	const result = messages.findLast((message) => message.role === "toolResult");
+	return result?.role === "toolResult"
+		? result.content.map((block) => (block.type === "text" ? block.text : "")).join("")
+		: "";
+}
+
+function resolved(value: JsonValue, last: string): JsonValue {
+	if (typeof value === "string" && value.startsWith("$last:"))
+		return new RegExp(value.slice("$last:".length)).exec(last)?.[0] ?? value;
+	if (Array.isArray(value)) return value.map((item) => resolved(item, last));
+	if (value !== null && typeof value === "object")
+		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolved(item, last)]));
+	return value;
+}
+
+const toolCall = (call: ToolCall, messages: readonly Message[]) =>
+	fauxToolCall(call.tool, resolved(call.args, lastResult(messages)) as JsonObject);
+
 function step(storage: DurableObjectStorage): FauxResponseStep {
 	return (request, options) => {
 		storage.kv.put("last-request", JSON.stringify(request.messages));
@@ -31,10 +50,10 @@ function step(storage: DurableObjectStorage): FauxResponseStep {
 		storage.kv.put("script", { ...script, next: script.next + 1 });
 		if (typeof next === "string") return fauxAssistantMessage(next);
 		if ("tool" in next)
-			return fauxAssistantMessage([fauxToolCall(next.tool, next.args)], { stopReason: "toolUse" });
+			return fauxAssistantMessage([toolCall(next, request.messages)], { stopReason: "toolUse" });
 		if ("tools" in next)
 			return fauxAssistantMessage(
-				next.tools.map((call) => fauxToolCall(call.tool, call.args)),
+				next.tools.map((call) => toolCall(call, request.messages)),
 				{ stopReason: "toolUse" },
 			);
 		if ("providerError" in next)

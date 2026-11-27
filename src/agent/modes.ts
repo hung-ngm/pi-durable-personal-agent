@@ -44,6 +44,7 @@ const BROWSER_TOOLS = [
 	"computer_action",
 	"vault_list",
 	"fill_from_vault",
+	"capture_browser_image",
 	"request_approval",
 	"complete_browser_task",
 ];

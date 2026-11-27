@@ -1,7 +1,8 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
-import type { Channel, SendResult } from "../channels/channel";
+import type { Channel, ReplyImage, SendResult } from "../channels/channel";
 import type { AuditStart, Settled } from "./audit";
+import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "./browser/images";
 import { MESSAGE_ENTRY, type MessageEntryData } from "./intake";
 
 export type RoutineRun = { routineId: string; scheduledAt: number };
@@ -17,13 +18,26 @@ export type ReplyInput = {
 type ReplyState =
 	| { phase: "submit" }
 	| { phase: "answer" }
-	| { phase: "send"; chatId: string; chunks: string[]; next: number; inFlight: boolean; attempt?: number };
+	| {
+			phase: "send";
+			chatId: string;
+			chunks: string[];
+			images?: BrowserImage[];
+			next: number;
+			inFlight: boolean;
+			attempt?: number;
+	  };
 
 type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
 
 const SETTLED = "settled";
 
 export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
+
+export type ReplyMedia = {
+	find(ids: readonly string[]): Promise<BrowserImage[]>;
+	load(image: BrowserImage): Promise<ReplyImage | null>;
+};
 
 export type SendAudit = {
 	start(entry: Omit<AuditStart, "startedAt">): Promise<unknown>;
@@ -47,6 +61,7 @@ export function replyTask(
 	audit: SendAudit,
 	routineSettled: RoutineSettled,
 	mask: (text: string) => string,
+	media: ReplyMedia,
 ) {
 	const gapMs = 1000 / channel.limits.perChatPerSecond;
 	return defineTask<ReplyInput, ReplyState, ReplyResult>({
@@ -97,51 +112,61 @@ export function replyTask(
 						: record.answer === undefined
 							? ""
 							: answerText(await runtime.entry(record.answer, context));
-				const chunks = split(text === "" ? "(no answer)" : mask(text), channel.limits.maxTextLength);
+				const masked = text === "" ? "" : mask(text);
+				const parsed = channel.sendImages === undefined ? { text: masked, ids: [] } : imageReferences(masked);
+				const images = (await media.find(parsed.ids)).slice(0, MAX_REPLY_IMAGES);
+				const chunks =
+					parsed.text === "" && images.length > 0
+						? []
+						: split(parsed.text === "" ? "(no answer)" : parsed.text, channel.limits.maxTextLength);
 				await runtime.commit(
 					() => ({
 						status: "running",
-						checkpoint: { phase: "send", chatId, chunks, next: 0, inFlight: false },
+						checkpoint: { phase: "send", chatId, chunks, images, next: 0, inFlight: false },
 					}),
 					context,
 				);
 			},
 			send: async (task, runtime, context) => {
-				const { chatId, chunks, next, inFlight, attempt = 0 } = task.state.checkpoint;
+				const { chatId, chunks, images = [], next, inFlight, attempt = 0 } = task.state.checkpoint;
+				const steps = chunks.length + (images.length > 0 ? 1 : 0);
 				const key = `reply:${task.id}:${next}:${attempt}`;
 				const done = (result: ReplyResult) =>
 					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
 				if (inFlight) {
 					await audit.settle(key, "outcome_unknown", "the Durable Object restarted during the send");
-					return done({ delivery: "outcome_unknown", detail: `chunk ${next} of ${chunks.length}` });
+					return done({ delivery: "outcome_unknown", detail: `step ${next} of ${steps}` });
 				}
 				await audit.start({
 					key,
 					action: `${channel.id}_send`,
-					detail: `reply ${task.input.requestId}, chunk ${next + 1} of ${chunks.length}`,
+					detail: `reply ${task.input.requestId}, ${next < chunks.length ? "chunk" : "images"} ${next + 1} of ${steps}`,
 				});
 				await runtime.commit(
 					() => ({
 						status: "running",
-						checkpoint: { phase: "send", chatId, chunks, next, inFlight: true, attempt },
+						checkpoint: { phase: "send", chatId, chunks, images, next, inFlight: true, attempt },
 					}),
 					context,
 				);
-				const result = await channel.send(chatId, chunks[next] ?? "");
+				const result =
+					next < chunks.length
+						? await channel.send(chatId, chunks[next] ?? "")
+						: await sendImages(channel, media, chatId, images);
 				await audit.settle(key, SETTLED_SEND[result.kind], sendOutcome(result));
 				switch (result.kind) {
 					case "sent": {
-						if (next + 1 === chunks.length) return done({ delivery: "sent" });
+						if (next + 1 === steps) return done({ delivery: "sent" });
 						return runtime.sleepUntil(
 							runtime.now() + gapMs,
-							{ phase: "send", chatId, chunks, next: next + 1, inFlight: false },
+							{ phase: "send", chatId, chunks, images, next: next + 1, inFlight: false },
 							context,
 						);
 					}
 					case "retry":
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
-							{ phase: "send", chatId, chunks, next, inFlight: false, attempt: attempt + 1 },
+							{ phase: "send", chatId, chunks, images, next, inFlight: false, attempt: attempt + 1 },
 							context,
 						);
 					case "rejected":
@@ -154,6 +179,19 @@ export function replyTask(
 		abort: (_task, runtime, context) =>
 			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 	});
+}
+
+async function sendImages(
+	channel: Channel,
+	media: ReplyMedia,
+	chatId: string,
+	images: readonly BrowserImage[],
+): Promise<SendResult> {
+	const loaded = (await Promise.all(images.map((image) => media.load(image)))).filter(
+		(image): image is ReplyImage => image !== null,
+	);
+	if (loaded.length === 0 || channel.sendImages === undefined) return { kind: "sent" };
+	return channel.sendImages(chatId, loaded);
 }
 
 function answerText(entry: EntryRecord | undefined): string {

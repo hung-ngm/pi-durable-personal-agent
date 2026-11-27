@@ -258,6 +258,43 @@ try {
 return { value: { steps, boundary, detail, successor }, url: page.url() };
 `;
 
+export const IMAGE_SCRIPT = `
+const encode = (bytes, mediaType) => ({
+	value: { found: true, status: 200, mediaType, data: bytes.toString("base64") },
+	url: page.url(),
+});
+if (input.source === "full_page") {
+	const size = await page.evaluate(() => ({
+		width: document.documentElement.scrollWidth,
+		height: document.documentElement.scrollHeight,
+	}));
+	const width = Math.min(size.width, input.maxSide - 1);
+	const height = Math.max(1, Math.min(size.height, input.maxSide - width));
+	const clip = { x: 0, y: 0, width, height };
+	return encode(await page.screenshot({ fullPage: true, type: "jpeg", quality: 80, clip }), "image/jpeg");
+}
+await page.ariaSnapshot({ mode: "ai", timeout: 10000 });
+const target = page.locator("aria-ref=" + input.ref);
+if ((await target.count()) === 0) return { value: { found: false }, url: page.url() };
+if (input.source === "element") return encode(await target.screenshot({ type: "png", timeout: 5000 }), "image/png");
+const source = await target.evaluate((node) => {
+	const image = node instanceof HTMLImageElement ? node : node.querySelector("img");
+	return image === null ? null : image.currentSrc || image.src;
+});
+if (source === null || !/^https?:/.test(source)) return { value: { found: true, image: false }, url: page.url() };
+const response = await context.request.get(source, { timeout: 15000 });
+const body = await response.body();
+return {
+	value: {
+		found: true,
+		status: response.status(),
+		mediaType: (response.headers()["content-type"] ?? "").split(";")[0].trim().toLowerCase(),
+		data: body.toString("base64"),
+	},
+	url: page.url(),
+};
+`;
+
 export const PROBE_SCRIPT = `
 const candidates = [];
 for (const [index, frame] of page.frames().entries()) {

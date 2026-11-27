@@ -4,6 +4,7 @@ import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/compu
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
+	IMAGE_SCRIPT,
 	MASK_ADD_SCRIPT,
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
@@ -27,6 +28,7 @@ const SCRIPTS = {
 	act: ACT_SCRIPT,
 	probe: PROBE_SCRIPT,
 	fill: FILL_SCRIPT,
+	image: IMAGE_SCRIPT,
 	maskAdd: MASK_ADD_SCRIPT,
 	maskRemove: MASK_REMOVE_SCRIPT,
 } as const;

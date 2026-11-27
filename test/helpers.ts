@@ -50,6 +50,18 @@ export async function script(userId: string, responses: ScriptStep[]): Promise<v
 type Call = { method: string; body: Record<string, unknown> };
 type Reply = { status: number; body: unknown; headers?: Record<string, string> };
 
+async function callBody(request: Request): Promise<Record<string, unknown>> {
+	if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data"))
+		return (await request.json()) as Record<string, unknown>;
+	const form = await request.formData();
+	return Object.fromEntries(
+		[...form.entries()].map(([name, value]) => [
+			name,
+			typeof value === "string" ? value : { type: value.type, size: value.size },
+		]),
+	);
+}
+
 export function fakeTelegram() {
 	const calls: Call[] = [];
 	const overrides = new Map<string, Reply[]>();
@@ -63,7 +75,7 @@ export function fakeTelegram() {
 			return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "Content-Type": "image/jpeg" } });
 		}
 		const method = url.pathname.split("/").at(-1) ?? "";
-		calls.push({ method, body: (await request.json()) as Record<string, unknown> });
+		calls.push({ method, body: await callBody(request) });
 		if (hangs.delete(method)) return new Promise<Response>(() => undefined);
 		const override = overrides.get(method)?.shift();
 		if (override !== undefined) {
