@@ -1,14 +1,10 @@
-import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
-import type { MessageEntryData } from "../../src/agent/intake";
-import type { ApprovalCard } from "../../src/channels/web-socket";
-import { BrowserCardView } from "./browser-card";
-import { chat, followLog } from "./chat-store";
-import { Markdown } from "./markdown";
+import { ChatLog } from "./chat-log";
+import { chat } from "./chat-store";
 import { MemoryPage } from "./memory";
 import { SettingsPage } from "./settings";
 import { clock, query, store, useStore } from "./store";
-import { handleOf, VaultPage, VaultSetupCard } from "./vault";
+import { VaultPage } from "./vault";
 
 type Me = { email: string; telegramLinked: boolean };
 
@@ -142,12 +138,6 @@ function Chat({ me }: { me: Me }) {
 	const [page, setPage] = useState<"chat" | "memory" | "vault" | "settings">(
 		setupId !== null ? "vault" : location.pathname === "/settings" ? "settings" : "chat",
 	);
-	const entries = view?.entries ?? [];
-
-	const live = view?.docs["pi.live"] as LiveState | undefined;
-	const streaming = live?.generation?.message?.content
-		.flatMap((block) => (block.type === "text" ? [block.text] : []))
-		.join("");
 
 	const send = (event?: FormEvent) => {
 		event?.preventDefault();
@@ -204,38 +194,14 @@ function Chat({ me }: { me: Me }) {
 			{page === "memory" && <MemoryPage />}
 			{page === "vault" && <VaultPage setupId={setupId} />}
 			{page === "settings" && <SettingsPage />}
-			<div className="log" ref={followLog} hidden={page !== "chat"}>
-				{entries.length === 0 && waiting.length === 0 && <p className="empty">Say something to start.</p>}
-				{entries.map((entry) => (
-					<Entry key={entry.id} entry={entry} />
-				))}
-				{live?.run && streaming === undefined && <p className="thinking">Thinking</p>}
-				{streaming && (
-					<div className="msg assistant">
-						<Markdown text={streaming} streaming />
-					</div>
-				)}
-				{live?.runFailure && !live.run && (
-					<p className="msg failure">
-						No answer: {live.runFailure.reason}
-						{live.runFailure.detail ? `. ${live.runFailure.detail}` : ""}
-					</p>
-				)}
-				{waiting.map((message) => (
-					<p key={message.id} className="msg user pending">
-						{message.text}
-					</p>
-				))}
-				{cards?.map((card) => (
-					<BrowserCardView key={card.id} card={card} />
-				))}
-				{approvals.map((approval) => (
-					<Approval key={approval.id} approval={approval} decide={chat.decide} />
-				))}
-				{setups.map((setup) => (
-					<VaultSetupCard key={setup.id} setup={setup} />
-				))}
-			</div>
+			<ChatLog
+				hidden={page !== "chat"}
+				view={view}
+				waiting={waiting}
+				cards={cards}
+				approvals={approvals}
+				setups={setups}
+			/>
 			<form onSubmit={send} hidden={page !== "chat"}>
 				<textarea
 					rows={1}
@@ -248,74 +214,6 @@ function Chat({ me }: { me: Me }) {
 					Send
 				</button>
 			</form>
-		</div>
-	);
-}
-
-function Approval({
-	approval,
-	decide,
-}: {
-	approval: ApprovalCard;
-	decide: (approvalId: string, allow: boolean) => void;
-}) {
-	return (
-		<section className="card approval" aria-label="Approval request">
-			<p>
-				Approve <strong>{approval.tool}</strong>?
-			</p>
-			<pre>{approval.arguments}</pre>
-			<p className="muted">
-				New messages wait until you decide. Expires at {new Date(approval.expiresAt).toLocaleTimeString()}.
-			</p>
-			<div className="actions">
-				<button type="button" onClick={() => decide(approval.id, true)}>
-					Approve
-				</button>
-				<button type="button" className="quiet" onClick={() => decide(approval.id, false)}>
-					Deny
-				</button>
-			</div>
-		</section>
-	);
-}
-
-const VAULT_LINES: Record<string, string> = {
-	"app.vault_saved": "Saved as",
-	"app.vault_dismissed": "Dismissed the request for",
-};
-
-function vaultName(data: EntryRecord["data"]): string {
-	return typeof data === "object" && data !== null && !Array.isArray(data) && typeof data.name === "string"
-		? data.name
-		: "";
-}
-
-function Entry({ entry }: { entry: EntryRecord }) {
-	const vaultLine = VAULT_LINES[entry.kind];
-	if (vaultLine !== undefined)
-		return (
-			<p className="msg note">
-				{vaultLine} {handleOf(vaultName(entry.data))}
-			</p>
-		);
-	const messages = (entry.model ?? []).filter(
-		(message) => message.role === "user" || message.role === "assistant",
-	);
-	const text = messages
-		.map((message) =>
-			typeof message.content === "string"
-				? message.content
-				: message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
-		)
-		.join("");
-	if (text === "" || messages[0] === undefined) return null;
-	const viaTelegram = (entry.data as MessageEntryData | undefined)?.channel === "telegram";
-	const role = messages[0].role;
-	return (
-		<div className={`msg ${role}`}>
-			{role === "assistant" ? <Markdown text={text} /> : text}
-			{viaTelegram && <span className="via">via Telegram</span>}
 		</div>
 	);
 }
