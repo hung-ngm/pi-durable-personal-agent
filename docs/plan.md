@@ -1,6 +1,6 @@
 # Implementation plan
 
-[SPEC.md](../SPEC.md) has the requirements. `refs/NOTES.md` (gitignored) has source-verified reference notes. This file covers only the work left. Steps S0 through S8f are built, and the git history holds their design and production evidence. The owner's reviews of S5 (approvals) and S6 (vault) are still open.
+[SPEC.md](../SPEC.md) has the requirements. `refs/NOTES.md` (gitignored) has source-verified reference notes. This file covers only the work left. Steps S0 through S8f and the web UI steps U1 to U6 are built, and the git history holds their design and production evidence. The owner's reviews of S5 (approvals) and S6 (vault) are still open.
 
 ## Delivery
 
@@ -17,24 +17,16 @@ A failed Prod check stops all other work. Roll back with `wrangler rollback` onl
 
 ## Order of work
 
-The web UI moves to shadcn/ui and the shadcn AI Elements patterns in six steps, U1 to U6. S9 sandbox and S10 activity follow.
-
 | Step | What it builds | Depends on | Review |
 | --- | --- | --- | --- |
-| U1 | Tailwind, shadcn, the new `web/src` layout, the raw-element guard | Nothing | No |
-| U2 | Routes, the app header, sign-in, Telegram on Settings | U1 | Review |
-| U3 | The chat thread and the composer | U2 | Review |
-| U4 | Approval, browser, and vault setup cards in chat | U3 | Review |
-| U5 | Memory, Vault, and Settings pages | U2, and U4 for the vault form | Review |
-| U6 | Deletes `style.css` and the guard's legacy list | U2 to U5 | No |
 | S9 | Sandbox | Nothing | No |
-| S10 | Activity page, README, deploy button | U6, S9 | Review |
+| S10 | Activity page, README, deploy button | S9 | Review |
 
-S9 touches `src/sandbox/`, `src/agent/`, `wrangler.jsonc`, and no file under `web/`. It can land between any two U steps. The memory and settings parts of U5 need only U2. Every other U step needs the one before it, because each one changes files that the next one builds on.
+S9 touches `src/sandbox/`, `src/agent/`, `wrangler.jsonc`, and no file under `web/`.
 
 ## Target layout of `web/`
 
-U1 moves the files. U2 to U5 rebuild them on shadcn components. U6 deletes what is left of the old CSS.
+U1 to U6 built this layout on shadcn components. `globals.css` is the only hand-written CSS. S10 adds `activity/`.
 
 ```text
 components.json            repo root, like OpenInstinct, beside package.json
@@ -64,23 +56,6 @@ web/
 
 There is no `ai-elements` folder. The shadcn AI Elements are compositions of `components/ui` parts, so each pattern is composed in the feature folder that uses it.
 
-| Today in `web/src` | After U6 | shadcn parts |
-| --- | --- | --- |
-| `app.tsx` header and tabs | `app.tsx`, `shell/header.tsx`, `lib/router.tsx` | `button` as links, `badge` |
-| `app.tsx` `SignIn` | `sign-in/page.tsx` | `card`, `field`, `input`, `input-otp`, `button` |
-| `app.tsx` `TelegramLink` | `settings/telegram.tsx` | `card`, `button` |
-| `app.tsx` composer | `chat/composer.tsx` | Prompt Input pattern: `input-group` |
-| `chat-log.tsx` log, rows, pill, sentinel | `chat/thread.tsx`, `chat/rows.ts` | Chat pattern: `message-scroller`, `message`, `bubble`, `marker` |
-| `chat-log.tsx` `Approval` | `chat/approval.tsx` | Confirmation pattern: `item`, `button` |
-| `markdown.tsx` | `chat/markdown.tsx` | Tailwind typography classes, a `pre` styled like Code Block |
-| `chat-store.ts` | `chat/store.ts` | None |
-| `browser-card.tsx`, `viewer.ts`, `live-view.ts` | `browser/card.tsx`, `browser/viewer.ts`, `browser/live-view.ts` | Subagent pattern header: `trace`, `badge`. Then `card`, `button-group`, `alert` |
-| `vault.tsx` | `vault/page.tsx`, `vault/form.tsx`, `vault/setup-card.tsx` | `field`, `input`, `toggle-group`, `item`, `dialog`, `empty`, `alert` |
-| `memory.tsx` | `memory/*.tsx` | `field`, `input`, `textarea`, `select`, `item`, `badge`, `empty`, `alert` |
-| `settings.tsx` | `settings/*.tsx` | `card`, `button`, `alert` |
-| `store.ts` | `lib/store.ts` | None |
-| `style.css` | `globals.css` | Tailwind 4 and the shadcn neutral tokens |
-
 ## Decisions for the steps left
 
 Numbers continue from earlier commits. The git history holds the decisions already built. D9 to D14 shape S9.
@@ -97,7 +72,7 @@ Numbers continue from earlier commits. The git history holds the decisions alrea
 | D21 | Message Scroller replaces the `column-reverse` log and the ResizeObserver hold in `chat-log.tsx`. Three rules bind its use. The edge row, "Start of conversation" or the load sentinel, sits in `MessageScrollerViewport` before `MessageScrollerContent`. Every `MessageScrollerItem` sets `scrollAnchor={false}`. Our copy of `message-scroller.tsx` drops `content-visibility` and `contain-intrinsic-size` from the item. The "New messages" pill and the load trigger stay our own code, in a scroll handler, a ref callback, and a store. | A throwaway prototype measured it in Chromium and WebKit at 728 px and 343 px. With the three rules, each page moved the first visible row by at most 0.5 px, and a stream or an append while scrolled up moved the reader 0 px. Breaking a rule moved the reader 8,263 to 27,756 px per page (edge row inside Content), up to 1,866 px on an append (`scrollAnchor`), or 120 px per page in WebKit (`content-visibility`). The cost is a one-frame lag at the bottom: 5 or 6 of 340 frames show a gap of 22 to 23 px while a reply streams, and the reply ends at 0 px. | Keeping the hand-written log inside shadcn markup. It has no lag at the bottom, but it stays our own scroll code, and it drifts 22 px in WebKit while a reply streams and the owner reads older messages. `use-stick-to-bottom`. |
 | D22 | Model Markdown keeps `shared/markdown.ts`. `web/src/chat/markdown.tsx` renders its tree with Tailwind classes and renders code in a `pre` styled like Code Block. | One parser for web and Telegram, and no path for model HTML. Streamdown parses raw HTML through `rehype-raw`, allows every image prefix by default, and renders Mermaid through `dangerouslySetInnerHTML`. | Streamdown. `react-markdown`. |
 | D23 | Copied components obey the same guard as our code: no effect hooks and no HTML sinks. A copied file that breaks it is rewritten when it is added. Effects inside npm packages, such as `@base-ui/react`, `@shadcn/react`, and `input-otp`, are allowed. `sidebar`, `sonner`, and the Vite theme provider are not used. | One rule for every file under `web/src`. Of the components U1 to U5 add, none has an effect or an HTML sink in its copied source. | Exempting `components/ui` from the guard. |
-| D24 | The guard refuses a raw `button`, `input`, `select`, `textarea`, or `table` element outside `web/src/components/ui`. U1 adds the rule with a `LEGACY_UI` list of the files not yet rebuilt. Each U step deletes its files from the list. U6 deletes the list. | The list shows what is left, and once it is gone the code cannot drift back. | A checklist in this file. |
+| D24 | The guard refuses a raw `button`, `input`, `select`, `textarea`, or `table` element outside `web/src/components/ui`. The guard also fails a file in `components/ui` that no file outside the folder imports, directly or through another used component. | The code cannot drift back to raw elements, and no copied component sits unused. | A `LEGACY_UI` list, deleted in U6. A checklist in this file. |
 | D25 | Dark mode follows `prefers-color-scheme` through `@custom-variant dark (@media (prefers-color-scheme: dark))`. There is no theme provider and no toggle. | Same behavior as today with no script. The Vite template's theme provider has three effects. | A `.dark` class with a toggle. `next-themes`. |
 | D26 | Routes come from a path store in `web/src/lib/router.ts`. The store's start function listens for `popstate`. `navigate()` calls `history.pushState`, and `Link` is a `Button` that renders an `a`. The chat stays mounted and hidden off its route. | Four routes need no router library. A store keeps effects out. A hidden chat keeps its scroll position and its socket. | TanStack Router. wouter. Tabs with no URL, as today. |
 | D27 | No AI SDK, React Query, or tRPC. Components take our own types, such as `TranscriptItem`, `ApprovalCard`, `BrowserCard`, and `VaultSetup`, and read our stores. | `chat/store.ts` and `lib/store.ts` already do that work. The AI Elements patterns import `ai` only in their demos. | Mapping transcripts onto `UIMessage`, as OpenInstinct does. |
@@ -132,12 +107,10 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 - The shadcn skill lives in `.claude/skills/shadcn`. It loads in projects with a `components.json`. `skills-lock.json` pins its source commit.
 - Tests render components with `renderToStaticMarkup` inside the Workers pool, as `test/markdown.test.ts` does. There is no DOM test runner. A test whose imports touch DOM globals, such as `location` or `WebSocket`, lives in `test/web/`. The root `tsconfig.json` excludes that folder and `web/tsconfig.json` includes it, so it typechecks with the DOM library. `react-dom/server` prints some attribute names in camel case, such as `autoComplete`, so match attributes without case.
 - `lib/store.ts` passes `get` as the server snapshot too, so tests can render a component that reads a store with `renderToStaticMarkup`.
-- `style.css` named its grey `--dim`, not `--muted`, because its `:root` would replace the shadcn `--muted` token. Old variable names must not shadow a shadcn token.
 - `input-group.tsx` drops the addon's `onClick` focus helper, which failed Biome's `useKeyWithClickEvents` and only found an `input`.
 - A page in a hidden Browser pane runs no animation frames, so Message Scroller does not follow there. Measure scrolling in Playwright or with the pane shown.
-- `main.tsx` imports `globals.css`, then `style.css`. Tailwind's preflight resets properties the old CSS left to the browser, so a `@layer base` block at the top of `style.css` restores them for pages not yet rebuilt: `p` and `pre` margins, list markers, link underlines, nested list markers, heading weight, monospace code, the placeholder colour and option padding. The `p`, `pre` and `a` rules skip elements with `data-slot`, which every shadcn component sets. The body colour and background come from the shadcn tokens. The Markdown `.table` wrapper sets `display: block` against the Tailwind `table` utility.
-- `style.css` now holds only its `@layer base` block. A raw `p` under it has no margin, since the `p` rule went with the last legacy page.
-- `LEGACY_UI` in `scripts/guard.ts` is empty, so the raw-element rule covers every file outside `web/src/components/ui`.
+- `main.tsx` imports only `globals.css`. Tailwind's preflight resets margins, list markers, link underlines and heading weight, so a component sets each one with classes. `chat/markdown.tsx` picks the bullet by depth: disc, then circle, then square at any deeper level, counting ordered lists too. `test/markdown.test.ts` asserts it.
+- `collapsible.tsx` stays because `trace.tsx` imports it, and `browser/card.tsx` uses `trace.tsx`. The guard counts that transitive use.
 - An `sr-only` label is `position: absolute`. Inside a scroller with no positioned ancestor it extends the document, so `Page` in `shell/page.tsx` is `relative`.
 - `.claude/skills/verify-personal-agent` finds elements by visible handle: button and textbox names, the heading "Agent", and the connection text. A step that changes a handle updates that skill in the same commit.
 - References: OpenInstinct at `refs/OpenInstinct` (MIT) for layout, tokens, and test style. The shadcn chatbot template at `github.com/shadcn-ui/chatbot-template` for the Chat pattern. OpenInstinct's `web/components/ai-elements` is the older Vercel AI SDK Elements set (Apache-2.0). Do not copy from it.
@@ -164,37 +137,7 @@ New Durable Object tables left: `sandbox_sessions`, `sandbox_hosts`. Each is a n
 
 Unit tests run on workerd with Pi's faux model and assert what an owner could observe.
 
-The bundle baseline for every U step's Perf check was measured with `bun run build` at `13f710d`: JS 236.7 kB, 74.3 kB gzipped, and CSS 5.6 kB, 1.8 kB gzipped. Each step reports the gzipped size of every file in `dist/web/assets`. The budgets below are estimates, not measurements. A step that goes over its budget splits the Memory, Vault, and Settings pages out with `React.lazy` before it lands.
-
-### U1. Foundation and layout
-
-- [x] Done in production at `46d157f`. The files sit in the target layout, every POST, PUT and DELETE goes through `sendJson()` in `lib/http.ts`, Tailwind 4 and shadcn `base-nova` are set up with the `@web` alias, and the guard enforces D24 with `LEGACY_UI`. Bundle: JS 74.3 kB gzipped, CSS 3.9 kB gzipped. A computed-style dump of every element on Chat, Memory, Vault and Settings matched the old build.
-
-### U2. Routes, header, and sign-in
-
-- [x] Done in production at `32e7db6`. `lib/router.tsx` holds the D26 path store, `parseRoute()`, `navigate()` and `Link`. `shell/header.tsx` has the heading "Agent", the page links and the socket `Badge`. `sign-in/page.tsx` is a `Card` with an email `Field`, then a six-slot `InputOTP`. **Link Telegram** sits in a Telegram card on Settings. The composer moved to `chat/page.tsx`, which stays in `LEGACY_UI` until U3. Bundle: JS 97.3 kB gzipped, CSS 8.4 kB gzipped.
-
-### U3. Chat thread and composer
-
-- [x] Done in production. `chat/thread.tsx` is Message Scroller under the three D21 rules, with the edge row in the viewport, `scrollAnchor={false}` on every item, and no `content-visibility` in our copy. `chat/rows.ts` holds the pure row code, `chat/composer.tsx` the Prompt Input, and `chat/approval.tsx` the old approval card, now in `LEGACY_UI` for U4. Markdown renders with Tailwind classes and the shadcn `Table`. Bundle: JS 107.8 kB gzipped, CSS 12.1 kB gzipped. Live, in Chromium and WebKit at 728 px and 343 px: each page moved the first visible row by at most 0.5 px, a stream or an append while scrolled up moved it 0 px and showed the pill, a stream at the bottom ended at 0 px with no frame over 23 px, and the scroll position survived Memory and back. Production at `0dab056`: paging back to the start moved the row at most 0.45 px over 6 pages, a real reply at the bottom ended at 0 px, and Memory and back kept the position. `.wrangler/verify/20261127T152859Z/measure.mjs` fakes the chat API in Playwright to get 400 entries, and reruns for later steps.
-
-### U4. Cards in the chat
-
-- [x] Done in production at `984f1c8`. `chat/approval.tsx` is the Confirmation pattern, an `Item` with the arguments in a `pre` and **Deny** then **Approve**. `browser/card.tsx` is a `Card` headed by a `TraceLine`, `running` or `pending`, with its buttons in nested `ButtonGroup`s and a failed stop as an `Alert`. `vault/form.tsx` is `FieldGroup`, `Field`, `Input`, and a `ToggleGroup` for the kind, and `vault/setup-card.tsx` wraps it in a `Card` for chat and `/vault?setup=<id>`. `vault/page.tsx` stays in `LEGACY_UI` for U5. Message Scroller's viewport sets `contain: content` and a mask, which trap a `position: fixed` child, so the thread turns both off while a browser view is full screen (`data-browser-full`). Bundle: JS 114.5 kB gzipped, CSS 14.0 kB gzipped. Live at 375 px: one `dev_risky_echo` approved and one denied, and a `dev_vault_echo` note saved from the chat card with its "Saved as" note. The U3 measurement with the three cards under the thread: paging at most 0.5 px, a stream or an append while scrolled up 0 px. Production: a browser task watched, full screen, taken over, handed back, and stopped from its card. The Telegram approval is unproven.
-
-### U5. Memory, Vault, and Settings pages
-
-- [x] Done in production at `23836be`. `memory/` holds one file per section: Personal Info is a two-column `FieldGroup` from `sm` up, and facts, workstreams and routines are `Item` lists with a status `Badge`, a `Select` and `Textarea` in the workstream edit, and an `Empty` for an empty list. Vault lists secrets as `Item`s with **Delete**, and **Add a secret** opens a `Dialog` with the vault form. Settings is a Google card and the Telegram card. `shell/page.tsx` holds the page scroller, the section heading, the empty list and the error `Alert`. `LEGACY_UI` is empty, and `style.css` keeps only its `@layer base` block. The three pages load with `React.lazy`: the first load is JS 117.8 kB gzipped, the Memory chunk 25.9 kB and the Dialog chunk 15.2 kB, CSS 14.9 kB. Live: fact add, edit, an empty edit refused with an `Alert`, and delete; a workstream edited through the Status `Select` and forgotten; a vault note added from the dialog, refused when short, and deleted. Production: a marked fact added and deleted, the dialog opened and closed at 375 px, and `scrollWidth` 375 on every page. Personal Info save and reject were not driven.
-
-### U6. Delete the old CSS and the legacy list
-
-- [ ] Depends on: U2 to U5.
-- [ ] Files: `web/src/style.css` (deleted), `web/src/globals.css`, `scripts/guard.ts`, `docs/plan.md`.
-- [ ] Change: delete `style.css` and its import. Delete the empty `LEGACY_UI`, so the raw-element rule covers every file outside `components/ui`. Add a guard check that every file in `web/src/components/ui` is imported by some file outside it, and delete any copied component that nothing uses.
-- [ ] Result: no hand-written CSS is left besides `globals.css`.
-- [ ] Unit: `bun run guard` passes. A raw `<button>` in any feature file fails it.
-- [ ] Live: the full verify skill walk at desktop width and 375 px, in light and dark.
-- [ ] Perf: fails if JS passes 150 kB gzipped or CSS passes 25 kB gzipped.
+U1 to U6 are done in production. At U6 the first load is JS 117.9 kB gzipped (`index` 87.8, `alert` 20.8, `badge` 8.6, `textarea` 0.4, `rolldown-runtime` 0.4) and CSS 14.8 kB gzipped. The Memory, Vault and Settings pages load with `React.lazy`: the largest page chunk is 25.9 kB, and the Dialog chunk 15.2 kB. S10 keeps the budget of JS 150 kB and CSS 25 kB gzipped on first load.
 
 ### What S9 uses from S6
 
@@ -212,7 +155,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 
 ### S10. Activity page, README, deploy button
 
-- [ ] Depends on: U6 and S9.
+- [ ] Depends on: S9.
 - [ ] Files: `web/src/activity/`, `web/src/components/ui/` (`table`, `tabs`, and others as needed), `README.md`, `package.json` (`cloudflare.bindings` descriptions).
 - [ ] Change: one page at `/activity` lists audit rows, pending approvals, routines, browser tasks, and sandbox sessions, built from `components/ui`. The README covers every secret, the token scopes, and the limits.
 - [ ] Unit: the activity endpoint returns each list and never a secret value.
@@ -227,7 +170,7 @@ The bundle baseline for every U step's Perf check was measured with `bun run bui
 3. **Gmail label changes and calendar edits.** Both need the `gmail.modify` scope or more and a relink. Recommendation: decide after a week of use.
 4. **Messages during a browser task.** A message waits until the worker settles, and **Stop** on the card ends a task. The other choice returns from `run_browser` at once and delivers the result as a new input, which needs a second path for routines. Recommendation: keep the parked call and measure task lengths.
 5. **The worker's model.** `BROWSER_MODEL` defaults to `MODEL`. Recommendation: try a smaller model.
-6. **Tool calls in the chat.** The thread shows only text today. The AI Elements Tool and Trace patterns could show each tool call with its status. Recommendation: after U6, a step that shows the tool name and status only. Tool output can be long, and it holds masked text.
+6. **Tool calls in the chat.** The thread shows only text today. The AI Elements Tool and Trace patterns could show each tool call with its status. Recommendation: a step that shows the tool name and status only. Tool output can be long, and it holds masked text.
 7. **Syntax highlighting.** shadcn's Code Block adds Shiki highlighting and a copy button. It costs a lazily loaded Shiki bundle and a rewrite of its two effects (D23). Recommendation: skip it until the owner reads code in chat often.
 8. **Brand.** U1 ships the shadcn neutral tokens and the system font. OpenInstinct adds its own fonts, a blue primary, and status colors. Recommendation: keep the defaults until the owner asks for a look.
 9. **The one-frame lag at the bottom (D21).** While a reply streams at the bottom, Message Scroller follows one frame late. U3 measured 4 to 10 of about 350 frames with a gap of 22 to 23 px, and none over 24 px. Recommendation: accept it unless the owner sees it on a phone.

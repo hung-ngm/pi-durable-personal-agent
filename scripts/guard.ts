@@ -13,7 +13,6 @@ const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffec
 const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
-const LEGACY_UI: string[] = [];
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -336,7 +335,6 @@ function check(file: string): Violation[] {
 	const layers = LAYERS.filter((layer) => file.startsWith(layer.from) && !under(file, layer.except ?? []));
 	const shipped = under(file, ["src/", "shared/", "web/src/"]);
 	let casts = 0;
-	let rawElements = 0;
 	everyNode(source, (node) => {
 		if (
 			(ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) &&
@@ -385,18 +383,13 @@ function check(file: string): Violation[] {
 				node.getStart(source),
 				`${node.text} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
 			);
-		if (file.startsWith("web/src/") && rendersRawElement(node)) {
-			rawElements += 1;
-			if (!file.startsWith(SHADCN_UI) && !LEGACY_UI.includes(file))
-				report(
-					node.getStart(source),
-					`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI} (D24). Render the shadcn component from @web/components/ui.`,
-				);
-		}
+		if (file.startsWith("web/src/") && !file.startsWith(SHADCN_UI) && rendersRawElement(node))
+			report(
+				node.getStart(source),
+				`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI} (D24). Render the shadcn component from @web/components/ui.`,
+			);
 		if (shipped && isCast(node)) casts += 1;
 	});
-	if (LEGACY_UI.includes(file) && rawElements === 0)
-		report(0, "renders no raw element any more. Delete it from LEGACY_UI in scripts/guard.ts.");
 
 	const allowedCasts = allow.casts[file] ?? 0;
 	if (shipped && casts > allowedCasts)
@@ -472,19 +465,51 @@ function changedMigrations(): Violation[] {
 	});
 }
 
+function webImports(file: string): string[] {
+	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+	return source.statements.flatMap((statement) => {
+		const specifier =
+			(ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) ||
+			(ts.isExportDeclaration(statement) && !statement.isTypeOnly)
+				? statement.moduleSpecifier
+				: undefined;
+		if (specifier === undefined || !ts.isStringLiteral(specifier)) return [];
+		const target = specifier.text.startsWith("@web/")
+			? `web/src/${specifier.text.slice("@web/".length)}`
+			: importedPath(file, specifier.text);
+		return [`${target}.tsx`, `${target}.ts`, target];
+	});
+}
+
+function unusedShadcnFiles(files: string[]): Violation[] {
+	const web = files.filter((file) => file.startsWith("web/src/"));
+	const reached = new Set(web.filter((file) => !file.startsWith(SHADCN_UI)));
+	const queue = [...reached];
+	for (let file = queue.pop(); file !== undefined; file = queue.pop())
+		for (const target of webImports(file))
+			if (web.includes(target) && !reached.has(target)) {
+				reached.add(target);
+				queue.push(target);
+			}
+	return web
+		.filter((file) => file.startsWith(SHADCN_UI) && !reached.has(file))
+		.map((file) => ({
+			file,
+			line: 1,
+			message: `no file outside ${SHADCN_UI} imports it, directly or through another used component. Delete it.`,
+		}));
+}
+
 const files = ROOTS.flatMap(sourceFiles);
-const violations = [...files.flatMap(check), ...inexactVersions(), ...changedMigrations()];
+const violations = [
+	...files.flatMap(check),
+	...unusedShadcnFiles(files),
+	...inexactVersions(),
+	...changedMigrations(),
+];
 for (const file of [...Object.keys(allow.comments), ...Object.keys(allow.casts)])
 	if (!files.includes(file))
 		violations.push({ file: ALLOW_FILE, line: 1, message: `lists ${file}, which no longer exists.` });
-
-for (const file of LEGACY_UI)
-	if (!files.includes(file))
-		violations.push({
-			file: "scripts/guard.ts",
-			line: 1,
-			message: `LEGACY_UI lists ${file}, which no longer exists.`,
-		});
 
 for (const { file, line, message } of violations) console.error(`${file}:${line} ${message}`);
 if (violations.length > 0) {

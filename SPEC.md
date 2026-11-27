@@ -139,7 +139,7 @@ Pin every version exactly.
 - Check that a browser session belongs to the worker's task before every browser call.
 - Never put a Kernel live view URL in model input or in a chat socket frame. The web app mints it for the signed-in owner when a card opens its view.
 - Code under `web/src`, copied shadcn components included, uses no React effect hooks. Server data comes from stores read with `useSyncExternalStore`, DOM listeners live in ref callbacks, and actions run in event handlers. A dependency may use effects inside its own package. `scripts/guard.ts` enforces it.
-- The web UI is built from shadcn/ui components, copied into `web/src/components/ui` with the pinned `shadcn` CLI and composed into the shadcn AI Elements patterns. Code outside that folder renders no raw `button`, `input`, `select`, `textarea`, or `table` element. `scripts/guard.ts` enforces it.
+- The web UI is built from shadcn/ui components, copied into `web/src/components/ui` with the pinned `shadcn` CLI and composed into the shadcn AI Elements patterns. Code outside that folder renders no raw `button`, `input`, `select`, `textarea`, or `table` element, and every file in the folder is used from outside it, directly or through another used component. `scripts/guard.ts` enforces both.
 - No HTML from the model reaches the web page. Markdown becomes a tree of the supported subset, and React renders the tree. A link renders only for an `http` or `https` URL or `/artifacts/<id>`. An image renders only for `/artifacts/<id>`. `scripts/guard.ts` refuses `dangerouslySetInnerHTML` and `innerHTML` in `web/src`.
 - `shared/` holds code that runs in both the Worker and the browser. It imports nothing from `src/`, `web/`, or `test/`.
 - Telegram replies use HTML parse mode. No chunk splits a tag. A chunk Telegram refuses with a 400 is sent once more as plain text.
@@ -156,7 +156,6 @@ Tests run on Workers with `@cloudflare/vitest-plugin` and check behavior, not in
 
 - A vault secret never appears in the sandbox, and a response that repeats it reaches the sandbox with the handle.
 - A sandbox file survives a stop and restart.
-- A file under `web/src` outside `components/ui` that renders a raw `button`, `input`, `select`, `textarea`, or `table` fails `bun run guard`.
 - In production, the owner signs in with an email code, chats, approves one email to themselves over Telegram, runs one browser task and takes it over from its chat card, and runs one sandbox command.
 
 ## Configuration

@@ -10,13 +10,16 @@ export function Markdown({ text, streaming = false }: { text: string; streaming?
 	);
 }
 
-function blocks(nodes: readonly Block[]): ReactNode[] {
-	return nodes.map(block);
+function blocks(nodes: readonly Block[], depth = 0): ReactNode[] {
+	return nodes.map((node, key) => block(node, key, depth));
 }
+
+const bullet = (depth: number) =>
+	depth === 0 ? "list-disc" : depth === 1 ? "list-[circle]" : "list-[square]";
 
 const HEADING = "mt-2 font-semibold leading-snug";
 
-function block(node: Block, key: number): ReactNode {
+function block(node: Block, key: number, depth: number): ReactNode {
 	switch (node.type) {
 		case "paragraph":
 			return (
@@ -52,7 +55,7 @@ function block(node: Block, key: number): ReactNode {
 		case "list": {
 			const items = node.items.map((item, index) => (
 				<li key={index}>
-					<div className="flex flex-col gap-1">{blocks(item)}</div>
+					<div className="flex flex-col gap-1">{blocks(item, depth + 1)}</div>
 				</li>
 			));
 			return node.ordered ? (
@@ -60,7 +63,7 @@ function block(node: Block, key: number): ReactNode {
 					{items}
 				</ol>
 			) : (
-				<ul key={key} className="my-0 flex list-disc flex-col gap-1 pl-6 [&_ul]:list-[circle]">
+				<ul key={key} className={`my-0 flex flex-col gap-1 pl-6 ${bullet(depth)}`}>
 					{items}
 				</ul>
 			);
