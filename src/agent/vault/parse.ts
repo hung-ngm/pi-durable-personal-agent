@@ -1,6 +1,6 @@
 import { arr, compile, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Parsed } from "../memory/parse";
-import type { AddVaultItem, VaultPayload } from "./types";
+import type { AddVaultItem, Secrets, VaultPayload } from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MIN_SECRET_LENGTH = 8;
@@ -31,19 +31,33 @@ const AddSchema = obj({
 const validateAdd = compile(AddSchema);
 const validatePayload = compile(Payload);
 
+const long = (value: string) => value.length >= MIN_SECRET_LENGTH;
+
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function dnsName(host: string): boolean {
+	const labels = host.split(".");
+	return (
+		host.length <= 253 &&
+		labels.length >= 2 &&
+		labels.every((label) => DNS_LABEL.test(label)) &&
+		!/^\d+$/.test(labels.at(-1) ?? "")
+	);
+}
+
 export function canonicalOrigin(text: string): string | null {
+	const trimmed = text.trim();
+	if (!/^https:\/\/[^\s/?#\\@]+\/?$/i.test(trimmed)) return null;
 	let url: URL;
 	try {
-		url = new URL(text.trim());
+		url = new URL(trimmed);
 	} catch {
 		return null;
 	}
-	const bare = url.username === "" && url.password === "" && url.search === "" && url.hash === "";
-	const host = /^[a-z0-9.-]+$|^\[[0-9a-f:.]+\]$/.test(url.hostname);
-	if (url.protocol !== "https:" || !bare || !host || url.pathname !== "/") return null;
-	return text.trim() === url.origin || text.trim() === `${url.origin}/` ? url.origin : null;
+	if (url.username !== "" || url.password !== "" || !dnsName(url.hostname)) return null;
+	return url.origin;
 }
 
 export function canonicalOrigins(list: readonly string[]): string[] | null {
@@ -104,14 +118,12 @@ export function parsePayload(input: unknown): VaultPayload | null {
 	return result.ok ? result.value : null;
 }
 
-export function secretValues(payload: VaultPayload): string[] {
-	const values =
-		payload.kind === "login"
-			? [payload.password]
-			: payload.kind === "note"
-				? [payload.value]
-				: [payload.number];
-	return values.filter((value) => value.length >= MIN_SECRET_LENGTH);
+export function secretValues(payload: VaultPayload): Secrets {
+	if (payload.kind === "card") {
+		const { number, code, expMonth, expYear } = payload;
+		return { values: [number].filter(long), card: { number, code, expMonth, expYear } };
+	}
+	return { values: [payload.kind === "login" ? payload.password : payload.value].filter(long) };
 }
 
 const BRANDS: [RegExp, string][] = [

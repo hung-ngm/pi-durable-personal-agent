@@ -46,11 +46,14 @@ export async function seal(key: CryptoKey, bound: Bound, plaintext: string): Pro
 }
 
 export async function open(key: CryptoKey, bound: Bound, ciphertext: string): Promise<string | null> {
-	const [version, iv, sealed] = ciphertext.split(".");
-	if (version !== VERSION || iv === undefined || sealed === undefined) return null;
+	const parts = ciphertext.split(".");
+	const [version, iv = "", sealed = ""] = parts;
+	if (parts.length !== 3 || version !== VERSION) return null;
 	try {
+		const nonce = fromBase64Url(iv);
+		if (nonce.byteLength !== 12) return null;
 		const plain = await crypto.subtle.decrypt(
-			{ name: "AES-GCM", iv: fromBase64Url(iv), additionalData: associatedData(bound) },
+			{ name: "AES-GCM", iv: nonce, additionalData: associatedData(bound) },
 			key,
 			fromBase64Url(sealed),
 		);
