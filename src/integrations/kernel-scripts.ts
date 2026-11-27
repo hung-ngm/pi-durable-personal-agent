@@ -25,13 +25,26 @@ const hideVaultValues = async (snapshot) => {
 			return raw;
 		}
 	};
-	return snapshot
-		.split("\\n")
-		.map((line) => {
-			const match = /^(.*?\\[ref=[^\\]]+\\]): (.*)$/.exec(line);
-			return match !== null && values.has(shown(match[2])) ? match[1] : line;
-		})
-		.join("\\n");
+	const words = (text) => text.replace(/\\s+/g, " ").trim();
+	const blockValues = new Set([...values].map(words));
+	const indent = (line) => /^\\s*/.exec(line)[0].length;
+	const lines = snapshot.split("\\n");
+	const kept = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index];
+		const match = /^(.*?\\[ref=[^\\]]+\\](?: \\[[^\\]]*\\])*): (.*)$/.exec(line);
+		if (match === null) kept.push(line);
+		else if (/^[|>][-+]?$/.test(match[2])) {
+			let end = index + 1;
+			while (end < lines.length && (lines[end].trim() === "" || indent(lines[end]) > indent(line))) end += 1;
+			const block = lines.slice(index + 1, end).join("\\n");
+			if (blockValues.has(words(block))) {
+				kept.push(match[1]);
+				index = end - 1;
+			} else kept.push(line);
+		} else kept.push(values.has(shown(match[2])) ? match[1] : line);
+	}
+	return kept.join("\\n");
 };
 `;
 
@@ -52,7 +65,7 @@ const text = await target.innerText({ timeout: 2000 });
 return { value: { found: true, text }, url: page.url() };
 `;
 
-export const WAIT_SCRIPT = `
+export const WAIT_SCRIPT = `${HIDE_VAULT_VALUES}
 const started = Date.now();
 const deadline = started + input.timeoutMs;
 const normalize = (value) => String(value).replace(/\\s+/g, " ").trim().toLowerCase();
@@ -123,13 +136,13 @@ const check = async (expect, seen, base) => {
 const observe = async () => ({
 	url: page.url(),
 	title: await page.title(),
-	snapshot: await page.ariaSnapshot({ mode: "ai", timeout: 5000 }),
+	snapshot: await hideVaultValues(await page.ariaSnapshot({ mode: "ai", timeout: 5000 })),
 });
 const base = await observe();
 let seen = base;
 let result = await check(input.expect, seen, base);
-while (result === false && Date.now() + input.pollMs < deadline) {
-	await page.waitForTimeout(input.pollMs);
+while (result === false && Date.now() < deadline) {
+	await page.waitForTimeout(Math.min(input.pollMs, deadline - Date.now()));
 	seen = await observe();
 	result = await check(input.expect, seen, base);
 }
@@ -278,7 +291,7 @@ if (input.source === "full_page") {
 		width: document.documentElement.scrollWidth,
 		height: document.documentElement.scrollHeight,
 	}));
-	const width = Math.min(size.width, input.maxSide - 1);
+	const width = Math.max(1, Math.min(size.width, input.maxSide - 1));
 	const height = Math.max(1, Math.min(size.height, input.maxSide - width));
 	const clip = { x: 0, y: 0, width, height };
 	return encode(await page.screenshot({ fullPage: true, type: "jpeg", quality: 80, clip }), "image/jpeg");
@@ -453,6 +466,10 @@ for (const current of context.pages())
 	for (const frame of current.frames())
 		await frame
 			.evaluate(({ id, css }) => {
+				const shadowRoots = (root) =>
+					[...root.querySelectorAll("*")].flatMap((element) =>
+						element.shadowRoot ? [element.shadowRoot, ...shadowRoots(element.shadowRoot)] : [],
+					);
 				${operation}
 			}, { id: "vault-screenshot-mask", css: ${JSON.stringify(MASK_STYLE)} })
 			.catch(() => undefined);
@@ -460,22 +477,30 @@ return { value: { done: true }, url: page.url() };
 `;
 
 export const MASK_ADD_SCRIPT = maskScript(`
+const mask = () => {
+	const style = document.createElement("style");
+	style.id = id;
+	style.textContent = css;
+	return style;
+};
 const existing = document.getElementById(id);
-if (existing !== null) {
-	existing.dataset.refs = String(Number(existing.dataset.refs || "0") + 1);
-	return;
+if (existing !== null) existing.dataset.refs = String(Number(existing.dataset.refs || "0") + 1);
+else {
+	const style = mask();
+	style.dataset.refs = "1";
+	document.documentElement.append(style);
 }
-const style = document.createElement("style");
-style.id = id;
-style.dataset.refs = "1";
-style.textContent = css;
-document.documentElement.append(style);
+for (const root of shadowRoots(document)) if (root.getElementById(id) === null) root.append(mask());
 `);
 
 export const MASK_REMOVE_SCRIPT = maskScript(`
 const style = document.getElementById(id);
 if (style === null) return;
 const refs = Number(style.dataset.refs || "1") - 1;
-if (refs > 0) style.dataset.refs = String(refs);
-else style.remove();
+if (refs > 0) {
+	style.dataset.refs = String(refs);
+	return;
+}
+style.remove();
+for (const root of shadowRoots(document)) root.getElementById(id)?.remove();
 `);
