@@ -505,6 +505,9 @@ const WRITER_NEEDED =
 const NO_FOCUS =
 	"No form field has focus. Focus the username, password or card field, for example with a browser_act click, then call fill_from_vault again.";
 
+const PAGE_CHANGED =
+	"The page changed between finding the fields and filling them, so nothing was written. Focus the field again, then call fill_from_vault again.";
+
 const FILL_FAILED = "The fill did not complete. Call browser_snapshot to see the form, then try again.";
 
 function fillReport(fields: {
@@ -580,6 +583,7 @@ function vaultTool(deps: BrowserDeps) {
 			if (fill.kind === "failed") return text(FILL_FAILED, true);
 			if (fill.value.reason === "origin")
 				return text(`The frame left ${origin} before the fill. Nothing was written.`, true);
+			if (fill.value.reason === "frame") return text(PAGE_CHANGED, true);
 			const filledClaims = Array.isArray(fill.value.filledClaims)
 				? fill.value.filledClaims.filter(isFillRole).filter((role) => role in values)
 				: [];
