@@ -10,6 +10,7 @@ import {
 	type Session,
 	script,
 	signIn,
+	storedText,
 	until,
 	update,
 	webhook,
@@ -61,25 +62,6 @@ function encodings(value: string): string[] {
 
 function leaks(text: string, value = PASSWORD): string[] {
 	return encodings(value).filter((form) => text.includes(form));
-}
-
-async function storedText(userId: string): Promise<string> {
-	return runInDurableObject(env.USER_AGENT.getByName(userId), (_instance, state) => {
-		const decoder = new TextDecoder();
-		const tables = state.storage.sql
-			.exec<{ name: string }>(
-				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name <> 'vault_items'",
-			)
-			.toArray();
-		return tables
-			.flatMap(({ name }) => state.storage.sql.exec(`SELECT * FROM "${name}"`).toArray())
-			.map((row) =>
-				Object.values(row)
-					.map((value) => (value instanceof ArrayBuffer ? decoder.decode(value) : String(value)))
-					.join("\t"),
-			)
-			.join("\n");
-	});
 }
 
 async function openSocket(cookie: string): Promise<{ frames: string[]; socket: WebSocket }> {

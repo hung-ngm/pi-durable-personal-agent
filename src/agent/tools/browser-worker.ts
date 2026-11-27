@@ -25,10 +25,12 @@ import { closeSession, openSessions, openWriter, ownedSession, recordSession } f
 import { findInSnapshot, interactive, limitDepth, REF_PATTERN, subtree } from "../browser/snapshot";
 import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
+import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
+import { handle, type VaultPayload } from "../vault/types";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
-export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile">;
+export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault">;
 
 const TIMEOUT_FLOOR_SECONDS = 900;
 const RESULT_LIMIT = 12_000;
@@ -333,8 +335,21 @@ function batchAction(action: ComputerArgs): ComputerAction | undefined {
 	}
 }
 
-function captureScreenshot(deps: BrowserDeps, sessionId: string, region: Region | undefined) {
-	return deps.browsers.screenshot(sessionId, region);
+const MASK_TIMEOUT_SECONDS = 10;
+
+async function captureScreenshot(
+	deps: BrowserDeps,
+	sessionId: string,
+	region: Region | undefined,
+): Promise<KernelResult<Screenshot>> {
+	const masked = await deps.browsers.script(sessionId, "maskAdd", {}, MASK_TIMEOUT_SECONDS);
+	if (!masked.ok) return masked;
+	if (!masked.value.success) return { ok: false, error: "failed", detail: "the screenshot mask failed" };
+	try {
+		return await deps.browsers.screenshot(sessionId, region);
+	} finally {
+		await deps.browsers.script(sessionId, "maskRemove", {}, MASK_TIMEOUT_SECONDS);
+	}
 }
 
 function present(snapshot: string, filter: "all" | "interactive", depth: number | undefined): string {
@@ -427,6 +442,152 @@ function actReport(
 }
 
 const sessionId = str({ minLength: 1, description: "A session_id from manage_browsers." });
+
+const FILL_TIMEOUT_SECONDS = 10;
+
+const FILL_ROLES = [
+	"username",
+	"password",
+	"cc-name",
+	"cc-number",
+	"cc-exp",
+	"cc-exp-month",
+	"cc-exp-year",
+	"cc-csc",
+	"postal-code",
+	"value",
+] as const;
+
+type FillRole = (typeof FILL_ROLES)[number];
+
+type Probe = { origin: string; frame: { index: number; url: string }; roles: FillRole[] };
+
+const isFillRole = (value: unknown): value is FillRole => FILL_ROLES.some((role) => role === value);
+
+function probeOf(value: Record<string, unknown>): Probe | undefined {
+	const origin = stringField(value, "origin");
+	const frame = isRecord(value.frame) ? value.frame : undefined;
+	const index = frame?.index;
+	const url = frame === undefined ? undefined : stringField(frame, "url");
+	const roles = Array.isArray(value.roles) ? value.roles.filter(isFillRole) : [];
+	if (origin === undefined || typeof index !== "number" || url === undefined || roles.length === 0)
+		return undefined;
+	return { origin, frame: { index, url }, roles };
+}
+
+function fillValues(payload: VaultPayload): Partial<Record<FillRole, string>> {
+	switch (payload.kind) {
+		case "login":
+			return { username: payload.username, password: payload.password };
+		case "note":
+			return { value: payload.value };
+		case "card": {
+			const month = String(payload.expMonth).padStart(2, "0");
+			const year = String(payload.expYear);
+			return {
+				"cc-name": payload.holder,
+				"cc-number": payload.number,
+				"cc-exp": `${month}/${year.slice(-2)}`,
+				"cc-exp-month": month,
+				"cc-exp-year": year,
+				"cc-csc": payload.code,
+				"postal-code": payload.postalCode,
+			};
+		}
+	}
+}
+
+const vaultName = (value: string) => /^\{\{vault:(.*)\}\}$/.exec(value.trim())?.[1] ?? value.trim();
+
+const WRITER_NEEDED =
+	'A login needs a writable browser. Create one with manage_browsers action "create" and save_changes: true at this page, focus the username or password field there, then call fill_from_vault again.';
+
+const NO_FOCUS =
+	"No form field has focus. Focus the username, password or card field, for example with a browser_act click, then call fill_from_vault again.";
+
+const FILL_FAILED = "The fill did not complete. Call browser_snapshot to see the form, then try again.";
+
+function fillReport(fields: {
+	kind: string;
+	origin: string;
+	filledClaims: readonly string[];
+	success: boolean;
+}) {
+	return text(
+		[
+			`kind: ${fields.kind}`,
+			`origin: ${fields.origin}`,
+			`filledClaims: ${fields.filledClaims.length === 0 ? "none" : fields.filledClaims.join(", ")}`,
+			`success: ${fields.success}`,
+		].join("\n"),
+		!fields.success,
+	);
+}
+
+function vaultTool(deps: BrowserDeps) {
+	return defineTool({
+		name: "fill_from_vault",
+		description:
+			"Fill a vault secret into the form that holds the focused field. Focus the username, password or card field first. A login needs a browser created with save_changes: true. Returns the kind, the frame origin, the filled fields and success, never a value.",
+		parameters: obj({
+			session_id: sessionId,
+			handle: str({
+				minLength: 1,
+				maxLength: 60,
+				description: "A handle from vault_list, such as {{vault:github}}.",
+			}),
+		}),
+		async execute(args, api, context) {
+			const owned = await sessionFor(deps, api, args.session_id);
+			if ("error" in owned) return owned.error;
+			const name = vaultName(args.handle);
+			const item = NAME_PATTERN.test(name)
+				? (await deps.vault.list()).find((candidate) => candidate.name === name)
+				: undefined;
+			if (item === undefined) return text("That handle names no vault secret. Call vault_list.", true);
+			if (item.kind === "login" && !owned.session.writer) return text(WRITER_NEEDED, true);
+			const nonce = await api.memo("fill.nonce", crypto.randomUUID(), context);
+			const probe = await runScript(deps, owned, "probe", { kind: item.kind, nonce }, FILL_TIMEOUT_SECONDS);
+			if (probe.kind !== "ok") return runFailure(probe);
+			const status = stringField(probe.value, "status");
+			if (status === "no_focus") return text(NO_FOCUS, true);
+			if (status === "no_fields")
+				return text(`The focused form has no field for a ${item.kind}. Nothing was filled.`, true);
+			const found = probeOf(probe.value);
+			if (status !== "ok" || found === undefined) return UNEXPECTED;
+			const origin = canonicalOrigin(found.origin);
+			if (origin === null)
+				return text("The focused field is in a frame without an https origin. Nothing was filled.", true);
+			const opened = await deps.vault.openSecret(item.name, { kind: "browser", origin });
+			if (!opened.ok) return text(`${opened.error} Nothing was filled.`, true);
+			const all = fillValues(opened.payload);
+			const values = Object.fromEntries(
+				found.roles.flatMap((role) => {
+					const value = all[role];
+					return value === undefined || value === "" ? [] : [[role, value]];
+				}),
+			);
+			if (Object.keys(values).length === 0)
+				return text(`${handle(item.name)} has no value for the focused fields. Nothing was filled.`, true);
+			const fill = await runScript(
+				deps,
+				owned,
+				"fill",
+				{ origin, frame: found.frame, nonce, values },
+				FILL_TIMEOUT_SECONDS,
+			);
+			if (fill.kind === "kernel") return kernelFailure(fill.failure);
+			if (fill.kind === "failed") return text(FILL_FAILED, true);
+			if (fill.value.reason === "origin")
+				return text(`The frame left ${origin} before the fill. Nothing was written.`, true);
+			const filledClaims = Array.isArray(fill.value.filledClaims)
+				? fill.value.filledClaims.filter(isFillRole).filter((role) => role in values)
+				: [];
+			const success = fill.value.success === true && filledClaims.length > 0;
+			return fillReport({ kind: item.kind, origin, filledClaims, success });
+		},
+	});
+}
 
 function refTools(deps: BrowserDeps) {
 	return [
@@ -825,6 +986,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 			},
 		}),
 		...refTools(deps),
+		vaultTool(deps),
 		defineTool({
 			name: "request_approval",
 			description:
