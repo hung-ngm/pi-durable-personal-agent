@@ -1,28 +1,17 @@
-import type { Op } from "@earendil-works/chord/delta";
-import type { ConversationView, EntryId, EntryRecord } from "@earendil-works/pi-durable";
-import { bool, compile, lit, obj, type Static, str, union } from "@earendil-works/pi-schema";
-import type { BrowserCard } from "../agent/browser/tasks";
+import type { EntryId } from "@earendil-works/pi-durable";
+import { bool, compile, lit, obj, type Schema, str, union } from "@earendil-works/pi-schema";
+import type { ClientFrame, ServerFrame } from "../../shared/contracts";
 import type { Inbound } from "../agent/intake";
-import type { VaultSetup } from "../agent/vault/types";
 
-export type ApprovalCard = { id: string; tool: string; arguments: string; expiresAt: number };
+export type { ApprovalCard, ClientFrame, EntryPage, ServerFrame } from "../../shared/contracts";
 
-const ClientFrameSchema = union([
+const ClientFrameSchema: Schema<ClientFrame> = union([
 	obj({ type: lit("send"), id: str(), text: str() }, { open: true }),
 	obj({ type: lit("decide"), approvalId: str(), allow: bool() }, { open: true }),
 ]);
 
 const clientFrame = compile(ClientFrameSchema);
 
-export type ClientFrame = Static<typeof ClientFrameSchema>;
-export type ServerFrame =
-	| { type: "view"; view: ConversationView }
-	| { type: "ops"; ops: readonly Op[] }
-	| { type: "approvals"; approvals: ApprovalCard[] }
-	| { type: "setups"; setups: VaultSetup[] }
-	| { type: "browser"; cards: BrowserCard[] };
-
-export type EntryPage = { entries: EntryRecord[]; more: boolean };
 export type EntryPageQuery =
 	| { order: "descending"; maxEntryId: EntryId }
 	| { order: "ascending"; minEntryId: EntryId; maxEntryId: EntryId };

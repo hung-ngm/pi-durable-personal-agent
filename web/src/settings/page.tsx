@@ -1,7 +1,7 @@
 import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
-import type { GoogleLink } from "../../../src/integrations/google-types";
+import type { GoogleLink } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 import { Page } from "../shell/page";

@@ -1,9 +1,10 @@
+import type { Memory } from "../../../shared/contracts";
 import type { Db } from "../db";
-import { hasPersonalInfo, type PersonalInfo, readPersonalInfo } from "./personal-info";
-import { listFacts, type ProfileFact } from "./profile";
-import { listWorkstreams, recallWorkstreams, type WorkstreamRecord } from "./workstreams";
+import { hasPersonalInfo, readPersonalInfo } from "./personal-info";
+import { listFacts } from "./profile";
+import { listWorkstreams, recallWorkstreams } from "./workstreams";
 
-export type Memory = { personalInfo: PersonalInfo; profile: ProfileFact[]; workstreams: WorkstreamRecord[] };
+export type { Memory } from "../../../shared/contracts";
 
 export async function readMemory(db: Db): Promise<Memory> {
 	const [personalInfo, profile, workstreams] = await Promise.all([

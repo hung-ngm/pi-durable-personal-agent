@@ -1,4 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { BrowserCard } from "../../../shared/contracts";
 import type { Db } from "../db";
 
 export type BrowserTaskStatus = "running" | "success" | "failure" | "error" | "cancelled";
@@ -41,14 +42,7 @@ export async function taskForConversation(
 	return row === undefined ? undefined : toTask(row);
 }
 
-export type BrowserCard = {
-	id: string;
-	title: string;
-	domains: string[];
-	startedAt: number;
-	state: "working" | "waiting";
-	browser: boolean;
-};
+export type { BrowserCard } from "../../../shared/contracts";
 
 const OPEN_BROWSER =
 	"EXISTS (SELECT 1 FROM browser_sessions WHERE browser_sessions.task_id = browser_tasks.id AND browser_sessions.status = 'open')";

@@ -6,7 +6,7 @@ import { TraceIcon, TraceLine, TraceTitle } from "@web/components/ui/trace";
 import { cn } from "@web/lib/utils";
 import { CircleAlertIcon, GlobeIcon } from "lucide-react";
 import { useState } from "react";
-import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import type { BrowserCard } from "../../../shared/contracts";
 import { chat } from "../chat/store";
 import { sendJson } from "../lib/http";
 import { clock, useStore } from "../lib/store";

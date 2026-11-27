@@ -1,5 +1,4 @@
-import type { Memory } from "../../../src/agent/memory/recall";
-import type { Routine } from "../../../src/agent/routines/routines";
+import type { Memory, Routine } from "../../../shared/contracts";
 import type { Reply } from "../lib/http";
 
 export type MemoryData = Memory & { routines: Routine[] };

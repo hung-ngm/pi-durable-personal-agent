@@ -1,4 +1,4 @@
-import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import type { BrowserCard } from "../../../shared/contracts";
 
 export type Mode = "watch" | "control";
 type Shown = { taskId: string; mode: Mode; full: boolean };

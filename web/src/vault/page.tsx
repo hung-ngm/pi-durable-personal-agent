@@ -19,7 +19,7 @@ import {
 } from "@web/components/ui/item";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
-import type { VaultItem, VaultSetup } from "../../../src/agent/vault/types";
+import type { VaultItem, VaultSetup } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 import { EmptyList, Page, PageSection } from "../shell/page";

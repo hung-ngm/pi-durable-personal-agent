@@ -1,5 +1,5 @@
 {
-	"syncCommit": "e69d5a8bc9ca9a1579cfac1261005afd0bda49bb",
+	"syncCommit": "52b10d4fbbe1f482e8168c6f9c33f37548d24cbb",
 	"units": [
 		{
 			"file": "src/agent/routines/routines.ts",
@@ -14,7 +14,7 @@
 				"NextDueAt",
 				"ScheduledAtToStart"
 			],
-			"sha256": "80666535b304292a92f246bb2ca59e5d5a1546f11429ebe0a81c89760432f8b3"
+			"sha256": "bd27b8a2fcc953eb1e87def2be478e94bc8c0bf2394c4e12419ef2d85d909f42"
 		},
 		{
 			"file": "src/agent/alarm.ts",

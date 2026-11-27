@@ -8,7 +8,7 @@ import {
 	ItemTitle,
 } from "@web/components/ui/item";
 import { ShieldAlertIcon } from "lucide-react";
-import type { ApprovalCard } from "../../../src/channels/web-socket";
+import type { ApprovalCard } from "../../../shared/contracts";
 import { chat } from "./store";
 
 export function Approval({ approval }: { approval: ApprovalCard }) {

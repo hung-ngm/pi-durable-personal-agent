@@ -3,7 +3,7 @@ import { Field, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/item";
 import { useId, useState } from "react";
-import type { ProfileFact } from "../../../src/agent/memory/profile";
+import type { ProfileFact } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import { EmptyList } from "../shell/page";
 import type { Done } from "./types";

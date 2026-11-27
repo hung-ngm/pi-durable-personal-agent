@@ -20,11 +20,7 @@ import {
 } from "@web/components/ui/select";
 import { Textarea } from "@web/components/ui/textarea";
 import { useId, useState } from "react";
-import type {
-	WorkstreamContent,
-	WorkstreamRecord,
-	WorkstreamStatus,
-} from "../../../src/agent/memory/workstreams";
+import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "../../../shared/contracts";
 import { type Reply, sendJson } from "../lib/http";
 import { EmptyList } from "../shell/page";
 import type { Done } from "./types";

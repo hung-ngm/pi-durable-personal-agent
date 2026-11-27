@@ -1,3 +1,4 @@
+import type { Me } from "../shared/contracts";
 import { IMAGE_ID } from "./agent/browser/images";
 import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
@@ -219,7 +220,8 @@ export default {
 		const artifact = /^\/artifacts\/([^/]+)$/.exec(url.pathname)?.[1];
 		if (artifact !== undefined && request.method === "GET") return artifactImage(env, owner.userId, artifact);
 		if (url.pathname === "/api/me") {
-			return Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) });
+			const me: Me = { email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) };
+			return Response.json(me);
 		}
 		if (url.pathname === "/api/google" && request.method === "GET")
 			return Response.json(await googleClient(env, owner.userId).link());

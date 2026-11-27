@@ -8,9 +8,14 @@ import {
 	type TranscriptItem,
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
-import type { BrowserCard } from "../../../src/agent/browser/tasks";
-import type { VaultSetup } from "../../../src/agent/vault/types";
-import type { ApprovalCard, ClientFrame, EntryPage, ServerFrame } from "../../../src/channels/web-socket";
+import type {
+	ApprovalCard,
+	BrowserCard,
+	ClientFrame,
+	EntryPage,
+	ServerFrame,
+	VaultSetup,
+} from "../../../shared/contracts";
 import { syncCards } from "../browser/live-view";
 import { store } from "../lib/store";
 

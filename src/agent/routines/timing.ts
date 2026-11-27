@@ -1,10 +1,6 @@
-export type Timing =
-	| { kind: "once"; at: number }
-	| { kind: "interval"; anchoredAt: number; everyMinutes: number }
-	| { kind: "calendar"; repeat: "daily" | "weekdays"; time: string; tz: string }
-	| { kind: "calendar"; repeat: "weekly"; weekday: number; time: string; tz: string };
+import type { Timing } from "../../../shared/contracts";
 
-export type MissedRunRule = "skip" | "run_once";
+export type { MissedRunRule, Timing } from "../../../shared/contracts";
 
 const DAY_MS = 86_400_000;
 const SEARCH_DAYS = 14;

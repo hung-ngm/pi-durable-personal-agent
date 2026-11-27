@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
-import type { VaultSetup } from "../../../src/agent/vault/types";
+import type { VaultSetup } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import { KIND_LABEL, VaultForm } from "./form";
 

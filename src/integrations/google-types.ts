@@ -1,6 +1,4 @@
-export type GoogleLink =
-	| { status: "unlinked" }
-	| { status: "linked"; accountId: string; email: string; missingScopes: string[] };
+export type { GoogleLink } from "../../shared/contracts";
 
 export type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 

@@ -20,7 +20,7 @@ type Allow = {
 	migrations: Record<string, string>;
 };
 type Violation = { file: string; line: number; message: string };
-type Layer = { from: string; mayNotImport: string[]; why: string; except?: string[] };
+type Layer = { from: string; mayNotImport: string[]; why: string; except?: string[]; types?: true };
 type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node) => boolean };
 
 const PURE_RULES_MAY_NOT_IMPORT = [
@@ -37,11 +37,17 @@ const PURE_RULES_MAY_NOT_IMPORT = [
 
 const LAYERS: Layer[] = [
 	{ from: "src/", mayNotImport: ["test/", "web/"], why: "The Worker never depends on tests or the web app." },
-	{ from: "web/src/", mayNotImport: ["src/"], why: "The web app shares types with the Worker, never code." },
+	{
+		from: "web/src/",
+		mayNotImport: ["src/"],
+		why: "Shared Worker and Web types belong in shared/contracts.ts.",
+		types: true,
+	},
 	{
 		from: "shared/",
 		mayNotImport: ["src/", "web/", "test/", "cloudflare:"],
 		why: "Shared code runs in both the Worker and the browser, so it depends on neither.",
+		types: true,
 	},
 	{
 		from: "src/agent/memory/",
@@ -308,6 +314,46 @@ function isCast(node: ts.Node): boolean {
 	return ts.isAsExpression(node) && !(ts.isTypeReferenceNode(node.type) && node.type.getText() === "const");
 }
 
+const VALIDATOR = /^parse|^(check|validate)$/;
+const isUnknown = (type: ts.TypeNode | undefined) => type?.kind === ts.SyntaxKind.UnknownKeyword;
+
+function declaredUnknown(source: ts.SourceFile, name: string): boolean {
+	let found = false;
+	everyNode(source, (node) => {
+		if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name)
+			found ||= isUnknown(node.type);
+	});
+	return found;
+}
+
+function calleeName(call: ts.CallExpression): string {
+	const callee = call.expression;
+	if (ts.isIdentifier(callee)) return callee.text;
+	return ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+}
+
+function untypedJsonParse(source: ts.SourceFile, node: ts.Node): boolean {
+	if (!ts.isCallExpression(node) || !named(node.expression, "JSON", "parse")) return false;
+	let use: ts.Node = node;
+	while (
+		ts.isParenthesizedExpression(use.parent) ||
+		(ts.isConditionalExpression(use.parent) && use.parent.condition !== use)
+	)
+		use = use.parent;
+	const parent = use.parent;
+	if (ts.isVariableDeclaration(parent)) return !isUnknown(parent.type);
+	if (
+		ts.isBinaryExpression(parent) &&
+		parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+		ts.isIdentifier(parent.left)
+	)
+		return !declaredUnknown(source, parent.left.text);
+	if (ts.isReturnStatement(parent) || ts.isArrowFunction(parent))
+		return !isUnknown(ts.findAncestor(parent, ts.isFunctionLike)?.type);
+	if (ts.isCallExpression(parent) && parent.expression !== use) return !VALIDATOR.test(calleeName(parent));
+	return true;
+}
+
 function rawTag(node: ts.Node): string | undefined {
 	if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return undefined;
 	return ts.isIdentifier(node.tagName) ? node.tagName.text : undefined;
@@ -344,11 +390,13 @@ function check(file: string): Violation[] {
 				node.getStart(source),
 				`name "${node.text}" carries a plan step id. Name it after what it holds.`,
 			);
-		const specifier =
-			(ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) ||
-			(ts.isExportDeclaration(node) && !node.isTypeOnly)
-				? node.moduleSpecifier
-				: undefined;
+		const declaration = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node : undefined;
+		const typeOnly =
+			declaration !== undefined &&
+			(ts.isImportDeclaration(declaration)
+				? declaration.importClause?.isTypeOnly
+				: declaration.isTypeOnly) === true;
+		const specifier = declaration?.moduleSpecifier;
 		if (
 			file.startsWith("src/channels/") &&
 			ts.isImportSpecifier(node) &&
@@ -361,7 +409,7 @@ function check(file: string): Violation[] {
 		if (specifier !== undefined && ts.isStringLiteral(specifier)) {
 			const target = importedPath(file, specifier.text);
 			for (const layer of layers)
-				if (under(target, layer.mayNotImport))
+				if ((!typeOnly || layer.types) && under(target, layer.mayNotImport))
 					report(node.getStart(source), `${layer.from} may not import ${target}. ${layer.why}`);
 		}
 		if (file.startsWith("src/"))
@@ -373,6 +421,11 @@ function check(file: string): Violation[] {
 							? `${site.what} is not allowed in src/. ${site.why}`
 							: `${site.what} belongs in ${site.only.join(", ")}. ${site.why}`,
 					);
+		if (file.startsWith("src/") && untypedJsonParse(source, node))
+			report(
+				node.getStart(source),
+				"JSON.parse returns any. Assign it to a variable typed unknown, return it from a function typed unknown, or pass it straight to a validator or parse* function.",
+			);
 		if (file.startsWith("web/src/") && ts.isIdentifier(node) && EFFECT_HOOKS.has(node.text))
 			report(
 				node.getStart(source),
