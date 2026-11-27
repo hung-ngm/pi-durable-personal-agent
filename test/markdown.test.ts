@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
 	type Block,
@@ -8,6 +10,7 @@ import {
 	safeHref,
 	splitBlocks,
 } from "../shared/markdown";
+import { Markdown } from "../web/src/markdown";
 
 const HOSTILE = [
 	"<img src=x onerror=alert(1)>",
@@ -155,5 +158,24 @@ describe("markdown", () => {
 			"- x\n- y",
 			"```\ncode\n\nmore\n```",
 		]);
+	});
+
+	it("renders hostile input in web chat as inert text", () => {
+		const html = renderToStaticMarkup(createElement(Markdown, { text: HOSTILE.join("\n\n") }));
+		const tags = [...html.matchAll(/<(\w+)([^>]*)>/g)];
+		expect(new Set(tags.map(([, name]) => name))).toEqual(new Set(["div", "p"]));
+		for (const [, , attributes = ""] of tags) {
+			expect(attributes).not.toMatch(/\son/i);
+			for (const [, url] of attributes.matchAll(/(?:href|src)="([^"]*)"/g))
+				expect(url).toMatch(/^(https?:\/\/|\/artifacts\/)/);
+		}
+		expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+	});
+
+	it("renders a streaming answer's open code fence as one code block and **bo as bold", () => {
+		const html = renderToStaticMarkup(createElement(Markdown, { text: "Try **bo", streaming: true }));
+		expect(html).toBe('<div class="md"><p>Try <strong>bo</strong></p></div>');
+		const code = renderToStaticMarkup(createElement(Markdown, { text: "```sh\nls\n**x", streaming: true }));
+		expect(code).toBe('<div class="md"><pre><code>ls\n**x</code></pre></div>');
 	});
 });

@@ -1,9 +1,10 @@
 import type { EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { MessageEntryData } from "../../src/agent/intake";
 import type { ApprovalCard } from "../../src/channels/web-socket";
 import { BrowserCardView } from "./browser-card";
 import { chat, followLog } from "./chat-store";
+import { Markdown } from "./markdown";
 import { MemoryPage } from "./memory";
 import { SettingsPage } from "./settings";
 import { clock, query, store, useStore } from "./store";
@@ -209,7 +210,11 @@ function Chat({ me }: { me: Me }) {
 					<Entry key={entry.id} entry={entry} />
 				))}
 				{live?.run && streaming === undefined && <p className="thinking">Thinking</p>}
-				{streaming && <p className="msg assistant">{streaming}</p>}
+				{streaming && (
+					<div className="msg assistant">
+						<Markdown text={streaming} streaming />
+					</div>
+				)}
 				{live?.runFailure && !live.run && (
 					<p className="msg failure">
 						No answer: {live.runFailure.reason}
@@ -286,30 +291,6 @@ function vaultName(data: EntryRecord["data"]): string {
 		: "";
 }
 
-const IMAGE_REFERENCE = /!\[([^\]\n]*)\]\(\/artifacts\/([A-Za-z0-9]+)\)/g;
-
-function MessageText({ text }: { text: string }) {
-	const parts: ReactNode[] = [];
-	let at = 0;
-	for (const match of text.matchAll(IMAGE_REFERENCE)) {
-		parts.push(text.slice(at, match.index));
-		parts.push(
-			<a
-				key={match.index}
-				className="msg-image"
-				href={`/artifacts/${match[2]}`}
-				target="_blank"
-				rel="noreferrer"
-			>
-				<img src={`/artifacts/${match[2]}`} alt={match[1]} loading="lazy" />
-			</a>,
-		);
-		at = match.index + match[0].length;
-	}
-	parts.push(text.slice(at));
-	return <>{parts}</>;
-}
-
 function Entry({ entry }: { entry: EntryRecord }) {
 	const vaultLine = VAULT_LINES[entry.kind];
 	if (vaultLine !== undefined)
@@ -330,10 +311,11 @@ function Entry({ entry }: { entry: EntryRecord }) {
 		.join("");
 	if (text === "" || messages[0] === undefined) return null;
 	const viaTelegram = (entry.data as MessageEntryData | undefined)?.channel === "telegram";
+	const role = messages[0].role;
 	return (
-		<p className={`msg ${messages[0].role}`}>
-			<MessageText text={text} />
+		<div className={`msg ${role}`}>
+			{role === "assistant" ? <Markdown text={text} /> : text}
 			{viaTelegram && <span className="via">via Telegram</span>}
-		</p>
+		</div>
 	);
 }
