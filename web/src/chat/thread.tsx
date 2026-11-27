@@ -1,13 +1,13 @@
 import type { EntryId, EntryRecord, TranscriptItem, TranscriptView } from "@earendil-works/pi-durable";
 import { memo, useCallback, useRef } from "react";
-import type { BrowserCard } from "../../src/agent/browser/tasks";
-import type { VaultSetup } from "../../src/agent/vault/types";
-import type { ApprovalCard } from "../../src/channels/web-socket";
-import { BrowserCardView } from "./browser-card";
-import { chat, type Gap, type Outgoing } from "./chat-store";
+import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import type { VaultSetup } from "../../../src/agent/vault/types";
+import type { ApprovalCard } from "../../../src/channels/web-socket";
+import { BrowserCardView } from "../browser/card";
+import { store, useStore } from "../lib/store";
+import { handleOf, VaultSetupCard } from "../vault/page";
 import { Markdown } from "./markdown";
-import { store, useStore } from "./store";
-import { handleOf, VaultSetupCard } from "./vault";
+import { chat, type Gap, type Outgoing } from "./store";
 
 type Role = "user" | "assistant";
 type Row =

@@ -1,5 +1,5 @@
-import type { BrowserCard } from "../../src/agent/browser/tasks";
-import { store } from "./store";
+import type { BrowserCard } from "../../../src/agent/browser/tasks";
+import { store } from "../lib/store";
 import { kernelEvent, type Mode, nextOpen, reduce, type Viewer, type ViewerEvent } from "./viewer";
 
 export const viewer = store<Viewer>({ kind: "closed" });

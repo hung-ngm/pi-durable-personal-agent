@@ -10,7 +10,7 @@ import {
 	safeHref,
 	splitBlocks,
 } from "../shared/markdown";
-import { Markdown } from "../web/src/markdown";
+import { Markdown } from "../web/src/chat/markdown";
 
 const HOSTILE = [
 	"<img src=x onerror=alert(1)>",

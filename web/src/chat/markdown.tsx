@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { type Block, closeOpen, type Inline, parse } from "../../shared/markdown";
+import { type Block, closeOpen, type Inline, parse } from "../../../shared/markdown";
 
 export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
 	return <div className="md">{blocks(parse(streaming ? closeOpen(text) : text))}</div>;
