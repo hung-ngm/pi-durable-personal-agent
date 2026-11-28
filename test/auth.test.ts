@@ -144,6 +144,41 @@ it("answers every error as JSON, and a wrong method with 405 and Allow", async (
 	expect(await foreign.json()).toEqual({ error: "Forbidden" });
 });
 
+it("answers 400 for a body that is not a JSON object, before any field check", async () => {
+	const session = await signIn();
+	const send = (method: string, path: string, body: string) =>
+		SELF.fetch(`${ORIGIN}${path}`, {
+			method,
+			headers: {
+				Cookie: session.cookie,
+				Origin: ORIGIN,
+				"Content-Type": "application/json",
+				"Idempotency-Key": "k",
+			},
+			body,
+		});
+	for (const [method, path] of [
+		["PUT", "/api/memory/personal-info"],
+		["POST", "/api/memory/facts"],
+		["PUT", "/api/memory/facts/abc"],
+		["PUT", "/api/memory/workstreams/garden"],
+		["POST", "/api/vault/items"],
+	] as const)
+		for (const body of ["{not json", "[]", '"text"', ""]) {
+			const response = await send(method, path, body);
+			expect([method, path, body, response.status, await response.json()]).toEqual([
+				method,
+				path,
+				body,
+				400,
+				{ error: "expected a JSON object" },
+			]);
+		}
+	const field = await send("POST", "/api/memory/facts", "{}");
+	expect(field.status).toBe(400);
+	expect(await field.json()).not.toEqual({ error: "expected a JSON object" });
+});
+
 it("answers /health", async () => {
 	const response = await SELF.fetch("https://agent.test/health");
 	expect(response.status).toBe(200);

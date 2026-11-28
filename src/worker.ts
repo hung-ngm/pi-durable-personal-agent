@@ -46,13 +46,6 @@ async function forOwner(request: Request, env: Env): Promise<boolean> {
 	return typeof body === "object" && body !== null && "email" in body && isOwnerEmail(env, body.email);
 }
 
-async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
-	const value: unknown = await request.json().catch(() => null);
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
-}
-
 function badRequest(result: Parsed<unknown> & { ok: false }): Response {
 	return errorResponse(400, result.error);
 }
@@ -86,6 +79,15 @@ const route = (method: string, pathname: string, handle: Route["handle"]): Route
 	handle,
 });
 
+const withJson =
+	(handle: (context: Context, body: Record<string, unknown>) => Promise<Response>): Route["handle"] =>
+	async (context) => {
+		const body: unknown = await context.request.json().catch(() => null);
+		return typeof body === "object" && body !== null && !Array.isArray(body)
+			? handle(context, body as Record<string, unknown>)
+			: errorResponse(400, "expected a JSON object");
+	};
+
 const ID = "([A-Za-z0-9\\-]{1,64})";
 
 const ROUTES: Route[] = [
@@ -105,46 +107,66 @@ const ROUTES: Route[] = [
 		const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
 		return Response.json({ ...memory, routines });
 	}),
-	route("PUT", "/api/memory/personal-info", async ({ request, agent }) => {
-		const info = parsePersonalInfo(await readJsonObject(request));
-		return info.ok ? Response.json(await agent.setPersonalInfo(info.value)) : badRequest(info);
-	}),
-	route("POST", "/api/memory/facts", async ({ request, agent }) => {
-		const key = idempotencyKey(request);
-		if (key === null) return missingKey();
-		const text = parseFact(await readJsonObject(request));
-		return text.ok ? factResponse(await agent.addFact(text.value, key), 201) : badRequest(text);
-	}),
-	route("PUT", `/api/memory/facts/:id${ID}`, async ({ request, agent, id }) => {
-		const text = parseFact(await readJsonObject(request));
-		return text.ok ? factResponse(await agent.replaceFact(id, text.value), 200) : badRequest(text);
-	}),
+	route(
+		"PUT",
+		"/api/memory/personal-info",
+		withJson(async ({ agent }, body) => {
+			const info = parsePersonalInfo(body);
+			return info.ok ? Response.json(await agent.setPersonalInfo(info.value)) : badRequest(info);
+		}),
+	),
+	route(
+		"POST",
+		"/api/memory/facts",
+		withJson(async ({ request, agent }, body) => {
+			const key = idempotencyKey(request);
+			if (key === null) return missingKey();
+			const text = parseFact(body);
+			return text.ok ? factResponse(await agent.addFact(text.value, key), 201) : badRequest(text);
+		}),
+	),
+	route(
+		"PUT",
+		`/api/memory/facts/:id${ID}`,
+		withJson(async ({ agent, id }, body) => {
+			const text = parseFact(body);
+			return text.ok ? factResponse(await agent.replaceFact(id, text.value), 200) : badRequest(text);
+		}),
+	),
 	route("DELETE", `/api/memory/facts/:id${ID}`, async ({ agent, id }) =>
 		(await agent.forgetFact(id)) ? noContent() : notFound(),
 	),
-	route("PUT", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ request, agent, id }) => {
-		const key = idempotencyKey(request);
-		if (key === null) return missingKey();
-		const input = parseWorkstreamSave({ ...(await readJsonObject(request)), id: id });
-		if (!input.ok) return badRequest(input);
-		const saved = await agent.saveWorkstream(input.value, key);
-		return saved.ok ? Response.json(saved.record) : errorResponse(409, saved.error);
-	}),
+	route(
+		"PUT",
+		"/api/memory/workstreams/:id([a-z0-9\\-]{1,80})",
+		withJson(async ({ request, agent, id }, body) => {
+			const key = idempotencyKey(request);
+			if (key === null) return missingKey();
+			const input = parseWorkstreamSave({ ...body, id });
+			if (!input.ok) return badRequest(input);
+			const saved = await agent.saveWorkstream(input.value, key);
+			return saved.ok ? Response.json(saved.record) : errorResponse(409, saved.error);
+		}),
+	),
 	route("DELETE", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ url, agent, id }) => {
 		const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? Number.NaN);
-		const input = parseWorkstreamForget({ id: id, expectedRevision });
+		const input = parseWorkstreamForget({ id, expectedRevision });
 		if (!input.ok) return badRequest(input);
 		const forgotten = await agent.forgetWorkstream(input.value);
 		return forgotten.ok ? noContent() : errorResponse(409, forgotten.error);
 	}),
 	route("GET", "/api/vault/items", async ({ agent }) => Response.json(await agent.vaultItems())),
-	route("POST", "/api/vault/items", async ({ request, agent }) => {
-		const input = parseAddVaultItem(await readJsonObject(request));
-		if (!input.ok) return badRequest(input);
-		const added = await agent.addVaultItem(input.value);
-		if (!added.ok) return errorResponse(added.status, added.error);
-		return Response.json(added.item, { status: added.created ? 201 : 200 });
-	}),
+	route(
+		"POST",
+		"/api/vault/items",
+		withJson(async ({ agent }, body) => {
+			const input = parseAddVaultItem(body);
+			if (!input.ok) return badRequest(input);
+			const added = await agent.addVaultItem(input.value);
+			if (!added.ok) return errorResponse(added.status, added.error);
+			return Response.json(added.item, { status: added.created ? 201 : 200 });
+		}),
+	),
 	route("DELETE", "/api/vault/items/:id", async ({ agent, id }) =>
 		NAME_PATTERN.test(id) && (await agent.deleteVaultItem(id)) ? noContent() : notFound(),
 	),
