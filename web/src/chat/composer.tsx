@@ -6,6 +6,7 @@ import {
 } from "@web/components/ui/input-group";
 import { ArrowUpIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { MAX_TEXT } from "../../../shared/contracts";
 import { chat } from "./store";
 
 export function Composer() {
@@ -33,6 +34,7 @@ export function Composer() {
 					value={draft}
 					placeholder="Message"
 					aria-label="Message"
+					maxLength={MAX_TEXT}
 					className="max-h-48 min-h-10"
 					onChange={(event) => setDraft(event.target.value)}
 					onKeyDown={onKeyDown}

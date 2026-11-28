@@ -7,18 +7,20 @@ export const viewer = store<Viewer>({ kind: "closed" });
 const dispatch = (event: ViewerEvent) => viewer.set(reduce(viewer.get(), event));
 let frame: HTMLIFrameElement | null = null;
 let shell: HTMLDivElement | null = null;
+let mints = 0;
 
 export async function openViewer(taskId: string, mode: Mode): Promise<void> {
-	dispatch({ type: "open", taskId, mode });
+	const seq = ++mints;
+	dispatch({ type: "open", taskId, mode, seq });
 	const reply = await sendJson<{ url?: string }>("POST", `/api/browser/tasks/${taskId}/live-view`);
 	const url = reply.ok ? reply.body?.url : undefined;
 	if (url === undefined)
 		dispatch({
 			type: "mintFailed",
-			taskId,
+			seq,
 			why: (reply.ok ? undefined : reply.error) ?? `Could not open the browser (${reply.status}).`,
 		});
-	else dispatch({ type: "minted", taskId, url });
+	else dispatch({ type: "minted", seq, url });
 }
 
 export function setMode(mode: Mode): void {
@@ -45,7 +47,7 @@ export function closeViewer(): void {
 
 export function syncCards(before: BrowserCard[], after: BrowserCard[]): void {
 	const current = viewer.get();
-	const next = nextOpen(before, after, current.kind === "closed" ? undefined : current.taskId);
+	const next = nextOpen(before, after, current.kind === "closed" ? undefined : current);
 	if (next === "close") closeViewer();
 	else if (next !== "keep") void openViewer(next.taskId, "watch");
 }
@@ -54,7 +56,9 @@ export function attachFrame(element: HTMLIFrameElement | null): (() => void) | u
 	if (element === null) return undefined;
 	frame = element;
 	const listen = (event: MessageEvent) => {
-		if (event.source !== element.contentWindow) return;
+		const current = viewer.get();
+		if (event.source !== element.contentWindow || current.kind !== "live") return;
+		if (event.origin !== new URL(current.url).origin) return;
 		const parsed = kernelEvent(event.data);
 		if (parsed !== undefined) dispatch({ type: "kernel", event: parsed });
 	};

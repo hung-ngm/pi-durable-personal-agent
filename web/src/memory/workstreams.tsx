@@ -107,7 +107,7 @@ function WorkstreamEditor({
 }
 
 function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: Done }) {
-	const [draft, setDraft] = useState<WorkstreamContent>();
+	const [draft, setDraft] = useState<{ content: WorkstreamContent; revision: number }>();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
 	const finish = (reply: Reply<unknown>) => {
@@ -118,14 +118,14 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 		return (
 			<Item variant="outline" role="listitem">
 				<WorkstreamEditor
-					draft={draft}
-					onChange={setDraft}
+					draft={draft.content}
+					onChange={(content) => setDraft({ ...draft, content })}
 					onSave={async () =>
 						finish(
 							await sendJson(
 								"PUT",
 								path,
-								{ expectedRevision: workstream.revision, content: draft },
+								{ expectedRevision: draft.revision, content: draft.content },
 								crypto.randomUUID(),
 							),
 						)
@@ -150,7 +150,11 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 				)}
 			</ItemContent>
 			<ItemActions className="basis-full justify-end">
-				<Button size="sm" variant="ghost" onClick={() => setDraft(content)}>
+				<Button
+					size="sm"
+					variant="ghost"
+					onClick={() => setDraft({ content, revision: workstream.revision })}
+				>
 					Edit
 				</Button>
 				<Button
@@ -178,11 +182,7 @@ export function WorkstreamList({
 	return (
 		<ItemGroup>
 			{workstreams.map((workstream) => (
-				<WorkstreamItem
-					key={`${workstream.id}:${workstream.revision}`}
-					workstream={workstream}
-					onChanged={onChanged}
-				/>
+				<WorkstreamItem key={workstream.id} workstream={workstream} onChanged={onChanged} />
 			))}
 		</ItemGroup>
 	);

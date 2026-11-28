@@ -8,16 +8,17 @@ import {
 	type TranscriptItem,
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
-import type {
-	ApprovalCard,
-	BrowserCard,
-	ClientFrame,
-	EntryPage,
-	ServerFrame,
-	VaultSetup,
+import {
+	type ApprovalCard,
+	type BrowserCard,
+	type ClientFrame,
+	type EntryPage,
+	MAX_TEXT,
+	type ServerFrame,
+	type VaultSetup,
 } from "../../../shared/contracts";
 import { syncCards } from "../browser/live-view";
-import { store } from "../lib/store";
+import { type Store, store } from "../lib/store";
 
 export type Status = "connecting" | "open" | "offline";
 export type Outgoing = { id: string; text: string };
@@ -45,6 +46,7 @@ const load: EntryLoader = async (query) => {
 const transcript = new ConversationTranscript(load);
 let latest: ConversationView | undefined;
 let socket: WebSocket | undefined;
+let decisions: string[] = [];
 
 const state = store<ChatState>({ status: "connecting", approvals: [], setups: [], outbox: [] }, (self) => {
 	let retry = 0;
@@ -63,24 +65,26 @@ const state = store<ChatState>({ status: "connecting", approvals: [], setups: []
 			retry = 0;
 			patch({ status: "open" });
 			for (const message of self.get().outbox) ws.send(outgoing(message));
+			for (const decision of decisions) ws.send(decision);
+			decisions = [];
 		};
 		ws.onmessage = (event) => {
 			const message: ServerFrame = JSON.parse(String(event.data));
 			if (message.type === "approvals") patch({ approvals: message.approvals });
 			else if (message.type === "setups") patch({ setups: message.setups });
 			else if (message.type === "browser") {
-				const before = self.get().cards;
+				const before = self.get().cards ?? message.cards.filter((card) => card.state !== "waiting");
 				patch({ cards: message.cards });
-				if (before !== undefined) syncCards(before, message.cards);
+				syncCards(before, message.cards);
 			} else {
 				latest = message.type === "view" ? message.view : applyImmutable(latest, message.ops);
 				const view = transcript.merge(latest);
 				patch({ view, outbox: unplaced(self.get().outbox, view) });
 			}
 		};
-		ws.onclose = () => {
+		ws.onclose = (event) => {
 			if (stopped) return;
-			patch({ status: "offline" });
+			patch(event.code === 1003 ? { status: "offline", outbox: [] } : { status: "offline" });
 			timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
 		};
 	};
@@ -97,6 +101,7 @@ export const chat = {
 	get: state.get,
 	subscribe: state.subscribe,
 	sendText(text: string): void {
+		if (text.trim() === "" || text.length > MAX_TEXT) return;
 		const message = { id: crypto.randomUUID(), text };
 		state.set({ ...state.get(), outbox: [...state.get().outbox, message] });
 		if (socket?.readyState === WebSocket.OPEN) socket.send(outgoing(message));
@@ -109,9 +114,15 @@ export const chat = {
 		showView(await transcript.fillGap(gap, BACKGROUND_CONTEXT));
 	},
 	decide(approvalId: string, allow: boolean): void {
-		const decision: ClientFrame = { type: "decide", approvalId, allow };
-		socket?.send(JSON.stringify(decision));
+		const decision = JSON.stringify({ type: "decide", approvalId, allow } satisfies ClientFrame);
+		if (socket?.readyState === WebSocket.OPEN) socket.send(decision);
+		else decisions.push(decision);
 	},
+};
+
+export const chatStatus: Store<Status> = {
+	get: () => state.get().status,
+	subscribe: state.subscribe,
 };
 
 function showView(view: TranscriptView): void {

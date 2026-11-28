@@ -105,6 +105,22 @@ describe("chat thread", () => {
 		expect(streaming).toContain("<strong>writ</strong>");
 	});
 
+	it("keeps Thinking while the model streams only thinking or a tool call", () => {
+		for (const block of [
+			{ type: "thinking", thinking: "Let me see" },
+			{ type: "toolCall", id: "t1", name: "web_search", arguments: {} },
+		]) {
+			const html = render(items, { run: {}, generation: { message: { content: [block] } } });
+			expect(text(html)).toContain("|Thinking|");
+		}
+	});
+
+	it("shows no note for an entry kind named after an Object property", () => {
+		const html = render([entry(9, { kind: "toString", data: { name: "x" } })]);
+		expect(html).not.toContain("{{vault:");
+		expect(html).not.toContain("function");
+	});
+
 	it("invites the first message in an empty conversation", () => {
 		const html = render([]);
 		expect(text(html)).toContain("|Say something to start.|");

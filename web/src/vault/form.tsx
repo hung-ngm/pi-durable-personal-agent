@@ -5,7 +5,7 @@ import { Input } from "@web/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@web/components/ui/toggle-group";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import type { VaultItem, VaultKind, VaultSetup } from "../../../shared/contracts";
+import { handleOf, type VaultItem, type VaultKind, type VaultSetup } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 
 export const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
@@ -26,8 +26,6 @@ const SECRET_FIELDS: Record<VaultKind, { key: string; label: string; secret: boo
 	],
 	note: [{ key: "value", label: "Secret", secret: true }],
 };
-
-export const handleOf = (name: string) => `{{vault:${name}}}`;
 
 function originsOf(text: string): string[] {
 	return text

@@ -32,6 +32,12 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 		if (!reply.ok) setStopError(`Could not stop the task (${reply.status}).`);
 	};
 
+	const notice = stopError && (
+		<Alert variant="destructive">
+			<CircleAlertIcon />
+			<AlertDescription>{stopError}</AlertDescription>
+		</Alert>
+	);
 	const actions = (
 		<ButtonGroup className="flex-wrap">
 			<ButtonGroup>
@@ -99,14 +105,11 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="flex flex-col gap-3">
-					{stopError && (
-						<Alert variant="destructive">
-							<CircleAlertIcon />
-							<AlertDescription>{stopError}</AlertDescription>
-						</Alert>
-					)}
 					{shown === undefined ? (
-						actions
+						<>
+							{notice}
+							{actions}
+						</>
 					) : (
 						<div
 							ref={attachShell}
@@ -116,6 +119,7 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 							)}
 						>
 							<LiveView shown={shown} title={card.title} />
+							{notice}
 							{actions}
 						</div>
 					)}

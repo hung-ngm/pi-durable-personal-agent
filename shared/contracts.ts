@@ -1,6 +1,10 @@
 import type { Op } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
 
+export const MAX_TEXT = 32_000;
+
+export const handleOf = (name: string) => `{{vault:${name}}}`;
+
 export type Me = { email: string; telegramLinked: boolean };
 
 export type ApiError = { error: string; code?: string };

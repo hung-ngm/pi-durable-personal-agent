@@ -1,5 +1,5 @@
 import type { EntryId, EntryRecord, JsonObject, TranscriptItem } from "@earendil-works/pi-durable";
-import { handleOf } from "../vault/form";
+import { handleOf } from "../../../shared/contracts";
 import type { Gap } from "./store";
 
 export type Role = "user" | "assistant";
@@ -11,10 +11,10 @@ export type Row =
 export type Edge = "start" | "earlier";
 export type Live = { running: boolean; streaming: string | undefined; failure: string | undefined };
 
-const VAULT_LINES: Record<string, string> = {
-	"app.vault_saved": "Saved as",
-	"app.vault_dismissed": "Dismissed the request for",
-};
+const VAULT_LINES = new Map([
+	["app.vault_saved", "Saved as"],
+	["app.vault_dismissed", "Dismissed the request for"],
+]);
 
 type Json = JsonObject[string];
 
@@ -34,12 +34,13 @@ export function liveOf(doc: JsonObject | undefined): Live {
 				return part?.type === "text" && typeof part.text === "string" ? [part.text] : [];
 			})
 		: undefined;
+	const streaming = texts?.join("");
 	const failure = objectOf(doc?.runFailure);
 	const reason = failure?.reason;
 	const detail = failure?.detail;
 	return {
 		running: doc?.run !== undefined,
-		streaming: texts?.join(""),
+		streaming: streaming === "" ? undefined : streaming,
 		failure:
 			typeof reason === "string"
 				? `No answer: ${reason}${typeof detail === "string" && detail !== "" ? `. ${detail}` : ""}`
@@ -51,7 +52,7 @@ function rowOf(item: TranscriptItem): Row | undefined {
 	if (item.kind === "earlier") return undefined;
 	if (item.kind === "gap") return { kind: "gap", gap: item };
 	const { entry } = item;
-	const vaultLine = VAULT_LINES[entry.kind];
+	const vaultLine = VAULT_LINES.get(entry.kind);
 	if (vaultLine !== undefined)
 		return { kind: "note", id: entry.id, text: `${vaultLine} ${handleOf(vaultName(entry.data))}` };
 	const messages = (entry.model ?? []).filter(

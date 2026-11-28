@@ -3,14 +3,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/
 import { useState } from "react";
 import type { GoogleLink } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
-import { useQuery } from "../lib/store";
+import { me } from "../lib/me";
+import { useQuery, useStore } from "../lib/store";
 import { Page } from "../shell/page";
 import { TelegramCard } from "./telegram";
 
-const LINK_ERRORS: Record<string, string> = {
-	SESSION_NOT_FRESH: "Sign out and in again, then unlink. Unlinking needs a sign-in from the last day.",
-	access_denied: "Google linking was cancelled.",
-};
+const LINK_ERRORS = new Map([
+	["SESSION_NOT_FRESH", "Sign out and in again, then unlink. Unlinking needs a sign-in from the last day."],
+	["access_denied", "Google linking was cancelled."],
+]);
+
+export const linkError = (code: string) => LINK_ERRORS.get(code);
+
+export const unlinkGoogle = (accountId: string) =>
+	sendJson("POST", "/api/auth/unlink-account", { providerId: "google", accountId });
 
 const scopeName = (scope: string) => scope.split("/").at(-1);
 
@@ -56,11 +62,30 @@ export function GoogleCard({
 	);
 }
 
+export function AccountCard({ onSignOut }: { onSignOut: () => void }) {
+	const current = useStore(me);
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>
+					<h2>Account</h2>
+				</CardTitle>
+				<CardDescription>{current ? `Signed in as ${current.email}` : "Signed in"}</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<Button variant="outline" onClick={onSignOut}>
+					Sign out
+				</Button>
+			</CardContent>
+		</Card>
+	);
+}
+
 export function SettingsPage() {
 	const [link, google] = useQuery<GoogleLink>("/api/google");
 	const [error, setError] = useState<string | undefined>(() => {
 		const code = new URLSearchParams(location.search).get("error");
-		return code === null ? undefined : (LINK_ERRORS[code] ?? `Google linking failed: ${code}.`);
+		return code === null ? undefined : (linkError(code) ?? `Google linking failed: ${code}.`);
 	});
 
 	const connect = async () => {
@@ -75,13 +100,20 @@ export function SettingsPage() {
 	};
 
 	const unlink = async (accountId: string) => {
-		const reply = await sendJson("POST", "/api/auth/unlink-account", { accountId });
-		setError(reply.ok ? undefined : (LINK_ERRORS[reply.code ?? ""] ?? `Unlink failed (${reply.status}).`));
+		const reply = await unlinkGoogle(accountId);
+		setError(reply.ok ? undefined : (linkError(reply.code ?? "") ?? `Unlink failed (${reply.status}).`));
 		await google.refresh();
+	};
+
+	const signOut = async () => {
+		const reply = await sendJson("POST", "/api/auth/sign-out", {});
+		if (reply.ok) await me.refresh();
+		else setError(`Sign out failed (${reply.status}).`);
 	};
 
 	return (
 		<Page error={error}>
+			<AccountCard onSignOut={() => void signOut()} />
 			<GoogleCard link={link} onLink={() => void connect()} onUnlink={(id) => void unlink(id)} />
 			<TelegramCard />
 		</Page>

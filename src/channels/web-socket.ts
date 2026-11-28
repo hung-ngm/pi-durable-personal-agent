@@ -1,6 +1,6 @@
 import type { EntryId } from "@earendil-works/pi-durable";
 import { bool, compile, lit, obj, type Schema, str, union } from "@earendil-works/pi-schema";
-import type { ClientFrame, ServerFrame } from "../../shared/contracts";
+import { type ClientFrame, MAX_TEXT, type ServerFrame } from "../../shared/contracts";
 import type { Inbound } from "../agent/intake";
 
 const ClientFrameSchema: Schema<ClientFrame> = union([
@@ -40,8 +40,6 @@ export function parseFrom(params: URLSearchParams): { from?: EntryId } | null {
 	const from = entryId(raw);
 	return from === undefined ? null : { from };
 }
-
-const MAX_TEXT = 32_000;
 
 export function parseClientFrame(data: string | ArrayBuffer): Inbound | null {
 	if (typeof data !== "string") return null;

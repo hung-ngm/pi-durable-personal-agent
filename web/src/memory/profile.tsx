@@ -90,7 +90,7 @@ export function ProfileList({ facts, onChanged }: { facts: ProfileFact[]; onChan
 			) : (
 				<ItemGroup>
 					{facts.map((fact) => (
-						<FactItem key={`${fact.id}:${fact.updatedAt}`} fact={fact} onChanged={onChanged} />
+						<FactItem key={fact.id} fact={fact} onChanged={onChanged} />
 					))}
 				</ItemGroup>
 			)}

@@ -1,10 +1,10 @@
 import { MemorySections } from "@web/memory/page";
 import type { MemoryData } from "@web/memory/types";
-import { GoogleCard } from "@web/settings/page";
+import { AccountCard, GoogleCard, linkError, unlinkGoogle } from "@web/settings/page";
 import { VaultList } from "@web/vault/page";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
@@ -146,5 +146,40 @@ describe("settings page", () => {
 		expect(text(html)).toContain("|Google linked as ada@example.com|");
 		expect(text(html)).toContain("Missing permissions: calendar. Link again to grant them.");
 		expect(text(html)).toContain("|Link Google|Unlink|");
+	});
+
+	it("offers Sign out", () => {
+		const html = renderToStaticMarkup(createElement(AccountCard, { onSignOut: noop }));
+		expect(headings(html)).toEqual(["Account"]);
+		expect(text(html)).toContain("|Sign out|");
+	});
+
+	it("knows only its own link error codes", () => {
+		expect(linkError("access_denied")).toBe("Google linking was cancelled.");
+		expect(linkError("toString")).toBeUndefined();
+		expect(linkError("__proto__")).toBeUndefined();
+	});
+});
+
+describe("settings requests", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it("unlinks Google with the provider id Better Auth requires", async () => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ status: true }));
+		await unlinkGoogle("a1");
+		expect(fetch).toHaveBeenCalledOnce();
+		const [path, init] = fetch.mock.calls[0] ?? [];
+		expect(path).toBe("/api/auth/unlink-account");
+		expect(JSON.parse(String(init?.body))).toEqual({ providerId: "google", accountId: "a1" });
+	});
+
+	it("turns a failed fetch into a network error reply instead of throwing", async () => {
+		vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+		expect(await unlinkGoogle("a1")).toEqual({
+			ok: false,
+			status: 0,
+			error: "Network error",
+			code: undefined,
+		});
 	});
 });

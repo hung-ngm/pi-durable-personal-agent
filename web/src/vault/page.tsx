@@ -19,11 +19,11 @@ import {
 } from "@web/components/ui/item";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
-import type { VaultItem, VaultSetup } from "../../../shared/contracts";
+import { handleOf, type VaultItem, type VaultSetup } from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 import { EmptyList, Page, PageSection } from "../shell/page";
-import { handleOf, KIND_LABEL, VaultForm } from "./form";
+import { KIND_LABEL, VaultForm } from "./form";
 import { dismissSetup, VaultSetupCard } from "./setup-card";
 
 function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Promise<void> }) {

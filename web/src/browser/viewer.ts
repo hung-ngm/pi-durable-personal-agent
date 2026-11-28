@@ -4,16 +4,16 @@ export type Mode = "watch" | "control";
 type Shown = { taskId: string; mode: Mode; full: boolean };
 export type Viewer =
 	| { kind: "closed" }
-	| ({ kind: "minting" } & Shown)
+	| ({ kind: "minting"; seq: number } & Shown)
 	| ({ kind: "live"; url: string; src: string; playing: boolean; toggles: boolean } & Shown)
 	| ({ kind: "lost"; why: string } & Shown);
 
 export type KernelEvent = { type: string; capabilities: string[] };
 
 export type ViewerEvent =
-	| { type: "open"; taskId: string; mode: Mode }
-	| { type: "minted"; taskId: string; url: string }
-	| { type: "mintFailed"; taskId: string; why: string }
+	| { type: "open"; taskId: string; mode: Mode; seq: number }
+	| { type: "minted"; seq: number; url: string }
+	| { type: "mintFailed"; seq: number; why: string }
 	| { type: "kernel"; event: KernelEvent }
 	| { type: "mode"; mode: Mode }
 	| { type: "full"; full: boolean }
@@ -26,6 +26,7 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 		case "open":
 			return {
 				kind: "minting",
+				seq: event.seq,
 				taskId: event.taskId,
 				mode: event.mode,
 				full: viewer.kind !== "closed" && viewer.taskId === event.taskId && viewer.full,
@@ -33,7 +34,7 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 		case "close":
 			return { kind: "closed" };
 		case "minted":
-			if (viewer.kind !== "minting" || viewer.taskId !== event.taskId) return viewer;
+			if (viewer.kind !== "minting" || viewer.seq !== event.seq) return viewer;
 			return {
 				...viewer,
 				kind: "live",
@@ -43,7 +44,7 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 				toggles: false,
 			};
 		case "mintFailed":
-			if (viewer.kind !== "minting" || viewer.taskId !== event.taskId) return viewer;
+			if (viewer.kind !== "minting" || viewer.seq !== event.seq) return viewer;
 			return { ...viewer, kind: "lost", why: event.why };
 		case "kernel":
 			if (viewer.kind !== "live") return viewer;
@@ -72,16 +73,18 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 export function nextOpen(
 	before: BrowserCard[],
 	after: BrowserCard[],
-	openTaskId: string | undefined,
+	open: { taskId: string; mode: Mode } | undefined,
 ): { taskId: string } | "close" | "keep" {
+	const openHasBrowser = after.some((card) => card.id === open?.taskId && card.browser);
+	if (open?.mode === "control" && openHasBrowser) return "keep";
 	const known = new Map(before.map((card) => [card.id, card]));
 	const popped = after.findLast((card) => {
 		const was = known.get(card.id);
 		if (!card.browser) return false;
 		return !was?.browser || (was.state === "working" && card.state === "waiting");
 	});
-	if (popped !== undefined && popped.id !== openTaskId) return { taskId: popped.id };
-	if (openTaskId !== undefined && !after.some((card) => card.id === openTaskId)) return "close";
+	if (popped !== undefined && popped.id !== open?.taskId) return { taskId: popped.id };
+	if (open !== undefined && !openHasBrowser) return "close";
 	return "keep";
 }
 

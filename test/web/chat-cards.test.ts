@@ -116,25 +116,30 @@ const card = (id: string, state: BrowserCard["state"], browser = true): BrowserC
 });
 
 describe("viewer", () => {
-	it("mints a read-only view for watch and drops a mint for another task", () => {
-		expect(run({ type: "open", taskId: "a", mode: "watch" })).toEqual({
+	it("mints a read-only view for watch and drops a mint from an earlier open", () => {
+		expect(run({ type: "open", taskId: "a", mode: "watch", seq: 1 })).toEqual({
 			kind: "minting",
+			seq: 1,
 			taskId: "a",
 			mode: "watch",
 			full: false,
 		});
 		expect(
-			run({ type: "open", taskId: "a", mode: "watch" }, { type: "minted", taskId: "a", url: URL_A }),
+			run({ type: "open", taskId: "a", mode: "watch", seq: 1 }, { type: "minted", seq: 1, url: URL_A }),
 		).toMatchObject({ kind: "live", src: `${URL_A}&readOnly=true`, playing: false, toggles: false });
 		expect(
-			run({ type: "open", taskId: "a", mode: "watch" }, { type: "minted", taskId: "b", url: URL_A }).kind,
+			run(
+				{ type: "open", taskId: "a", mode: "watch", seq: 1 },
+				{ type: "open", taskId: "a", mode: "watch", seq: 2 },
+				{ type: "minted", seq: 1, url: URL_A },
+			).kind,
 		).toBe("minting");
 	});
 
 	it("switches control in place when Kernel can toggle, and reloads the frame when it cannot", () => {
 		const live: ViewerEvent[] = [
-			{ type: "open", taskId: "a", mode: "watch" },
-			{ type: "minted", taskId: "a", url: URL_A },
+			{ type: "open", taskId: "a", mode: "watch", seq: 1 },
+			{ type: "minted", seq: 1, url: URL_A },
 		];
 		const toggled = run(
 			...live,
@@ -160,8 +165,8 @@ describe("viewer", () => {
 	it("reports a lost view with the reason and keeps the mode for Reconnect", () => {
 		expect(
 			run(
-				{ type: "open", taskId: "a", mode: "control" },
-				{ type: "minted", taskId: "a", url: URL_A },
+				{ type: "open", taskId: "a", mode: "control", seq: 1 },
+				{ type: "minted", seq: 1, url: URL_A },
 				{ type: "kernel", event: { type: "KERNEL_CONNECTION_FAILED", capabilities: [] } },
 			),
 		).toEqual({
@@ -173,22 +178,24 @@ describe("viewer", () => {
 		});
 		expect(
 			run(
-				{ type: "open", taskId: "a", mode: "watch" },
-				{ type: "mintFailed", taskId: "a", why: "This browser has closed." },
+				{ type: "open", taskId: "a", mode: "watch", seq: 1 },
+				{ type: "mintFailed", seq: 1, why: "This browser has closed." },
 			),
 		).toMatchObject({ kind: "lost", why: "This browser has closed." });
 	});
 
 	it("keeps full screen when the same task reopens and drops it for another task", () => {
 		const full: ViewerEvent[] = [
-			{ type: "open", taskId: "a", mode: "watch" },
+			{ type: "open", taskId: "a", mode: "watch", seq: 1 },
 			{ type: "full", full: true },
 		];
-		expect(run(...full, { type: "open", taskId: "a", mode: "watch" })).toMatchObject({ full: true });
-		expect(run(...full, { type: "open", taskId: "b", mode: "watch" })).toMatchObject({ full: false });
+		expect(run(...full, { type: "open", taskId: "a", mode: "watch", seq: 1 })).toMatchObject({ full: true });
+		expect(run(...full, { type: "open", taskId: "b", mode: "watch", seq: 1 })).toMatchObject({ full: false });
 		expect(run(...full, { type: "close" })).toEqual({ kind: "closed" });
 	});
 });
+
+const watching = (taskId: string) => ({ taskId, mode: "watch" as const });
 
 describe("nextOpen", () => {
 	it("pops a card when its browser opens or it starts waiting, closes a card that left, and keeps the rest", () => {
@@ -199,10 +206,22 @@ describe("nextOpen", () => {
 		expect(nextOpen([], [card("a", "working")], undefined)).toEqual({ taskId: "a" });
 		expect(nextOpen([card("a", "working")], [card("a", "waiting")], undefined)).toEqual({ taskId: "a" });
 		expect(nextOpen([card("a", "working")], [card("a", "working")], undefined)).toBe("keep");
-		expect(nextOpen([card("a", "waiting")], [card("a", "waiting")], "a")).toBe("keep");
-		expect(nextOpen([card("a", "working")], [], "a")).toBe("close");
-		expect(nextOpen([card("a", "working")], [card("a", "working"), card("b", "working")], "a")).toEqual({
-			taskId: "b",
-		});
+		expect(nextOpen([card("a", "waiting")], [card("a", "waiting")], watching("a"))).toBe("keep");
+		expect(nextOpen([card("a", "working")], [], watching("a"))).toBe("close");
+		expect(
+			nextOpen([card("a", "working")], [card("a", "working"), card("b", "working")], watching("a")),
+		).toEqual({ taskId: "b" });
+	});
+
+	it("closes a view whose browser closed, and never takes the view from the owner in control", () => {
+		expect(nextOpen([card("a", "working")], [card("a", "working", false)], watching("a"))).toBe("close");
+		const both = [card("a", "working"), card("b", "working")];
+		expect(nextOpen([card("a", "working")], both, { taskId: "a", mode: "control" })).toBe("keep");
+		expect(
+			nextOpen(both, [card("a", "working"), card("b", "waiting")], { taskId: "a", mode: "control" }),
+		).toBe("keep");
+		expect(
+			nextOpen(both, [card("a", "working", false), card("b", "working")], { taskId: "a", mode: "control" }),
+		).toBe("close");
 	});
 });

@@ -17,7 +17,8 @@ export async function sendJson<T = unknown>(
 		method,
 		headers,
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
-	});
+	}).catch(() => undefined);
+	if (response === undefined) return { ok: false, status: 0, error: "Network error", code: undefined };
 	if (response.ok) {
 		const parsed: T | undefined = await response.json().catch(() => undefined);
 		return { ok: true, status: response.status, body: parsed };

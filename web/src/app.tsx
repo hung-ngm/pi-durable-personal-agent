@@ -1,10 +1,11 @@
 import { Separator } from "@web/components/ui/separator";
 import { lazy, Suspense } from "react";
 import { ChatPage } from "./chat/page";
-import { chat } from "./chat/store";
+import { chatStatus } from "./chat/store";
 import { me } from "./lib/me";
 import { useRoute } from "./lib/router";
 import { useStore } from "./lib/store";
+import { ErrorBoundary } from "./shell/error-boundary";
 import { Header } from "./shell/header";
 import { SignInPage } from "./sign-in/page";
 
@@ -23,16 +24,18 @@ export function App() {
 
 function Shell() {
 	const route = useRoute();
-	const { status } = useStore(chat);
+	const status = useStore(chatStatus);
 	return (
 		<div className="mx-auto flex h-dvh w-full max-w-190 flex-col px-4">
 			<Header page={route.page} status={status} />
 			<Separator />
-			<Suspense>
-				{route.page === "memory" && <MemoryPage />}
-				{route.page === "vault" && <VaultPage key={route.setupId} setupId={route.setupId} />}
-				{route.page === "settings" && <SettingsPage />}
-			</Suspense>
+			<ErrorBoundary key={route.page}>
+				<Suspense>
+					{route.page === "memory" && <MemoryPage />}
+					{route.page === "vault" && <VaultPage key={route.setupId} setupId={route.setupId} />}
+					{route.page === "settings" && <SettingsPage />}
+				</Suspense>
+			</ErrorBoundary>
 			<ChatPage hidden={route.page !== "chat"} />
 		</div>
 	);
