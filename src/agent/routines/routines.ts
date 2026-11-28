@@ -1,3 +1,4 @@
+import type { SqliteExecutor } from "@earendil-works/chord/sqlite";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { compile, lit, num, obj, oneOf, type Schema, str, union } from "@earendil-works/pi-schema";
 import type { MissedRunRule, Routine, Timing } from "../../../shared/contracts";
@@ -6,6 +7,7 @@ import { latestRun, nextRun } from "./timing";
 
 export const MISSED_AFTER_MS = 5 * 60_000;
 export const PAUSE_AFTER_FAILURES_IN_A_ROW = 10;
+export const STALE_RUN_MS = 6 * 60 * 60_000;
 
 export type ClaimedRun = {
 	routineId: string;
@@ -64,6 +66,20 @@ export async function createRoutine(
 
 export async function listRoutines(db: Db): Promise<Routine[]> {
 	return (await db.all<RoutineRow>(`${SELECT_ROUTINE} ORDER BY created_at`)).map(toRoutine);
+}
+
+export async function resumeRoutine(db: Db, id: string, now: number): Promise<Routine | undefined> {
+	const row = await db.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ? AND status = 'paused'`, id);
+	if (row === undefined) return undefined;
+	const next = nextRun(toRoutine(row).timing, now) ?? null;
+	await db.run(
+		"UPDATE routines SET status = ?, next_run_at = ?, failures = 0 WHERE id = ? AND status = 'paused'",
+		next === null ? "done" : "active",
+		next,
+		id,
+	);
+	const resumed = await db.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ?`, id);
+	return resumed === undefined ? undefined : toRoutine(resumed);
 }
 
 export async function deleteRoutine(db: Db, id: string): Promise<boolean> {
@@ -138,38 +154,52 @@ export function claimRunsToStart(db: Db, now: number): Promise<ClaimedRun[]> {
 	});
 }
 
-export async function markStarted(db: Db, run: { routineId: string; scheduledAt: number }): Promise<void> {
+export async function markStarted(
+	db: Db,
+	run: { routineId: string; scheduledAt: number },
+	now: number,
+): Promise<void> {
 	await db.run(
-		"UPDATE routine_runs SET status = 'running' WHERE routine_id = ? AND scheduled_at = ? AND status = 'claimed'",
+		"UPDATE routine_runs SET status = 'running', started_at = ? WHERE routine_id = ? AND scheduled_at = ? AND status = 'claimed'",
+		now,
 		run.routineId,
 		run.scheduledAt,
 	);
 }
 
-export function recordOutcome(
-	db: Db,
-	run: { routineId: string; scheduledAt: number },
-	succeeded: boolean,
-	now: number,
-): Promise<void> {
+type RunKey = { routineId: string; scheduledAt: number };
+
+async function settle(tx: SqliteExecutor, run: RunKey, succeeded: boolean, now: number): Promise<void> {
+	const changed = await tx.runCounted(
+		"UPDATE routine_runs SET status = ?, ended_at = ? WHERE routine_id = ? AND scheduled_at = ? AND status IN ('claimed', 'running')",
+		succeeded ? "succeeded" : "failed",
+		now,
+		run.routineId,
+		run.scheduledAt,
+	);
+	if (changed === 0) return;
+	if (succeeded) {
+		await tx.run("UPDATE routines SET failures = 0 WHERE id = ?", run.routineId);
+		return;
+	}
+	await tx.run(
+		"UPDATE routines SET failures = failures + 1, status = CASE WHEN failures + 1 >= ? AND status = 'active' THEN 'paused' ELSE status END WHERE id = ?",
+		PAUSE_AFTER_FAILURES_IN_A_ROW,
+		run.routineId,
+	);
+}
+
+export function recordOutcome(db: Db, run: RunKey, succeeded: boolean, now: number): Promise<void> {
+	return db.transaction((tx) => settle(tx, run, succeeded, now));
+}
+
+export function failStaleRuns(db: Db, now: number): Promise<void> {
 	return db.transaction(async (tx) => {
-		const changed = await tx.runCounted(
-			"UPDATE routine_runs SET status = ?, ended_at = ? WHERE routine_id = ? AND scheduled_at = ? AND status IN ('claimed', 'running')",
-			succeeded ? "succeeded" : "failed",
-			now,
-			run.routineId,
-			run.scheduledAt,
+		const stale = await tx.all<RunKey>(
+			"SELECT routine_id AS routineId, scheduled_at AS scheduledAt FROM routine_runs WHERE status = 'running' AND started_at <= ?",
+			now - STALE_RUN_MS,
 		);
-		if (changed === 0) return;
-		if (succeeded) {
-			await tx.run("UPDATE routines SET failures = 0 WHERE id = ?", run.routineId);
-			return;
-		}
-		await tx.run(
-			"UPDATE routines SET failures = failures + 1, status = CASE WHEN failures + 1 >= ? AND status = 'active' THEN 'paused' ELSE status END WHERE id = ?",
-			PAUSE_AFTER_FAILURES_IN_A_ROW,
-			run.routineId,
-		);
+		for (const run of stale) await settle(tx, run, false, now);
 	});
 }
 

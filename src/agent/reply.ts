@@ -25,6 +25,7 @@ type ReplyState =
 			images?: BrowserImage[];
 			next: number;
 			attempt?: number;
+			answered?: boolean;
 	  };
 
 type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
@@ -49,6 +50,9 @@ export function replyTask(
 	media: ReplyMedia,
 ) {
 	const gapMs = 1000 / channel.limits.perChatPerSecond;
+	const settle = async ({ routine }: ReplyInput, succeeded: boolean) => {
+		if (routine !== undefined) await routineSettled(routine, succeeded);
+	};
 	return defineTask<ReplyInput, ReplyState, ReplyResult>({
 		name: `app.reply.${channel.id}`,
 		version: 2,
@@ -80,10 +84,10 @@ export function replyTask(
 				if (settled === undefined || !("value" in settled))
 					throw new Error("Woke without a settled submission");
 				const record = settled.value;
-				if (task.input.routine !== undefined)
-					await routineSettled(task.input.routine, record.status !== "unanswered");
+				const answered = record.status !== "unanswered";
 				const { chatId } = task.input;
-				if (chatId === null)
+				if (chatId === null) {
+					await settle(task.input, answered);
 					return runtime.commit(
 						() => ({
 							status: "terminal",
@@ -91,6 +95,7 @@ export function replyTask(
 						}),
 						context,
 					);
+				}
 				const text =
 					record.status === "unanswered"
 						? `I could not answer that (${record.reason}).`
@@ -107,16 +112,21 @@ export function replyTask(
 				await runtime.commit(
 					() => ({
 						status: "running",
-						checkpoint: { phase: "send", chatId, chunks, images, next: 0 },
+						checkpoint: { phase: "send", chatId, chunks, images, next: 0, answered },
 					}),
 					context,
 				);
 			},
 			send: async (task, runtime, context) => {
-				const { chatId, chunks, images = [], next, attempt = 0 } = task.state.checkpoint;
+				const { chatId, chunks, images = [], next, attempt = 0, answered = true } = task.state.checkpoint;
 				const steps = chunks.length + (images.length > 0 ? 1 : 0);
-				const done = (result: ReplyResult) =>
-					runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
+				const done = async (result: ReplyResult) => {
+					await settle(task.input, answered && result.delivery === "sent");
+					return runtime.commit(
+						() => ({ status: "terminal", outcome: { status: "completed", result } }),
+						context,
+					);
+				};
 				if (steps === 0) return done({ delivery: "sent" });
 				const effect = await effects.run(
 					{
@@ -140,7 +150,7 @@ export function replyTask(
 						if (next + 1 === steps) return done({ delivery: "sent" });
 						return runtime.sleepUntil(
 							runtime.now() + gapMs,
-							{ phase: "send", chatId, chunks, images, next: next + 1 },
+							{ phase: "send", chatId, chunks, images, next: next + 1, answered },
 							context,
 						);
 					}
@@ -149,7 +159,7 @@ export function replyTask(
 							return done({ delivery: "not_sent", detail: `rate limited ${attempt + 1} times` });
 						return runtime.sleepUntil(
 							runtime.now() + result.afterSeconds * 1000,
-							{ phase: "send", chatId, chunks, images, next, attempt: attempt + 1 },
+							{ phase: "send", chatId, chunks, images, next, attempt: attempt + 1, answered },
 							context,
 						);
 					case "rejected":
@@ -168,8 +178,10 @@ export function replyTask(
 				}
 			},
 		},
-		abort: (_task, runtime, context) =>
-			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+		abort: async (task, runtime, context) => {
+			await settle(task.input, false);
+			await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+		},
 	});
 }
 

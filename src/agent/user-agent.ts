@@ -69,6 +69,7 @@ import { questionAnsweredBy } from "./routines/questions";
 import {
 	claimRunsToStart,
 	conversationOf,
+	failStaleRuns,
 	keepFirstConversation,
 	listRoutines,
 	markStarted,
@@ -273,6 +274,7 @@ export class UserAgent extends DurableObject<Env> {
 	override async alarm(): Promise<void> {
 		await this.#arm({ beforeWork: true });
 		this.#harness.resume();
+		await failStaleRuns(this.#db, this.now());
 		await this.#startDueRuns();
 		await this.#arm();
 	}
@@ -376,7 +378,7 @@ export class UserAgent extends DurableObject<Env> {
 				chatId,
 				routine: { routineId: run.routineId, scheduledAt: run.scheduledAt },
 			});
-			await markStarted(this.#db, run);
+			await markStarted(this.#db, run, this.now());
 		}
 	}
 

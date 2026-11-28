@@ -270,6 +270,8 @@ describe("migration", () => {
 			const sql = state.storage.sql;
 			for (const table of [
 				"app_schema",
+				"routine_runs",
+				"routines",
 				"personal_info",
 				"profile_facts",
 				"workstreams",
@@ -298,7 +300,7 @@ describe("migration", () => {
 					.map((row) => row.name);
 			expect(tables()).not.toContain("profile");
 			expect(tables()).not.toContain("memory_proposals");
-			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 5 });
+			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 6 });
 			expect(sql.exec("SELECT text, updated_at FROM profile_facts").toArray()).toEqual([
 				{ text: "Drinks tea. Lives in Hanoi.", updated_at: 10 },
 			]);

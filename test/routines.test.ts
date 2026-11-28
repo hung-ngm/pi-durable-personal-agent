@@ -3,6 +3,8 @@ import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine, Timing } from "../shared/contracts";
 import { auditRows } from "../src/agent/audit";
+import { type RoutineRun, replyTask } from "../src/agent/reply";
+import { STALE_RUN_MS } from "../src/agent/routines/routines";
 import { latestRun, nextRun } from "../src/agent/routines/timing";
 
 import {
@@ -187,6 +189,82 @@ describe("routines", () => {
 			return { alarm: await state.storage.getAlarm(), now: instance.clock() };
 		});
 		expect(alarm).toBeGreaterThan(now);
+	});
+
+	it("resumes a paused routine from its next slot with no failures", async () => {
+		await schedule(hourly("skip"));
+		const [routine] = await routines();
+		const id = routine?.id ?? "";
+		await withDb(session.userId, (db) =>
+			db.run("UPDATE routines SET status = 'paused', failures = 10, next_run_at = 0 WHERE id = ?", id),
+		);
+		await travel(3 * HOUR);
+		const resumed = `Resumed ${crypto.randomUUID()}`;
+		await script(session.userId, [{ tool: "resume_routine", args: { id } }, resumed]);
+		await webhook(update(OWNER_TG, { text: "resume it" }));
+		await until(() => telegram.sent().includes(resumed));
+		const [after] = await routines();
+		expect([after?.status, after?.failures]).toEqual(["active", 0]);
+		expect(after?.nextRunAt).toBeGreaterThan(await clock());
+	});
+
+	it("counts a run whose reply Telegram rejects as a failure", async () => {
+		const at = new Date((await clock()) + MINUTE).toISOString();
+		await schedule(
+			{ title: "Blocked", instruction: "Say hello.", timing: { kind: "once", at } },
+			"Blocked reply.",
+		);
+		const blocked = {
+			status: 403,
+			body: { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" },
+		};
+		telegram.respond("sendMessage", blocked);
+		await travel(MINUTE + 1_000);
+		await runDurableObjectAlarm(owner());
+		await eventually(async () => (await routines())[0]?.failures === 1, 4_000);
+	});
+
+	it("settles an aborted routine reply as failed", async () => {
+		const settled: [RoutineRun, boolean][] = [];
+		const media = { find: async () => [], load: async () => null };
+		const task = replyTask(
+			{ limits: { perChatPerSecond: 1 } } as never,
+			{} as never,
+			async (run, succeeded) => {
+				settled.push([run, succeeded]);
+			},
+			(text) => text,
+			media,
+		);
+		const commits: unknown[] = [];
+		const runtime = { commit: async (step: () => unknown) => commits.push(step()) };
+		const routine = { routineId: "r1", scheduledAt: 1 };
+		await task.definition.abort(
+			{ id: "t1", input: { requestId: "r1", content: "", chatId: null, routine } } as never,
+			runtime as never,
+			undefined as never,
+		);
+		expect(settled).toEqual([[routine, false]]);
+		expect(commits).toEqual([{ status: "terminal", outcome: { status: "aborted" } }]);
+	});
+
+	it("fails a run stuck running past STALE_RUN_MS and pauses on the tenth failure", async () => {
+		await schedule(hourly("skip"), { hangUntilAborted: true });
+		const [routine] = await routines();
+		const status = () =>
+			withDb(session.userId, (db) =>
+				db.get<{ status: string }>("SELECT status FROM routine_runs WHERE routine_id = ?", routine?.id ?? ""),
+			);
+		await travel(HOUR + MINUTE);
+		await runDurableObjectAlarm(owner());
+		await eventually(async () => (await status())?.status === "running");
+		await withDb(session.userId, (db) =>
+			db.run("UPDATE routines SET failures = 9 WHERE id = ?", routine?.id ?? ""),
+		);
+		await travel(STALE_RUN_MS);
+		await runDurableObjectAlarm(owner());
+		expect((await status())?.status).toBe("failed");
+		expect((await routines()).map((r) => [r.status, r.failures])).toEqual([["paused", 10]]);
 	});
 });
 

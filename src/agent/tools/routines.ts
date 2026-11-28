@@ -1,7 +1,7 @@
 import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Routine, Timing } from "../../../shared/contracts";
 import type { AgentDeps } from "../harness";
-import { createRoutine, deleteRoutine, listRoutines } from "../routines/routines";
+import { createRoutine, deleteRoutine, listRoutines, resumeRoutine } from "../routines/routines";
 import { validTimeZone } from "../routines/timing";
 import { appTool } from "./manifest";
 import { text } from "./result";
@@ -115,6 +115,21 @@ export function routineTools(deps: AgentDeps) {
 				const deleted = await deleteRoutine(deps.db, id);
 				await deps.routinesChanged();
 				return deleted ? text(`Deleted ${id}.`) : text(`There is no routine ${id}.`, true);
+			},
+		}),
+		appTool({
+			name: "resume_routine",
+			modes: ["chat"],
+			risk: "audit",
+			description:
+				"Resume a routine that paused after failing ten runs in a row. It clears the failure count and runs from its next slot.",
+			parameters: obj({ id: str() }),
+			async execute({ id }) {
+				const routine = await resumeRoutine(deps.db, id, deps.now());
+				await deps.routinesChanged();
+				return routine === undefined
+					? text(`There is no paused routine ${id}.`, true)
+					: text(`Resumed. ${describeRoutine(routine)}`);
 			},
 		}),
 	];

@@ -191,7 +191,12 @@ CREATE TABLE browser_images (
 CREATE INDEX browser_images_task ON browser_images (task_id);
 `;
 
-const MIGRATIONS = [INITIAL_TABLES, MEMORY_SLOTS, APPROVALS_AND_AUDIT, VAULT, BROWSER];
+const RUN_STARTED_AT = `
+ALTER TABLE routine_runs ADD COLUMN started_at INTEGER;
+UPDATE routine_runs SET started_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000 WHERE status = 'running';
+`;
+
+const MIGRATIONS = [INITIAL_TABLES, MEMORY_SLOTS, APPROVALS_AND_AUDIT, VAULT, BROWSER, RUN_STARTED_AT];
 
 export async function openDb(
 	storage: ConstructorParameters<typeof DurableObjectSqliteDatabase>[0],
