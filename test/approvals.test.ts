@@ -311,14 +311,22 @@ describe("audited sends", () => {
 		};
 		telegram.respond("sendMessage", ...Array.from({ length: 30 }, () => busy));
 		await say("hello");
-		const tries = () => telegram.calls.filter((call) => call.body.text === "Never through.").length;
-		await until(() => tries() > 0);
-		await pause(3000);
-		expect(tries()).toBe(6);
+		const reply = await eventually(async () => {
+			const task = await withDb(session.userId, (db) =>
+				db.get<{ status: string; record: string }>(
+					"SELECT status, record FROM pi_tasks WHERE kind = json_quote('app.reply.telegram')",
+				),
+			);
+			return task?.status === "terminal" && task;
+		});
+		expect(JSON.parse(reply.record)).toMatchObject({
+			state: { outcome: { result: { delivery: "not_sent", detail: "rate limited 6 times" } } },
+		});
+		expect(telegram.calls.filter((call) => call.body.text === "Never through.")).toHaveLength(6);
 		const rows = (await audit()).filter((row) => row.key.startsWith("reply:"));
 		expect(rows).toHaveLength(6);
 		expect(rows.every((row) => row.status === "failed")).toBe(true);
-	}, 20_000);
+	});
 
 	it("audits the approval request and the edit that closes it", async () => {
 		await script(session.userId, [echo("hi"), "Done."]);
