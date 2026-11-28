@@ -96,7 +96,7 @@ function AddSecret({ onSaved }: { onSaved: () => Promise<void> }) {
 }
 
 export function VaultPage({ setupId }: { setupId: string | null }) {
-	const [items, vault] = useQuery<VaultItem[]>("/api/vault");
+	const [items, vault] = useQuery<VaultItem[]>("/api/vault/items");
 	const [error, setError] = useState<string>();
 
 	const remove = async (name: string) => {

@@ -122,12 +122,35 @@ describe("profile", () => {
 	});
 
 	it("edits facts from the page", async () => {
-		const added = await write("POST", "/api/memory/profile", { text: "Prefers mornings." });
+		const added = await write(
+			"POST",
+			"/api/memory/facts",
+			{ text: "Prefers mornings." },
+			{ "Idempotency-Key": "k-1" },
+		);
+		expect(added.status).toBe(201);
 		const { id } = (await added.json()) as { id: string };
-		expect((await write("PUT", `/api/memory/profile/${id}`, { text: "Prefers evenings." })).status).toBe(200);
+		expect((await write("PUT", `/api/memory/facts/${id}`, { text: "Prefers evenings." })).status).toBe(200);
 		expect((await memory()).profile.map((fact) => fact.text)).toEqual(["Prefers evenings."]);
-		expect((await write("DELETE", `/api/memory/profile/${id}`, {})).status).toBe(200);
-		expect((await write("DELETE", `/api/memory/profile/${id}`, {})).status).toBe(404);
+		expect((await write("DELETE", `/api/memory/facts/${id}`, undefined)).status).toBe(204);
+		const gone = await write("DELETE", `/api/memory/facts/${id}`, undefined);
+		expect([gone.status, await gone.json()]).toEqual([404, { error: "Not found" }]);
+	});
+
+	it("adds one fact for a retried POST with the same Idempotency-Key", async () => {
+		const add = (key: string) =>
+			write("POST", "/api/memory/facts", { text: "Walks at dawn." }, { "Idempotency-Key": key });
+		const [first, retry] = [await add("retry-1"), await add("retry-1")];
+		expect([first.status, retry.status]).toEqual([201, 201]);
+		expect(await retry.json()).toEqual(await first.json());
+		expect((await memory()).profile.filter((fact) => fact.text === "Walks at dawn.")).toHaveLength(1);
+		await add("retry-2");
+		expect((await memory()).profile.filter((fact) => fact.text === "Walks at dawn.")).toHaveLength(2);
+		const unkeyed = await write("POST", "/api/memory/facts", { text: "Walks at dawn." });
+		expect([unkeyed.status, await unkeyed.json()]).toEqual([
+			400,
+			{ error: "Idempotency-Key: expected 1 to 64 letters, digits or dashes" },
+		]);
 	});
 });
 
@@ -135,18 +158,18 @@ describe("memory routes", () => {
 	it("refuses a cross-origin write and a write with no session", async () => {
 		const crossOrigin = await write(
 			"POST",
-			"/api/memory/profile",
+			"/api/memory/facts",
 			{ text: "x" },
-			{ Origin: "https://evil.test" },
+			{ Origin: "https://evil.test", "Idempotency-Key": "x" },
 		);
 		expect(crossOrigin.status).toBe(403);
-		const anonymous = await SELF.fetch(`${ORIGIN}/api/memory/profile`, {
+		const anonymous = await SELF.fetch(`${ORIGIN}/api/memory/facts`, {
 			method: "POST",
-			headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+			headers: { Origin: ORIGIN, "Content-Type": "application/json", "Idempotency-Key": "x" },
 			body: JSON.stringify({ text: "x" }),
 		});
 		expect(anonymous.status).toBe(401);
-		expect((await memory()).profile).toEqual([]);
+		expect((await memory()).profile.map((fact) => fact.text)).not.toContain("x");
 	});
 
 	it("returns 409 for a stale workstream revision", async () => {
@@ -159,14 +182,14 @@ describe("memory routes", () => {
 			sources: [],
 		};
 		const path = "/api/memory/workstreams/garden";
-		expect((await write("PUT", path, { expectedRevision: 0, content, operationId: "op-1" })).status).toBe(
-			200,
-		);
-		expect((await write("PUT", path, { expectedRevision: 0, content, operationId: "op-2" })).status).toBe(
-			409,
-		);
-		expect((await write("DELETE", path, { expectedRevision: 0, operationId: "op-3" })).status).toBe(409);
-		expect((await write("DELETE", path, { expectedRevision: 1, operationId: "op-4" })).status).toBe(200);
+		const save = (key: string) =>
+			write("PUT", path, { expectedRevision: 0, content }, { "Idempotency-Key": key }).then((r) => r.status);
+		expect(await save("op-1")).toBe(200);
+		expect(await save("op-1")).toBe(200);
+		expect(await save("op-2")).toBe(409);
+		expect((await write("DELETE", `${path}?expectedRevision=0`, undefined)).status).toBe(409);
+		expect((await write("DELETE", path, undefined)).status).toBe(400);
+		expect((await write("DELETE", `${path}?expectedRevision=1`, undefined)).status).toBe(204);
 	});
 });
 

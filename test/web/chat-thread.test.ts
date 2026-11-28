@@ -223,7 +223,7 @@ describe("markdown", () => {
 
 	it("makes links only for http, https and artifact paths", () => {
 		expect(safeHref("https://example.com")?.url).toBe("https://example.com/");
-		expect(safeHref("/artifacts/iabc123")?.url).toBe("/artifacts/iabc123");
+		expect(safeHref("/artifacts/iabc123")?.url).toBe("/api/artifacts/iabc123");
 		for (const raw of ["javascript:alert(1)", "/artifacts/../api/me", "/api/me", "ftp://x", "mailto:a@b.c"])
 			expect(safeHref(raw)).toBeNull();
 		expect(parse("![shot](/artifacts/iabc123)")).toEqual([
@@ -267,7 +267,7 @@ describe("markdown", () => {
 		for (const [, , attributes = ""] of tags) {
 			expect(attributes).not.toMatch(/\son/i);
 			for (const [, url] of attributes.matchAll(/(?:href|src)="([^"]*)"/g))
-				expect(url).toMatch(/^(https?:\/\/|\/artifacts\/)/);
+				expect(url).toMatch(/^(https?:\/\/|\/api\/artifacts\/)/);
 		}
 		expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
 	});

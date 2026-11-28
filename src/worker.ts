@@ -1,9 +1,9 @@
-import type { Me } from "../shared/contracts";
+import type { ApiError, LinkCode, Me } from "../shared/contracts";
 import { IMAGE_ID } from "./agent/browser/images";
 import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
 import { parsePersonalInfo } from "./agent/memory/personal-info";
-import { parseFact } from "./agent/memory/profile";
+import { type FactResult, parseFact } from "./agent/memory/profile";
 import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/workstreams";
 import type { UserAgent } from "./agent/user-agent";
 import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
@@ -23,7 +23,14 @@ import { googleClient } from "./integrations/google";
 export { UserAgent } from "./agent/user-agent";
 export { Sandbox } from "./sandbox/sandbox-do";
 
-const unauthorized = () => new Response("Unauthorized", { status: 401 });
+type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 409 | 503;
+
+function errorResponse(status: ErrorStatus, error: string, headers: HeadersInit = {}): Response {
+	return Response.json({ error } satisfies ApiError, { status, headers });
+}
+
+const notFound = () => errorResponse(404, "Not found");
+const noContent = () => new Response(null, { status: 204 });
 
 function crossOrigin(request: Request, url: URL): boolean {
 	const writes = request.method !== "GET" && request.method !== "HEAD";
@@ -39,8 +46,6 @@ async function forOwner(request: Request, env: Env): Promise<boolean> {
 	return typeof body === "object" && body !== null && "email" in body && isOwnerEmail(env, body.email);
 }
 
-const OPERATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-
 async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
 	const value: unknown = await request.json().catch(() => null);
 	return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -49,103 +54,129 @@ async function readJsonObject(request: Request): Promise<Record<string, unknown>
 }
 
 function badRequest(result: Parsed<unknown> & { ok: false }): Response {
-	return Response.json({ error: result.error }, { status: 400 });
+	return errorResponse(400, result.error);
 }
 
-async function writeMemory(
-	request: Request,
-	path: string,
-	agent: DurableObjectStub<UserAgent>,
-): Promise<Response> {
-	const method = request.method;
-	if (path === "/api/memory/personal-info" && method === "PUT") {
+function idempotencyKey(request: Request): string | null {
+	const key = request.headers.get("Idempotency-Key");
+	return key !== null && /^[A-Za-z0-9-]{1,64}$/.test(key) ? key : null;
+}
+
+const missingKey = () => errorResponse(400, "Idempotency-Key: expected 1 to 64 letters, digits or dashes");
+
+function factResponse(result: FactResult, status: 200 | 201): Response {
+	if (result.kind === "saved") return Response.json(result.fact, { status });
+	return errorResponse(result.kind === "missing" ? 404 : 409, result.message);
+}
+
+type Context = {
+	request: Request;
+	env: Env;
+	url: URL;
+	id: string;
+	owner: { userId: string; email: string };
+	agent: DurableObjectStub<UserAgent>;
+};
+
+type Route = { method: string; pattern: URLPattern; handle: (context: Context) => Promise<Response> };
+
+const route = (method: string, pathname: string, handle: Route["handle"]): Route => ({
+	method,
+	pattern: new URLPattern({ pathname }),
+	handle,
+});
+
+const ID = "([A-Za-z0-9\\-]{1,64})";
+
+const ROUTES: Route[] = [
+	route("GET", "/api/me", async ({ env, owner }) =>
+		Response.json({ email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) } satisfies Me),
+	),
+	route("GET", "/api/google", async ({ env, owner }) =>
+		Response.json(await googleClient(env, owner.userId).link()),
+	),
+	route("POST", "/api/telegram/link-codes", async ({ env, owner }) => {
+		const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
+		const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
+		const link: LinkCode = { code, expiresAt, username, url: `https://t.me/${username}?start=${code}` };
+		return Response.json(link, { status: 201 });
+	}),
+	route("GET", "/api/memory", async ({ agent }) => {
+		const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
+		return Response.json({ ...memory, routines });
+	}),
+	route("PUT", "/api/memory/personal-info", async ({ request, agent }) => {
 		const info = parsePersonalInfo(await readJsonObject(request));
 		return info.ok ? Response.json(await agent.setPersonalInfo(info.value)) : badRequest(info);
-	}
-	const factId = /^\/api\/memory\/profile\/([A-Za-z0-9-]{1,64})$/.exec(path)?.[1];
-	if (factId !== undefined && method === "DELETE")
-		return (await agent.forgetFact(factId))
-			? Response.json({ forgotten: true })
-			: new Response("Not found", { status: 404 });
-	if ((path === "/api/memory/profile" && method === "POST") || (factId !== undefined && method === "PUT")) {
+	}),
+	route("POST", "/api/memory/facts", async ({ request, agent }) => {
+		const key = idempotencyKey(request);
+		if (key === null) return missingKey();
 		const text = parseFact(await readJsonObject(request));
-		if (!text.ok) return badRequest(text);
-		const result =
-			factId === undefined ? await agent.addFact(text.value) : await agent.replaceFact(factId, text.value);
-		if (result.kind === "saved") return Response.json(result.fact);
-		return Response.json({ error: result.message }, { status: result.kind === "missing" ? 404 : 409 });
-	}
-	const workstream = /^\/api\/memory\/workstreams\/([a-z0-9-]{1,80})$/.exec(path)?.[1];
-	if (workstream !== undefined && (method === "PUT" || method === "DELETE")) {
-		const { operationId, ...fields } = await readJsonObject(request);
-		if (typeof operationId !== "string" || !OPERATION_ID_PATTERN.test(operationId))
-			return Response.json(
-				{ error: "operationId: expected 1 to 64 letters, digits or dashes" },
-				{ status: 400 },
-			);
-		if (method === "PUT") {
-			const input = parseWorkstreamSave({ ...fields, id: workstream });
-			if (!input.ok) return badRequest(input);
-			const saved = await agent.saveWorkstream(input.value, operationId);
-			return saved.ok ? Response.json(saved.record) : Response.json({ error: saved.error }, { status: 409 });
-		}
-		const input = parseWorkstreamForget({ ...fields, id: workstream });
+		return text.ok ? factResponse(await agent.addFact(text.value, key), 201) : badRequest(text);
+	}),
+	route("PUT", `/api/memory/facts/:id${ID}`, async ({ request, agent, id }) => {
+		const text = parseFact(await readJsonObject(request));
+		return text.ok ? factResponse(await agent.replaceFact(id, text.value), 200) : badRequest(text);
+	}),
+	route("DELETE", `/api/memory/facts/:id${ID}`, async ({ agent, id }) =>
+		(await agent.forgetFact(id)) ? noContent() : notFound(),
+	),
+	route("PUT", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ request, agent, id }) => {
+		const key = idempotencyKey(request);
+		if (key === null) return missingKey();
+		const input = parseWorkstreamSave({ ...(await readJsonObject(request)), id: id });
 		if (!input.ok) return badRequest(input);
-		const forgotten = await agent.forgetWorkstream(input.value, operationId);
-		return forgotten.ok
-			? Response.json({ forgotten: true })
-			: Response.json({ error: forgotten.error }, { status: 409 });
-	}
-	return new Response("Not found", { status: 404 });
-}
-
-async function vault(request: Request, path: string, agent: DurableObjectStub<UserAgent>): Promise<Response> {
-	const method = request.method;
-	if (path === "/api/vault" && method === "GET") return Response.json(await agent.vaultItems());
-	if (path === "/api/vault/items" && method === "POST") {
+		const saved = await agent.saveWorkstream(input.value, key);
+		return saved.ok ? Response.json(saved.record) : errorResponse(409, saved.error);
+	}),
+	route("DELETE", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ url, agent, id }) => {
+		const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? Number.NaN);
+		const input = parseWorkstreamForget({ id: id, expectedRevision });
+		if (!input.ok) return badRequest(input);
+		const forgotten = await agent.forgetWorkstream(input.value);
+		return forgotten.ok ? noContent() : errorResponse(409, forgotten.error);
+	}),
+	route("GET", "/api/vault/items", async ({ agent }) => Response.json(await agent.vaultItems())),
+	route("POST", "/api/vault/items", async ({ request, agent }) => {
 		const input = parseAddVaultItem(await readJsonObject(request));
 		if (!input.ok) return badRequest(input);
 		const added = await agent.addVaultItem(input.value);
-		if (!added.ok) return Response.json({ error: added.error }, { status: added.status });
+		if (!added.ok) return errorResponse(added.status, added.error);
 		return Response.json(added.item, { status: added.created ? 201 : 200 });
-	}
-	const [, setupId, dismiss] = /^\/api\/vault\/setups\/([A-Za-z0-9-]{1,64})(\/dismiss)?$/.exec(path) ?? [];
-	if (setupId !== undefined && dismiss === undefined && method === "GET") {
-		const setup = await agent.vaultSetup(setupId);
-		return setup === undefined ? new Response("Not found", { status: 404 }) : Response.json(setup);
-	}
-	if (setupId !== undefined && dismiss !== undefined && method === "POST")
-		return new Response(null, { status: (await agent.dismissVaultSetup(setupId)) ? 204 : 404 });
-	const name = /^\/api\/vault\/items\/([^/]+)$/.exec(path)?.[1];
-	if (name !== undefined && NAME_PATTERN.test(name) && method === "DELETE")
-		return (await agent.deleteVaultItem(name))
-			? new Response(null, { status: 204 })
-			: new Response("Not found", { status: 404 });
-	return new Response("Not found", { status: 404 });
-}
-
-const TASK_ID_PATTERN = /^[A-Za-z0-9-]{1,100}$/;
-
-async function browser(
-	request: Request,
-	path: string,
-	agent: DurableObjectStub<UserAgent>,
-): Promise<Response> {
-	if (request.method !== "POST") return new Response("Not found", { status: 404 });
-	const { taskId } = await readJsonObject(request);
-	if (typeof taskId !== "string" || !TASK_ID_PATTERN.test(taskId))
-		return Response.json({ error: "taskId: expected a browser task id" }, { status: 400 });
-	if (path === "/api/browser/live-view") {
-		const minted = await agent.browserLiveView(taskId);
-		return "url" in minted ? Response.json(minted) : Response.json(minted, { status: 409 });
-	}
-	if (path === "/api/browser/stop")
-		return new Response(null, { status: (await agent.stopBrowserTask(taskId)) ? 204 : 404 });
-	return new Response("Not found", { status: 404 });
-}
+	}),
+	route("DELETE", "/api/vault/items/:id", async ({ agent, id }) =>
+		NAME_PATTERN.test(id) && (await agent.deleteVaultItem(id)) ? noContent() : notFound(),
+	),
+	route("GET", `/api/vault/setups/:id${ID}`, async ({ agent, id }) => {
+		const setup = await agent.vaultSetup(id);
+		return setup === undefined ? notFound() : Response.json(setup);
+	}),
+	route("POST", `/api/vault/setups/:id${ID}/dismiss`, async ({ agent, id }) =>
+		(await agent.dismissVaultSetup(id)) ? noContent() : notFound(),
+	),
+	route("POST", "/api/browser/tasks/:id([A-Za-z0-9\\-]{1,100})/live-view", async ({ agent, id }) => {
+		const minted = await agent.browserLiveView(id);
+		return "url" in minted ? Response.json(minted) : errorResponse(409, minted.error);
+	}),
+	route("POST", "/api/browser/tasks/:id([A-Za-z0-9\\-]{1,100})/stop", async ({ agent, id }) =>
+		(await agent.stopBrowserTask(id)) ? noContent() : notFound(),
+	),
+	route("GET", "/api/artifacts/:id", ({ env, owner, id }) => artifactImage(env, owner.userId, id)),
+	route("GET", "/api/chat/entries", async ({ url, agent }) => {
+		const query = parseEntryQuery(url.searchParams);
+		if (query === null)
+			return errorResponse(
+				400,
+				"expected order=descending&max=<id>, or order=ascending&min=<id>&max=<id> with min <= max",
+			);
+		return new Response(await agent.entries(query), { headers: { "Content-Type": "application/json" } });
+	}),
+	route("GET", "/api/chat", ({ request, agent }) => agent.fetch(request)),
+];
 
 async function telegramWebhook(request: Request, env: Env): Promise<Response> {
-	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return unauthorized();
+	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return errorResponse(401, "Unauthorized");
 	const body: unknown = await request.json().catch(() => null);
 	const telegram = telegramClient(env.TELEGRAM_BOT_TOKEN);
 	const tap = parseTap(body);
@@ -207,7 +238,7 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 async function artifactImage(env: Env, userId: string, id: string): Promise<Response> {
 	const image = IMAGE_ID.test(id) ? await env.USER_AGENT.getByName(userId).browserImage(id) : null;
 	const object = image === null ? null : await env.FILES.get(image.key);
-	if (image === null || object === null) return new Response("Not found", { status: 404 });
+	if (image === null || object === null) return notFound();
 	return new Response(object.body, {
 		headers: {
 			"Content-Type": image.mediaType,
@@ -224,55 +255,31 @@ export default {
 		if (url.pathname === "/health") return Response.json({ ok: true });
 		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
 			return telegramWebhook(request, env);
-		if (crossOrigin(request, url)) return new Response("Forbidden", { status: 403 });
+		if (crossOrigin(request, url)) return errorResponse(403, "Forbidden");
 		if (url.pathname.startsWith("/api/auth/")) {
-			if (!AUTH_ROUTES.has(url.pathname)) return new Response("Not found", { status: 404 });
+			if (!AUTH_ROUTES.has(url.pathname)) return notFound();
 			if (url.pathname === "/api/auth/email-otp/send-verification-otp" && !(await forOwner(request, env)))
 				return Response.json({ success: true });
 			return getAuth(env).handler(request);
 		}
 
 		const owner = await sessionOwner(env, request);
-		if (owner === null) return unauthorized();
-		const artifact = /^\/artifacts\/([^/]+)$/.exec(url.pathname)?.[1];
-		if (artifact !== undefined && request.method === "GET") return artifactImage(env, owner.userId, artifact);
-		if (url.pathname === "/api/me") {
-			const me: Me = { email: owner.email, telegramLinked: await isLinked(env.DB, owner.userId) };
-			return Response.json(me);
-		}
-		if (url.pathname === "/api/google" && request.method === "GET")
-			return Response.json(await googleClient(env, owner.userId).link());
-		if (url.pathname === "/api/telegram/link-code" && request.method === "POST") {
-			const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
-			const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
-			return Response.json({ code, expiresAt, username, url: `https://t.me/${username}?start=${code}` });
-		}
-		if (url.pathname === "/api/memory" && request.method === "GET") {
-			const agent = env.USER_AGENT.getByName(owner.userId);
-			const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
-			return Response.json({ ...memory, routines });
-		}
-		if (url.pathname.startsWith("/api/memory/"))
-			return writeMemory(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/"))
-			return vault(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		if (url.pathname === "/api/browser" || url.pathname.startsWith("/api/browser/"))
-			return browser(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		if (url.pathname === "/api/chat/entries" && request.method === "GET") {
-			const query = parseEntryQuery(url.searchParams);
-			if (query === null)
-				return Response.json(
-					{
-						error: "expected order=descending&max=<id>, or order=ascending&min=<id>&max=<id> with min <= max",
-					},
-					{ status: 400 },
-				);
-			return new Response(await env.USER_AGENT.getByName(owner.userId).entries(query), {
-				headers: { "Content-Type": "application/json" },
+		if (owner === null) return errorResponse(401, "Unauthorized");
+		const matches = ROUTES.filter((candidate) => candidate.pattern.test({ pathname: url.pathname }));
+		if (matches.length === 0) return notFound();
+		const found = matches.find((candidate) => candidate.method === request.method);
+		if (found === undefined)
+			return errorResponse(405, `${request.method} is not allowed here`, {
+				Allow: matches.map((candidate) => candidate.method).join(", "),
 			});
-		}
-		if (url.pathname === "/api/chat") return env.USER_AGENT.getByName(owner.userId).fetch(request);
-		return new Response("Not found", { status: 404 });
+		return found.handle({
+			request,
+			env,
+			url,
+			id: found.pattern.exec({ pathname: url.pathname })?.pathname.groups.id ?? "",
+			owner,
+			agent: env.USER_AGENT.getByName(owner.userId),
+		});
 	},
 	async scheduled(_controller, env) {
 		const email = ownerEmail(env);

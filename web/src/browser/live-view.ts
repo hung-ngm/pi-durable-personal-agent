@@ -10,7 +10,7 @@ let shell: HTMLDivElement | null = null;
 
 export async function openViewer(taskId: string, mode: Mode): Promise<void> {
 	dispatch({ type: "open", taskId, mode });
-	const reply = await sendJson<{ url?: string }>("POST", "/api/browser/live-view", { taskId });
+	const reply = await sendJson<{ url?: string }>("POST", `/api/browser/tasks/${taskId}/live-view`);
 	const url = reply.ok ? reply.body?.url : undefined;
 	if (url === undefined)
 		dispatch({

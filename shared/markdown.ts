@@ -14,7 +14,8 @@ export class Href {
 	}
 
 	static parse(raw: string): Href | null {
-		if (ARTIFACT_PATH.test(raw)) return new Href(raw);
+		const artifact = ARTIFACT_PATH.exec(raw)?.[1];
+		if (artifact !== undefined) return new Href(artifactUrl(artifact));
 		let url: URL;
 		try {
 			url = new URL(raw);
@@ -24,6 +25,8 @@ export class Href {
 		return url.protocol === "https:" || url.protocol === "http:" ? new Href(url.href) : null;
 	}
 }
+
+export const artifactUrl = (id: string) => `/api/artifacts/${id}`;
 
 export function safeHref(raw: string): Href | null {
 	return Href.parse(raw);

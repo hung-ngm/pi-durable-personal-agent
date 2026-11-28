@@ -213,7 +213,7 @@ describe("vault routes", () => {
 	it("lists items without values, and adds and deletes one", async () => {
 		const added = await post("/api/vault/items", note("example-key"), authed());
 		expect(added.status).toBe(201);
-		const listed = await SELF.fetch(`${ORIGIN}/api/vault`, { headers: authed() });
+		const listed = await SELF.fetch(`${ORIGIN}/api/vault/items`, { headers: authed() });
 		const text = await listed.text();
 		expect(JSON.parse(text).map((item: { name: string }) => item.name)).toEqual(["example-key", "github"]);
 		expect(leaks(text)).toEqual([]);

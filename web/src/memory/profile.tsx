@@ -24,7 +24,7 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 					<Button
 						size="sm"
 						variant="ghost"
-						onClick={async () => onChanged(await sendJson("DELETE", `/api/memory/profile/${fact.id}`))}
+						onClick={async () => onChanged(await sendJson("DELETE", `/api/memory/facts/${fact.id}`))}
 					>
 						Delete
 					</Button>
@@ -32,7 +32,7 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 			</Item>
 		);
 	const save = async () => {
-		const reply = await sendJson("PUT", `/api/memory/profile/${fact.id}`, { text });
+		const reply = await sendJson("PUT", `/api/memory/facts/${fact.id}`, { text });
 		if (reply.ok) setText(undefined);
 		onChanged(reply);
 	};
@@ -60,7 +60,7 @@ function AddFact({ onAdded }: { onAdded: Done }) {
 	const id = useId();
 	const [text, setText] = useState("");
 	const add = async () => {
-		const reply = await sendJson("POST", "/api/memory/profile", { text });
+		const reply = await sendJson("POST", "/api/memory/facts", { text }, crypto.randomUUID());
 		if (reply.ok) setText("");
 		onAdded(reply);
 	};

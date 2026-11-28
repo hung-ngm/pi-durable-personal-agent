@@ -148,7 +148,7 @@ export function webhook(body: unknown, secret: string | null = TEST_BINDINGS.TEL
 }
 
 export async function linkTelegram(session: Session, telegramUserId: number): Promise<void> {
-	const response = await post("/api/telegram/link-code", {}, { Cookie: session.cookie });
+	const response = await post("/api/telegram/link-codes", {}, { Cookie: session.cookie });
 	const { code } = (await response.json()) as { code: string };
 	await webhook(update(telegramUserId, { text: `/start ${code}` }));
 }

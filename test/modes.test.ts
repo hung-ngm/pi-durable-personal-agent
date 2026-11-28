@@ -46,7 +46,11 @@ beforeAll(async () => {
 			countryCode: null,
 		}),
 	});
-	await post("/api/memory/profile", { text: "Drinks tea." }, { Cookie: session.cookie });
+	await post(
+		"/api/memory/facts",
+		{ text: "Drinks tea." },
+		{ Cookie: session.cookie, "Idempotency-Key": "tea" },
+	);
 });
 
 afterAll(() => telegram.restore());

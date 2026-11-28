@@ -1,6 +1,6 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@web/components/ui/table";
 import type { ReactNode } from "react";
-import { type Block, closeOpen, type Inline, parse } from "../../../shared/markdown";
+import { artifactUrl, type Block, closeOpen, type Inline, parse } from "../../../shared/markdown";
 
 export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
 	return (
@@ -133,12 +133,12 @@ function inline(node: Inline, key: number): ReactNode {
 				<a
 					key={key}
 					className="my-2 block"
-					href={`/artifacts/${node.artifact}`}
+					href={artifactUrl(node.artifact)}
 					target="_blank"
 					rel="noreferrer"
 				>
 					<img
-						src={`/artifacts/${node.artifact}`}
+						src={artifactUrl(node.artifact)}
 						alt={node.alt}
 						loading="lazy"
 						className="block max-h-96 max-w-full rounded-md"

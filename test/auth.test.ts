@@ -69,7 +69,7 @@ describe("sign-in", () => {
 
 	it("refuses requests without a session", async () => {
 		expect((await SELF.fetch(`${ORIGIN}/api/me`)).status).toBe(401);
-		expect((await post("/api/telegram/link-code", {})).status).toBe(401);
+		expect((await post("/api/telegram/link-codes", {})).status).toBe(401);
 	});
 
 	it("serves only the sign-in routes of Better Auth", async () => {
@@ -85,11 +85,18 @@ it("refuses every write and socket upgrade from another origin or none", async (
 	const session = await signIn();
 	const requests: [string, string][] = [
 		["POST", "/api/auth/email-otp/send-verification-otp"],
-		["POST", "/api/telegram/link-code"],
+		["POST", "/api/telegram/link-codes"],
 		["PUT", "/api/memory/personal-info"],
-		["POST", "/api/memory/profile"],
+		["POST", "/api/memory/facts"],
+		["PUT", "/api/memory/facts/abc"],
+		["DELETE", "/api/memory/facts/abc"],
+		["PUT", "/api/memory/workstreams/garden"],
+		["DELETE", "/api/memory/workstreams/garden"],
 		["POST", "/api/vault/items"],
-		["POST", "/api/browser/stop"],
+		["DELETE", "/api/vault/items/github"],
+		["POST", "/api/vault/setups/abc/dismiss"],
+		["POST", "/api/browser/tasks/abc/live-view"],
+		["POST", "/api/browser/tasks/abc/stop"],
 		["DELETE", "/api/nowhere"],
 		["GET", "/api/chat"],
 	];
@@ -104,6 +111,37 @@ it("refuses every write and socket upgrade from another origin or none", async (
 		}
 	const read = await SELF.fetch(`${ORIGIN}/api/memory`, { headers: { Cookie: session.cookie } });
 	expect(read.status).toBe(200);
+});
+
+it("answers every error as JSON, and a wrong method with 405 and Allow", async () => {
+	const session = await signIn();
+	const call = (method: string, path: string, headers: Record<string, string> = {}) =>
+		SELF.fetch(`${ORIGIN}${path}`, {
+			method,
+			headers: { Cookie: session.cookie, Origin: ORIGIN, ...headers },
+		});
+	const wrong = await call("GET", "/api/memory/facts");
+	expect([wrong.status, wrong.headers.get("Allow"), await wrong.json()]).toEqual([
+		405,
+		"POST",
+		{ error: "GET is not allowed here" },
+	]);
+	const facts = await call("PATCH", "/api/memory/facts/abc");
+	expect([facts.status, facts.headers.get("Allow")]).toEqual([405, "PUT, DELETE"]);
+	for (const [method, path, status, error] of [
+		["POST", "/api/memory/profile", 404, "Not found"],
+		["POST", "/api/telegram/link-code", 404, "Not found"],
+		["GET", "/api/vault", 404, "Not found"],
+		["POST", "/api/browser/stop", 404, "Not found"],
+		["GET", "/api/vault/setups/missing", 404, "Not found"],
+	] as const) {
+		const response = await call(method, path);
+		expect([method, path, response.status, await response.json()]).toEqual([method, path, status, { error }]);
+	}
+	const anonymous = await SELF.fetch(`${ORIGIN}/api/me`);
+	expect(await anonymous.json()).toEqual({ error: "Unauthorized" });
+	const foreign = await call("POST", "/api/memory/facts", { Origin: "https://evil.test" });
+	expect(await foreign.json()).toEqual({ error: "Forbidden" });
 });
 
 it("answers /health", async () => {

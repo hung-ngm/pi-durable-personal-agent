@@ -3,6 +3,10 @@ import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
 
 export type Me = { email: string; telegramLinked: boolean };
 
+export type ApiError = { error: string; code?: string };
+
+export type LinkCode = { code: string; url: string; username: string; expiresAt: number };
+
 export type ApprovalCard = { id: string; tool: string; arguments: string; expiresAt: number };
 
 export type BrowserCard = {

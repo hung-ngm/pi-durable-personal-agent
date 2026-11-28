@@ -571,8 +571,10 @@ export class UserAgent extends DurableObject<Env> {
 		return updatePersonalInfo(this.#db, info);
 	}
 
-	async addFact(text: string): Promise<FactResult> {
-		return addFact(this.#db, crypto.randomUUID().slice(0, 8), text, this.now());
+	async addFact(text: string, idempotencyKey: string): Promise<FactResult> {
+		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`web:${idempotencyKey}`));
+		const id = [...new Uint8Array(digest, 0, 4)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+		return addFact(this.#db, id, text, this.now());
 	}
 
 	async replaceFact(id: string, text: string): Promise<FactResult> {
@@ -583,12 +585,12 @@ export class UserAgent extends DurableObject<Env> {
 		return forgetFact(this.#db, id);
 	}
 
-	async saveWorkstream(input: SaveWorkstreamInput, operationId: string): Promise<SaveWorkstreamResult> {
-		return saveWorkstream(this.#db, input, `web:${operationId}`, this.now());
+	async saveWorkstream(input: SaveWorkstreamInput, idempotencyKey: string): Promise<SaveWorkstreamResult> {
+		return saveWorkstream(this.#db, input, `web:${idempotencyKey}`, this.now());
 	}
 
-	async forgetWorkstream(input: ForgetWorkstreamInput, operationId: string): Promise<ForgetWorkstreamResult> {
-		return forgetWorkstream(this.#db, input, `web:${operationId}`, this.now());
+	async forgetWorkstream(input: ForgetWorkstreamInput): Promise<ForgetWorkstreamResult> {
+		return forgetWorkstream(this.#db, input, `web:${crypto.randomUUID()}`, this.now());
 	}
 
 	async routines(): Promise<Routine[]> {

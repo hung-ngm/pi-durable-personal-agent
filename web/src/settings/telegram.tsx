@@ -5,8 +5,7 @@ import { me, meWhileLinking } from "@web/lib/me";
 import { clock, useStore } from "@web/lib/store";
 import { ErrorAlert } from "@web/shell/page";
 import { useState } from "react";
-
-type LinkCode = { code: string; url: string; username: string; expiresAt: number };
+import type { LinkCode } from "../../../shared/contracts";
 
 export function TelegramCard() {
 	const linked = useStore(me)?.telegramLinked === true;
@@ -36,7 +35,7 @@ function TelegramLink() {
 	const [error, setError] = useState<string>();
 	const expired = useStore(clock) > (link?.expiresAt ?? 0);
 	const start = async () => {
-		const reply = await sendJson<LinkCode>("POST", "/api/telegram/link-code");
+		const reply = await sendJson<LinkCode>("POST", "/api/telegram/link-codes");
 		setError(reply.ok ? undefined : `Could not make a link code (${reply.status}).`);
 		if (reply.ok && reply.body !== undefined) setLink(reply.body);
 	};

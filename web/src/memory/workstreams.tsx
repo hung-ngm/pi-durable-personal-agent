@@ -110,7 +110,6 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 	const [draft, setDraft] = useState<WorkstreamContent>();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
-	const operation = { expectedRevision: workstream.revision, operationId: crypto.randomUUID() };
 	const finish = (reply: Reply<unknown>) => {
 		if (reply.ok) setDraft(undefined);
 		onChanged(reply);
@@ -121,7 +120,16 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 				<WorkstreamEditor
 					draft={draft}
 					onChange={setDraft}
-					onSave={async () => finish(await sendJson("PUT", path, { ...operation, content: draft }))}
+					onSave={async () =>
+						finish(
+							await sendJson(
+								"PUT",
+								path,
+								{ expectedRevision: workstream.revision, content: draft },
+								crypto.randomUUID(),
+							),
+						)
+					}
 					onCancel={() => setDraft(undefined)}
 				/>
 			</Item>
@@ -148,7 +156,9 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 				<Button
 					size="sm"
 					variant="ghost"
-					onClick={async () => finish(await sendJson("DELETE", path, operation))}
+					onClick={async () =>
+						finish(await sendJson("DELETE", `${path}?expectedRevision=${workstream.revision}`))
+					}
 				>
 					Forget
 				</Button>

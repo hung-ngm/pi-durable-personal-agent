@@ -28,7 +28,7 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 	};
 	const stop = async () => {
 		setStopError(undefined);
-		const reply = await sendJson("POST", "/api/browser/stop", { taskId: card.id });
+		const reply = await sendJson("POST", `/api/browser/tasks/${card.id}/stop`);
 		if (!reply.ok) setStopError(`Could not stop the task (${reply.status}).`);
 	};
 

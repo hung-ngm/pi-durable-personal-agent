@@ -345,16 +345,23 @@ describe("browser worker", () => {
 		expect((await SELF.fetch(`${ORIGIN}/api/browser`, { headers: { Cookie: session.cookie } })).status).toBe(
 			404,
 		);
-		expect((await post("/api/browser/stop", { taskId })).status).toBe(401);
+		expect((await post(`/api/browser/tasks/${taskId}/stop`, {})).status).toBe(401);
 		expect(
-			(await post("/api/browser/stop", { taskId }, { Cookie: session.cookie, Origin: "https://evil.test" }))
-				.status,
+			(
+				await post(
+					`/api/browser/tasks/${taskId}/stop`,
+					{},
+					{ Cookie: session.cookie, Origin: "https://evil.test" },
+				)
+			).status,
 		).toBe(403);
 
-		const view = await post("/api/browser/live-view", { taskId }, { Cookie: session.cookie });
+		const view = await post(`/api/browser/tasks/${taskId}/live-view`, {}, { Cookie: session.cookie });
 		expect(await view.json()).toEqual({ url: "https://live.onkernel.test/kb1?token=secret" });
 
-		expect((await post("/api/browser/stop", { taskId }, { Cookie: session.cookie })).status).toBe(204);
+		expect((await post(`/api/browser/tasks/${taskId}/stop`, {}, { Cookie: session.cookie })).status).toBe(
+			204,
+		);
 		await until(() => telegram.sent().includes("Stopped as asked."));
 		await until(() => tab.latest()?.length === 0);
 
@@ -388,9 +395,11 @@ describe("browser worker", () => {
 		expect(tab.cards.some((cards) => cards[0]?.state === "working")).toBe(true);
 		const taskId = card?.id ?? "";
 
-		const view = await post("/api/browser/live-view", { taskId }, { Cookie: session.cookie });
+		const view = await post(`/api/browser/tasks/${taskId}/live-view`, {}, { Cookie: session.cookie });
 		expect(view.status).toBe(200);
-		expect((await post("/api/browser/stop", { taskId }, { Cookie: session.cookie })).status).toBe(204);
+		expect((await post(`/api/browser/tasks/${taskId}/stop`, {}, { Cookie: session.cookie })).status).toBe(
+			204,
+		);
 		await until(() => tab.latest()?.length === 0);
 		expect(kernel.active()).toEqual([]);
 		expect((await tasks())[0]?.status).toBe("failure");
@@ -412,7 +421,7 @@ describe("browser worker", () => {
 		if (browser === undefined) throw new Error("no browser");
 		browser.deleted = true;
 
-		const view = await post("/api/browser/live-view", { taskId: card?.id }, { Cookie: session.cookie });
+		const view = await post(`/api/browser/tasks/${card?.id}/live-view`, {}, { Cookie: session.cookie });
 		expect(view.status).toBe(409);
 		expect(await view.json()).toEqual({ error: "This browser has closed." });
 		await until(() => tab.latest()?.length === 0);
@@ -1261,13 +1270,13 @@ describe("browser images", () => {
 	it("serves an image only to the owner's session", async () => {
 		const [id] = await seedImages(1);
 
-		expect((await SELF.fetch(`${ORIGIN}/artifacts/${id}`)).status).toBe(401);
-		const served = await SELF.fetch(`${ORIGIN}/artifacts/${id}`, { headers: { Cookie: session.cookie } });
+		expect((await SELF.fetch(`${ORIGIN}/api/artifacts/${id}`)).status).toBe(401);
+		const served = await SELF.fetch(`${ORIGIN}/api/artifacts/${id}`, { headers: { Cookie: session.cookie } });
 		expect(served.status).toBe(200);
 		expect(served.headers.get("Content-Type")).toBe("image/png");
 		expect(served.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		expect(new Uint8Array(await served.arrayBuffer())).toEqual(new Uint8Array([0]));
-		const unknown = await SELF.fetch(`${ORIGIN}/artifacts/i${"f".repeat(32)}`, {
+		const unknown = await SELF.fetch(`${ORIGIN}/api/artifacts/i${"f".repeat(32)}`, {
 			headers: { Cookie: session.cookie },
 		});
 		expect(unknown.status).toBe(404);
