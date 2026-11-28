@@ -23,6 +23,7 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 		appTool({
 			name: "vault_list",
 			modes: ["chat", "routine", "browser"],
+			risk: "none",
 			description:
 				"List the owner's vault secrets as handles such as {{vault:github}}, with kind, label, account hint and allowed origins. Values are never shown.",
 			parameters: obj({}),
@@ -43,6 +44,7 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 		appTool({
 			name: "request_vault_setup",
 			modes: ["chat", "routine"],
+			risk: "audit",
 			description:
 				"Ask the owner to store a secret in the vault. The owner types it into a form the model never sees. Never ask for a secret value in chat.",
 			parameters: SetupParameters,

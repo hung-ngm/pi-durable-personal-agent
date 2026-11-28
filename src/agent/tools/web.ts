@@ -18,6 +18,7 @@ export function webTools(deps: Pick<AgentDeps, "web">) {
 		appTool({
 			name: "web_search",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"Search the web. Returns the title, URL, publication date and highlighted passages of each result. Cite the URLs you use.",
 			parameters: obj({

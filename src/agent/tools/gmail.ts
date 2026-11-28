@@ -163,6 +163,7 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 		appTool({
 			name: "gmail_search",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"Search the owner's Gmail with Gmail search syntax, such as from:alice newer_than:7d. Returns each message's ids, From, To, Subject, Date, Message-ID, labels and a snippet.",
 			parameters: obj({
@@ -195,6 +196,7 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 		appTool({
 			name: "gmail_read_thread",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"Read the last 20 messages of a Gmail thread, each with its plain-text body and attachment names.",
 			parameters: obj({ threadId: str({ minLength: 1, maxLength: 200 }) }),

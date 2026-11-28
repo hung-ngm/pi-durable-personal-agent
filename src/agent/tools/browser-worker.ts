@@ -679,6 +679,7 @@ function imageTool(deps: BrowserDeps) {
 	return appTool({
 		name: "capture_browser_image",
 		modes: ["browser"],
+		risk: "none",
 		description:
 			"Save an image for the owner: the viewport, the full page, an element by ref, or image_resource, the picture under a ref downloaded with the page's cookies. Returns an image id to pass in complete_browser_task images.",
 		parameters: obj({
@@ -724,6 +725,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_snapshot",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Return an accessibility snapshot of the page with element refs. Re-snapshot after navigation or when a ref is stale.",
 			parameters: obj({
@@ -751,6 +753,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_text",
 			modes: ["browser"],
+			risk: "none",
 			description: "Return the visible text of the page, or of one element when ref is given.",
 			parameters: obj({
 				session_id: sessionId,
@@ -771,6 +774,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_find",
 			modes: ["browser"],
+			risk: "none",
 			description: "Find elements that match a description and return their snapshot refs.",
 			parameters: obj({
 				session_id: sessionId,
@@ -802,6 +806,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_wait_for",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Wait for page text, element, URL, title, value, or state evidence without delivering input.",
 			parameters: obj({
@@ -856,6 +861,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_act",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Run 1 to 8 short dependent browser actions against current refs, within 8 seconds. The result says whether the steps were dispatched, names any boundary (navigation, dialog, new tab, stale ref, failure), then returns the successor state. Use current refs from browser_snapshot or browser_find; snapshot again after navigation, a stale ref, or an unavailable successor.",
 			parameters: obj({
@@ -900,6 +906,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "computer_action",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Last resort after playwright_execute and the ref tools: run 1 to 20 mouse, keyboard, clipboard and screenshot actions in order on one browser. Coordinates are pixels in the latest screenshot. Keep each sleep at or below 2000 ms. Put a screenshot last when you need to see the result; the last screenshot is attached as an image.",
 			parameters: obj({
@@ -1099,6 +1106,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 		appTool({
 			name: "playwright_execute",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Run a Playwright script in a browser. The code is the body of an async function with page, context and browser in scope; return a compact JSON value. One bounded script per page state: inspect, act, verify, return.",
 			parameters: obj({
@@ -1157,6 +1165,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 		appTool({
 			name: "complete_browser_task",
 			modes: ["browser"],
+			risk: "none",
 			description:
 				"Finish the assignment with its result for the coordinator, then end your turn. status success only for an achieved and verified outcome; failure for a blocker, a denial, or anything incomplete.",
 			parameters: obj({

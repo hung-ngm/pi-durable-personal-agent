@@ -50,6 +50,7 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 		appTool({
 			name: "calendar_list_events",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description: "List the events of one of the owner's Google calendars in an exact time range.",
 			parameters: obj({
 				calendarId: opt(str({ minLength: 1, maxLength: 200, description: "Default primary." })),
@@ -81,6 +82,7 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 		appTool({
 			name: "calendar_check_availability",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description: "Check the busy periods of up to 10 Google calendars in an exact time range.",
 			parameters: obj({
 				calendars: opt(arr(str({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),

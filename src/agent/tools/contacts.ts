@@ -43,6 +43,7 @@ export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 		appTool({
 			name: "contacts_search",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"Search the owner's Google Contacts by name, email address or phone number. Returns names, email addresses, phone numbers and organizations.",
 			parameters: obj({

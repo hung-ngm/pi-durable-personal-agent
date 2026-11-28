@@ -25,8 +25,7 @@ Each step lands as small commits on `main`. It is done when `bun run check` pass
 ## Facts
 
 - Write app tables through `openDb` in `src/agent/db.ts`. A new table is a new entry in `MIGRATIONS`. Production is at version 5. S9 adds `sandbox_sessions` and `sandbox_hosts`.
-- A tool reaches the model only through `MODES` in `src/agent/modes.ts`. Pi reruns an interrupted tool only when it is `replay: "safe"`.
-- A risky tool needs only a `POLICY` entry in `src/agent/approvals/policy.ts`. `"approve"` gates it on the owner, and `"audit"` only records it. No tool body writes audit rows.
+- Each tool declares `modes` and `risk` in its `appTool(...)` call in `src/agent/tools/`. The typecheck refuses a tool without `risk`. `"approve"` gates it on the owner, `"audit"` only records it, and `"none"` does neither. No tool body writes audit rows. Pi reruns an interrupted tool only when it is `replay: "safe"`.
 - `openSecret` lives in `src/agent/vault/vault.ts`. The outbound Worker runs outside the Durable Object and builds its mask with `compileMask`. `canonicalOrigin` in `src/agent/vault/parse.ts` is the D14 origin rule.
 - `dev_risky_echo` and `dev_vault_echo` exist only on localhost.
 - Run the shadcn CLI as `bunx shadcn@4.23.1`. A web test that touches DOM globals lives in `test/web/`.
@@ -34,7 +33,7 @@ Each step lands as small commits on `main`. It is done when `bun run check` pass
 
 ## S9. Sandbox
 
-- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`), plus entries in `modes.ts`, `policy.ts`, `db.ts`, and `scripts/guard.ts`.
+- [ ] Files: `src/sandbox/`, `src/agent/tools/sandbox.ts`, `wrangler.jsonc`, `package.json` (`@cloudflare/sandbox@1.0.3`), plus entries in `db.ts` and `scripts/guard.ts`.
 - [ ] Change: one sandbox per owner, with exec, read, write, and expose port. Backup and restore (D11). Egress (D9, D10). No model key in the image, environment, or outbound path.
 - [ ] Unit: a blocked host returns 403. `sandbox_allow_host` waits for approval. A header handle is swapped only for an allowlisted origin. An echoed swapped header comes back as the handle. The container environment holds no secret.
 - [ ] Live: write a file, stop and start the sandbox, and read it back. `env` shows no key, and `curl` to an unlisted host gets 403.

@@ -16,6 +16,7 @@ export function ownerTools(deps: AgentDeps) {
 		appTool<typeof AskParameters, JsonValue, { questionId: string }>({
 			name: "ask_user",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"In a scheduled run, ask the owner a question on Telegram and wait up to an hour for the answer. In chat, ask in your reply instead.",
 			parameters: AskParameters,

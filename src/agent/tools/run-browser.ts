@@ -42,6 +42,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 		appTool({
 			name: "run_browser",
 			modes: ["chat", "routine"],
+			risk: "none",
 			description:
 				"Give one bounded browser assignment to the browser worker and wait for its result. Begin message with `Task: <at most 10 words>`, a blank line, then the full assignment. Pass taskId to continue the same worker with its browser and context.",
 			parameters: obj({

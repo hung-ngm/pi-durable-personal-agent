@@ -159,4 +159,23 @@ describe("routines", () => {
 		await pause(500);
 		expect(telegram.sent()).not.toContain("unscripted");
 	});
+
+	it("audits creating and deleting a routine", async () => {
+		await schedule(hourly("skip"));
+		const [routine] = await routines();
+		expect(routine).toBeDefined();
+		const deleted = `Deleted ${crypto.randomUUID()}`;
+		await script(session.userId, [{ tool: "delete_routine", args: { id: routine?.id ?? "" } }, deleted]);
+		await webhook(update(OWNER_TG, { text: "delete that routine" }));
+		await until(() => telegram.sent().includes(deleted));
+		const audited = (await withDb(session.userId, (db) => auditRows(db)))
+			.filter((row) => row.key.startsWith("tool:"))
+			.map(({ action, status }) => ({ action, status }));
+		expect(audited).toEqual(
+			expect.arrayContaining([
+				{ action: "create_routine", status: "succeeded" },
+				{ action: "delete_routine", status: "succeeded" },
+			]),
+		);
+	});
 });
