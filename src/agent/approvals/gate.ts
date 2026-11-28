@@ -17,8 +17,9 @@ export const Decision = defineSignal({ name: "app.approval", version: 1, schema:
 export type GateDeps = {
 	db: Db;
 	now(): number;
-	approvalOpened(approval: Approval): Promise<void>;
+	approvalOpened(approval: Approval): Promise<number | undefined>;
 	approvalClosed(approval: Approval): Promise<void>;
+	sendToOwner(key: string, text: string): Promise<unknown>;
 	mask: Mask;
 	riskOf(tool: string): Risk | undefined;
 };
@@ -70,7 +71,8 @@ export function approvalGate(deps: GateDeps) {
 							createdAt: deps.now(),
 							expiresAt: until,
 						});
-						if (!approval.notified) await deps.approvalOpened(approval);
+						const retryAt = approval.notified ? undefined : await deps.approvalOpened(approval);
+						if (retryAt !== undefined) return { sleep: { until: retryAt } };
 						return { sleep: { signals: [Decision.key(hash)], until } };
 					}
 					const status: Decided = "expired" in state ? "expired" : state.value.allow ? "approved" : "denied";
@@ -106,6 +108,11 @@ export function approvalGate(deps: GateDeps) {
 							? "failed"
 							: "succeeded";
 					await settleAudit(deps.db, key, status, deps.mask(outcome(result)), deps.now());
+					if (status === "outcome_unknown")
+						await deps.sendToOwner(
+							`outcome-unknown:${key}`,
+							`${call.name} was cut off before it finished, so I cannot tell whether it ran. I did not run it again.`,
+						);
 					return undefined;
 				},
 			}),

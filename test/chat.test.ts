@@ -153,6 +153,55 @@ describe("web chat", () => {
 		again.close();
 	});
 
+	it("boots and serves a new socket when a hibernated socket died before wakeup", async () => {
+		await script(["past the dead socket"]);
+		const hibernated = await Tab.open();
+		await hibernated.until(() => true);
+		const send = WebSocket.prototype.send;
+		let dead = true;
+		WebSocket.prototype.send = function (this: WebSocket, data: string) {
+			if (dead && typeof data === "string" && data.startsWith('{"type":"view"')) {
+				dead = false;
+				throw new TypeError("Can't call WebSocket send() after close()");
+			}
+			return send.call(this, data);
+		};
+		try {
+			await evictDurableObject(owner());
+			const opened = await Promise.race([
+				Tab.open(),
+				new Promise<undefined>((resolve) => setTimeout(resolve, 5_000)),
+			]);
+			expect(opened).toBeDefined();
+			const tab = opened as Tab;
+			tab.send("dead-1", "still there?");
+			const view = await tab.until((view) => texts(view).includes("past the dead socket"));
+			expect(texts(view).slice(-2)).toEqual(["still there?", "past the dead socket"]);
+			tab.close();
+		} finally {
+			WebSocket.prototype.send = send;
+		}
+	});
+
+	it("resumes a hibernated socket after the last entry it was sent", async () => {
+		await script(["before the nap"]);
+		const tab = await Tab.open();
+		tab.send("nap-1", "take a nap");
+		const before = await tab.until(
+			(view) => texts(view).includes("before the nap") && live(view)?.run === undefined,
+		);
+		const newest = before.entries.at(-1)?.id;
+		await evictDurableObject(owner());
+
+		const waker = await Tab.open();
+		await waker.until(() => true);
+		const resumed = await tab.until((view) => view !== before);
+		expect(resumed.entries).toEqual([]);
+		expect(resumed.before).toBe(newest);
+		waker.close();
+		tab.close();
+	});
+
 	it("shows an approval card, keeps a new message waiting, and runs the tool once after Approve", async () => {
 		await script([
 			{ tool: "dev_risky_echo", args: { text: "from the web" } },

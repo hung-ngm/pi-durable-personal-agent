@@ -36,7 +36,7 @@ import {
 	pendingApprovals,
 } from "./approvals/approvals";
 import { Decision } from "./approvals/gate";
-import { deliveryOutcome, type Effects, effects, settleInterruptedEffects } from "./audit";
+import { type AuditStatus, deliveryOutcome, type Effects, effects, settleInterruptedEffects } from "./audit";
 import { type BrowserImage, findImages } from "./browser/images";
 import { closeSession, openSessions } from "./browser/sessions";
 import { browserCards, completeTask, getTask } from "./browser/tasks";
@@ -63,7 +63,7 @@ import {
 	saveWorkstream,
 } from "./memory/workstreams";
 import type { Mode } from "./modes";
-import { type ReplyInput, type ReplyTask, replyTask } from "./reply";
+import { MAX_RETRIES, type ReplyInput, type ReplyTask, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import {
 	claimRunsToStart,
@@ -122,6 +122,17 @@ function card(approval: Approval): ApprovalCard {
 	};
 }
 
+function sendView(socket: WebSocket, frame: string, view: ConversationView): void {
+	socket.send(frame);
+	const newest = view.entries.at(-1)?.id ?? view.before;
+	if (newest !== undefined) socket.serializeAttachment(String(newest + 1));
+}
+
+function savedCursor(socket: WebSocket): ConversationWindow {
+	const saved: unknown = socket.deserializeAttachment();
+	return typeof saved === "string" ? (parseFrom(new URLSearchParams({ from: saved })) ?? {}) : {};
+}
+
 const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	kind: "app.admitted",
 	version: 1,
@@ -143,6 +154,7 @@ export class UserAgent extends DurableObject<Env> {
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
 	#deps!: AgentDeps;
 	#lastBrowserFrame: string | undefined;
+	#arming: Promise<void> = Promise.resolve();
 	readonly #watches = new Map<WebSocket, WatchHandle<ConversationView>>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -167,7 +179,7 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async #retryOpenOnFailure(): Promise<void> {
-		const retryAt = Date.now() + HEARTBEAT_MS;
+		const retryAt = this.now() + HEARTBEAT_MS;
 		const current = await this.ctx.storage.getAlarm();
 		if (current === null || current > retryAt) await this.ctx.storage.setAlarm(retryAt);
 	}
@@ -243,19 +255,18 @@ export class UserAgent extends DurableObject<Env> {
 		for (const socket of this.ctx.getWebSockets()) await this.#watch(socket);
 	}
 
-	async #arm({
-		beforeWork = false,
-		wake = this.#harness.wake(),
-	}: {
-		beforeWork?: boolean;
-		wake?: Wake;
-	} = {}) {
-		const at = nextAlarm(
-			Date.now(),
-			{ ...wake, active: beforeWork || wake.active },
-			await nextDueAt(this.#db),
-		);
-		return at === undefined ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
+	#arm({ beforeWork = false, wake }: { beforeWork?: boolean; wake?: Wake } = {}): Promise<void> {
+		const armed = this.#arming.then(async () => {
+			const current = wake ?? this.#harness.wake();
+			const at = nextAlarm(
+				this.now(),
+				{ ...current, active: beforeWork || current.active },
+				await nextDueAt(this.#db),
+			);
+			return at === undefined ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
+		});
+		this.#arming = armed.catch(() => undefined);
+		return armed;
 	}
 
 	override async alarm(): Promise<void> {
@@ -279,21 +290,30 @@ export class UserAgent extends DurableObject<Env> {
 	async #sendToOwner(key: string, text: string): Promise<SendOutcome> {
 		const chatId = await this.#ownerChat();
 		if (chatId === null) return "telegram_not_linked";
-		const effect = await this.#effects.run(
-			{ key, action: "telegram_send", detail: "message to the owner" },
-			() => telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel.send(chatId, this.#vault.mask(text)),
-			deliveryOutcome,
-		);
-		if (!effect.ran) return effect.status === "succeeded" ? "sent" : `the send was already ${effect.status}`;
-		const result = effect.value;
-		switch (result.kind) {
-			case "sent":
-				return "sent";
-			case "retry":
-				return `Telegram is rate limiting; try again in ${result.afterSeconds} s`;
-			default:
-				return result.detail;
+		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel;
+		const chunks = telegram.chunk(this.#vault.mask(text));
+		for (const [index, chunk] of chunks.entries()) {
+			const part = chunks.length === 1 ? "" : `part ${index + 1} of ${chunks.length}: `;
+			const effect = await this.#effects.run(
+				{
+					key: index === 0 ? key : `${key}:${index}`,
+					action: "telegram_send",
+					detail: `${part}message to the owner`,
+				},
+				() => telegram.send(chatId, chunk),
+				deliveryOutcome,
+			);
+			if (!effect.ran) {
+				if (effect.status === "succeeded") continue;
+				return `${part}the send was already ${effect.status}`;
+			}
+			const result = effect.value;
+			if (result.kind === "sent") continue;
+			if (result.kind === "retry")
+				return `${part}Telegram is rate limiting; try again in ${result.afterSeconds} s`;
+			return `${part}${result.detail}`;
 		}
+		return "sent";
 	}
 
 	async #admit(conversation: Conversation, input: ReplyInput): Promise<void> {
@@ -391,10 +411,15 @@ export class UserAgent extends DurableObject<Env> {
 		return decision.allow ? CLOSED_LABEL.approved : CLOSED_LABEL.denied;
 	}
 
-	async #approvalOpened(approval: Approval): Promise<void> {
+	async #approvalOpened(approval: Approval): Promise<number | undefined> {
 		const chatId = await this.#ownerChat();
 		let telegram: { chat: string; message: number } | null = null;
-		if (chatId !== null) {
+		const base = `approval-message:${approval.id}`;
+		const tries = await this.#db.all<{ status: AuditStatus }>(
+			"SELECT status FROM audit WHERE approval_id = ? AND action = 'telegram_send'",
+			approval.id,
+		);
+		if (chatId !== null && tries.every((attempt) => attempt.status === "failed")) {
 			const minutes = Math.round(APPROVAL_TTL_MS / 60_000);
 			const whole = approval.arguments.length <= APPROVAL_CUT;
 			const where = whole
@@ -402,7 +427,7 @@ export class UserAgent extends DurableObject<Env> {
 				: `This request is too long to show here. Read all of it and decide on the web: ${new URL(this.env.BETTER_AUTH_URL).origin}\n\n`;
 			const sent = await this.#effects.run(
 				{
-					key: `approval-message:${approval.id}`,
+					key: tries.length === 0 ? base : `${base}:${tries.length}`,
 					action: "telegram_send",
 					detail: `approval request for ${approval.tool}`,
 					approvalId: approval.id,
@@ -420,11 +445,18 @@ export class UserAgent extends DurableObject<Env> {
 					),
 				deliveryOutcome,
 			);
+			const retryAt =
+				sent.ran && sent.value.kind === "retry" ? this.now() + sent.value.afterSeconds * 1000 : undefined;
+			if (retryAt !== undefined && tries.length < MAX_RETRIES && retryAt < approval.expiresAt) {
+				await this.#broadcastApprovals();
+				return retryAt;
+			}
 			if (sent.ran && "messageId" in sent.value && sent.value.messageId !== null)
 				telegram = { chat: chatId, message: sent.value.messageId };
 		}
 		await markNotified(this.#db, approval.id, telegram);
 		await this.#broadcastApprovals();
+		return undefined;
 	}
 
 	async #approvalClosed(approval: Approval): Promise<void> {
@@ -691,17 +723,22 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#unwatch(socket);
 	}
 
-	async #watch(socket: WebSocket, window: ConversationWindow = {}): Promise<void> {
+	async #watch(socket: WebSocket, window: ConversationWindow = savedCursor(socket)): Promise<void> {
 		const watch = await this.#main.watch(context, window);
 		this.#watches.set(socket, watch);
-		socket.send(serverFrame({ type: "view", view: watch.value }));
-		socket.send(await this.#approvalsFrame());
-		socket.send(await this.#setupsFrame());
-		socket.send(await this.#browserFrame());
+		try {
+			sendView(socket, serverFrame({ type: "view", view: watch.value }), watch.value);
+			socket.send(await this.#approvalsFrame());
+			socket.send(await this.#setupsFrame());
+			socket.send(await this.#browserFrame());
+		} catch {
+			await this.#unwatch(socket);
+			return;
+		}
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
 			try {
-				socket.send(serverFrame({ type: "ops", ops: call.ops }));
+				sendView(socket, serverFrame({ type: "ops", ops: call.ops }), call.value);
 			} catch {
 				await this.#unwatch(socket);
 			}

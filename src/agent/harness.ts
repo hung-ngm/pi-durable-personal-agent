@@ -72,7 +72,7 @@ export type AgentDeps = {
 	reply: ReplyTask;
 	sendToOwner(key: string, text: string): Promise<SendOutcome>;
 	routinesChanged(): Promise<void>;
-	approvalOpened(approval: Approval): Promise<void>;
+	approvalOpened(approval: Approval): Promise<number | undefined>;
 	approvalClosed(approval: Approval): Promise<void>;
 	vault: Vault;
 	setupsChanged(): Promise<void>;

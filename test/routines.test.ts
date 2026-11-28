@@ -179,6 +179,15 @@ describe("routines", () => {
 			]),
 		);
 	});
+
+	it("arms the heartbeat on the same clock as routine due times", async () => {
+		await travel(HOUR);
+		const { alarm, now } = await runInDurableObject(owner(), async (instance: UserAgent, state) => {
+			await instance.dismissVaultSetup("no-such-setup");
+			return { alarm: await state.storage.getAlarm(), now: instance.clock() };
+		});
+		expect(alarm).toBeGreaterThan(now);
+	});
 });
 
 const at = (iso: string) => Date.parse(iso);

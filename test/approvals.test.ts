@@ -142,6 +142,20 @@ describe("approval gate", () => {
 		expect(await echoResults()).toBe(0);
 	});
 
+	it("refuses a tap that arrives after the request expired but before the alarm closed it", async () => {
+		await script(session.userId, [echo("too late"), "Never ran."]);
+		await say("echo too late");
+		const message = await asked();
+		await runInDurableObject(owner(), (instance: UserAgent) => instance.travel(31 * MINUTE));
+		await webhook(tap(OWNER_TG, message.approve ?? ""));
+		await until(() => answers().length === 1);
+
+		expect(answers()[0]).toContain("Expired");
+		expect((await approvals()).map((row) => row.status)).toEqual(["expired"]);
+		await pause(300);
+		expect(await echoResults()).toBe(0);
+	});
+
 	it("asks again when the arguments change", async () => {
 		await script(session.userId, [echo("first"), echo("second"), "Both handled."]);
 		await say("echo twice");
@@ -260,6 +274,31 @@ describe("audited sends", () => {
 		expect(telegram.calls.filter((call) => call.body.text === "Lost in flight.")).toHaveLength(1);
 	});
 
+	it("tells the owner when a reply chunk ends outcome_unknown", async () => {
+		await script(session.userId, ["Maybe delivered."]);
+		telegram.hang("sendMessage");
+		await say("hello");
+		await until(() => telegram.calls.some((call) => call.body.text === "Maybe delivered."));
+		await evictDurableObject(owner());
+		await runDurableObjectAlarm(owner());
+
+		await until(() => telegram.sent().some((sent) => sent.includes("may not have reached you")), 4_000);
+		expect(telegram.calls.filter((call) => call.body.text === "Maybe delivered.")).toHaveLength(1);
+	});
+
+	it("tells the owner when a tool a crash cut off ends outcome_unknown", async () => {
+		await script(session.userId, [{ tool: "send_message", args: { text: "Cut off." } }, "After the crash."]);
+		telegram.hang("sendMessage");
+		await say("message me");
+		await until(() => telegram.calls.some((call) => call.body.text === "Cut off."));
+		await evictDurableObject(owner());
+		await runDurableObjectAlarm(owner());
+
+		await until(() => telegram.sent().some((sent) => sent.includes("send_message was cut off")), 4_000);
+		expect(await toolAudit()).toMatchObject([{ action: "send_message", status: "outcome_unknown" }]);
+		expect(telegram.calls.filter((call) => call.body.text === "Cut off.")).toHaveLength(1);
+	});
+
 	it("finishes a reply with no chunks and no images without sending or looping", async () => {
 		const calls: string[] = [];
 		const channel = {
@@ -360,6 +399,32 @@ describe("audited sends", () => {
 		const rows = await audit();
 		expect(rows.find((row) => row.key === "approval-close:a1")?.status).toBe("outcome_unknown");
 		expect(rows.find((row) => row.key === "tool:999")?.status).toBe("started");
+	});
+
+	it("splits a send_message longer than one Telegram message into chunks", async () => {
+		const long = Array.from({ length: 600 }, (_, index) => `word${index}`).join(" ");
+		await script(session.userId, [{ tool: "send_message", args: { text: long } }, "Sent the long one."]);
+		await say("send me something long");
+		await until(() => telegram.sent().includes("Sent the long one."), 25_000);
+		const parts = telegram.sent().filter((sent) => sent.includes("word"));
+		expect(parts.length).toBeGreaterThan(1);
+		expect(parts.every((part) => part.length <= 4096)).toBe(true);
+		expect(parts.join(" ").split(/\s+/)).toEqual(long.split(" "));
+	}, 30_000);
+
+	it("retries an approval request that Telegram answered with 429 until it reaches the owner", async () => {
+		await script(session.userId, [echo("throttled"), "Echoed after the retry."]);
+		const busy = {
+			status: 429,
+			body: { ok: false, error_code: 429, description: "Too Many Requests", parameters: { retry_after: 0 } },
+		};
+		telegram.respond("sendMessage", busy, busy);
+		await say("echo throttled");
+		const message = await asked(3);
+		await webhook(tap(OWNER_TG, message.approve ?? ""));
+		await until(() => telegram.sent().includes("Echoed after the retry."));
+		const tries = (await audit()).filter((row) => row.key.startsWith("approval-message:"));
+		expect(tries.map((row) => row.status).sort()).toEqual(["failed", "failed", "succeeded"]);
 	});
 
 	it("audits send_message without asking for approval", async () => {

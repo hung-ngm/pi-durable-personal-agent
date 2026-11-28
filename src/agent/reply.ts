@@ -30,7 +30,9 @@ type ReplyState =
 type ReplyResult = { delivery: "sent" | "not_sent" | "rejected" | "outcome_unknown"; detail?: string };
 
 const SETTLED = "settled";
-const MAX_RETRIES = 5;
+export const MAX_RETRIES = 5;
+const UNKNOWN_NOTICE =
+	"My last reply may not have reached you: the send was cut off before it was confirmed, and I did not send it again.";
 
 export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
 
@@ -153,6 +155,15 @@ export function replyTask(
 					case "rejected":
 						return done({ delivery: "rejected", detail: result.detail });
 					case "unknown":
+						await effects.run(
+							{
+								key: `reply-unknown:${task.id}`,
+								action: `${channel.id}_send`,
+								detail: `notice that reply ${task.input.requestId} may not have arrived`,
+							},
+							() => channel.send(chatId, UNKNOWN_NOTICE),
+							deliveryOutcome,
+						);
 						return done({ delivery: "outcome_unknown", detail: result.detail });
 				}
 			},
