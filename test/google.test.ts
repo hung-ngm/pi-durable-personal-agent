@@ -144,6 +144,79 @@ describe("Google link", () => {
 		expect(google.calls.filter((call) => call.url.href === PROFILE_URL)).toHaveLength(2);
 	});
 
+	it("refreshes once for ten parallel calls that all get a 401", async () => {
+		routes.push((call) =>
+			call.url.href === PROFILE_URL
+				? call.headers.get("Authorization") === "Bearer access-1"
+					? Response.json({ error: { code: 401 } }, { status: 401 })
+					: Response.json({ emailAddress: "owner.mail@gmail.com" })
+				: undefined,
+		);
+		await linkGoogle();
+
+		const results = await runInDurableObject(owner(), () => {
+			const client = googleClient(env, session.userId);
+			return Promise.all(Array.from({ length: 10 }, () => client.call(PROFILE_URL)));
+		});
+
+		expect(results.every((result) => result.ok)).toBe(true);
+		const grants = google.calls
+			.filter((call) => call.url.hostname === "oauth2.googleapis.com")
+			.map((call) => new URLSearchParams(call.text).get("grant_type"));
+		expect(grants).toEqual(["authorization_code", "refresh_token"]);
+	});
+
+	it("asks to try again, not to link again, when the refresh gets a 503", async () => {
+		await linkGoogle();
+		routes.push((call) =>
+			call.url.href === PROFILE_URL
+				? Response.json({ error: { code: 401 } }, { status: 401 })
+				: call.url.hostname === "oauth2.googleapis.com"
+					? Response.json({ error: "backend_error" }, { status: 503 })
+					: undefined,
+		);
+
+		const result = await callFromObject(PROFILE_URL);
+
+		expect(result).toMatchObject({ ok: false, error: "failed" });
+	});
+
+	it("asks to link again when Google says the refresh token is revoked", async () => {
+		await linkGoogle();
+		routes.push((call) =>
+			call.url.href === PROFILE_URL
+				? Response.json({ error: { code: 401 } }, { status: 401 })
+				: call.url.hostname === "oauth2.googleapis.com"
+					? Response.json({ error: "invalid_grant" }, { status: 400 })
+					: undefined,
+		);
+
+		const result = await callFromObject(PROFILE_URL);
+
+		expect(result).toMatchObject({ ok: false, error: "relink" });
+	});
+
+	it("keeps Google's error message on a failed call", async () => {
+		routes.push((call) =>
+			call.url.href === PROFILE_URL
+				? Response.json(
+						{ error: { code: 403, message: "Gmail API has not been used in project 1 before" } },
+						{ status: 403 },
+					)
+				: undefined,
+		);
+		await linkGoogle();
+
+		const result = await callFromObject(PROFILE_URL);
+
+		expect(result).toEqual({
+			ok: false,
+			error: "failed",
+			status: 403,
+			detail: "HTTP 403: Gmail API has not been used in project 1 before",
+		});
+	});
+
 	it("shows the API to the owner without any token and refuses a request without the session", async () => {
 		expect((await SELF.fetch(`${ORIGIN}/api/google`)).status).toBe(401);
 		const before = await SELF.fetch(`${ORIGIN}/api/google`, { headers: { Cookie: session.cookie } });

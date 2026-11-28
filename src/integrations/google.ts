@@ -1,4 +1,7 @@
 import { arr, compile, obj, opt, str } from "@earendil-works/pi-schema";
+import type { Account } from "better-auth";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
+import { refreshAccessToken } from "better-auth/oauth2";
 import type { GoogleLink } from "../../shared/contracts";
 import { getAuth } from "../auth/auth";
 import { GOOGLE_SCOPES } from "../auth/options";
@@ -20,8 +23,18 @@ const SCOPE_REASONS = new Set(["insufficientPermissions", "ACCESS_TOKEN_SCOPE_IN
 const Reasons = opt(arr(obj({ reason: opt(str()) }, { open: true })));
 
 const ErrorBody = compile(
-	obj({ error: obj({ errors: Reasons, details: Reasons }, { open: true }) }, { open: true }),
+	obj(
+		{ error: obj({ message: opt(str()), errors: Reasons, details: Reasons }, { open: true }) },
+		{ open: true },
+	),
 );
+
+type Token = { kind: "ok"; token: string } | { kind: "unlinked" | "relink" | "transient"; detail: string };
+
+const TRANSIENT: Token = { kind: "transient", detail: "getting a Google token failed, try again" };
+
+const isRevoked = (cause: unknown) =>
+	typeof cause === "object" && cause !== null && "error" in cause && cause.error === "invalid_grant";
 
 const IdToken = compile(obj({ email: str() }, { open: true }));
 
@@ -29,6 +42,11 @@ function reasons(body: unknown): string[] {
 	if (!ErrorBody.check(body)) return [];
 	const { errors = [], details = [] } = body.error;
 	return [...errors, ...details].flatMap((item) => (item.reason === undefined ? [] : [item.reason]));
+}
+
+function messageOf(body: unknown): string {
+	const message = ErrorBody.check(body) ? body.error.message : undefined;
+	return message === undefined ? "" : `: ${message.slice(0, 200)}`;
 }
 
 function emailOf(idToken: string | null | undefined): string {
@@ -49,16 +67,50 @@ export function googleClient(env: Env, userId: string): Google {
 			(candidate) => candidate.providerId === "google",
 		);
 
-	async function accessToken(accountId: string, refresh: boolean): Promise<string | undefined> {
-		const body = { accountId, userId };
+	const decrypt = async (data: string) => symmetricDecrypt({ key: (await auth.$context).secretConfig, data });
+	const encrypt = async (data: string) => symmetricEncrypt({ key: (await auth.$context).secretConfig, data });
+
+	async function stored(row: Account, rejected: string | undefined): Promise<string | undefined> {
+		const token = row.accessToken ? await decrypt(row.accessToken) : undefined;
+		return token && token !== rejected ? token : undefined;
+	}
+
+	async function refresh(row: Account): Promise<Token> {
+		if (!row.refreshToken) return { kind: "relink", detail: "there is no refresh token" };
 		try {
-			const tokens = refresh
-				? await auth.api.refreshToken({ body })
-				: await auth.api.getAccessToken({ body });
-			return tokens.accessToken || undefined;
-		} catch {
-			return undefined;
+			const tokens = await refreshAccessToken({
+				refreshToken: await decrypt(row.refreshToken),
+				options: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
+				tokenEndpoint: "https://oauth2.googleapis.com/token",
+			});
+			if (!tokens.accessToken) return TRANSIENT;
+			await (await auth.$context).internalAdapter.updateAccount(row.id, {
+				accessToken: await encrypt(tokens.accessToken),
+				accessTokenExpiresAt: tokens.accessTokenExpiresAt,
+				...(tokens.refreshToken ? { refreshToken: await encrypt(tokens.refreshToken) } : {}),
+				...(tokens.idToken ? { idToken: tokens.idToken } : {}),
+			});
+			return { kind: "ok", token: tokens.accessToken };
+		} catch (cause) {
+			return isRevoked(cause) ? { kind: "relink", detail: "Google revoked access" } : TRANSIENT;
 		}
+	}
+
+	let refreshing: Promise<Token> | undefined;
+	async function accessToken(rejected?: string): Promise<Token> {
+		let row: Account | undefined;
+		try {
+			row = await account();
+			if (row === undefined) return { kind: "unlinked", detail: "Google is not linked" };
+			const token = await stored(row, rejected);
+			if (token !== undefined) return { kind: "ok", token };
+		} catch {
+			return TRANSIENT;
+		}
+		refreshing ??= refresh(row).finally(() => {
+			refreshing = undefined;
+		});
+		return refreshing;
 	}
 
 	const send = (url: string, init: RequestInit, token: string) =>
@@ -69,6 +121,10 @@ export function googleClient(env: Env, userId: string): Google {
 		});
 
 	const relink = (detail: string): GoogleResult => ({ ok: false, error: "relink", detail });
+	const failure = ({ kind, detail }: Exclude<Token, { kind: "ok" }>): GoogleResult =>
+		kind === "relink"
+			? relink(detail)
+			: { ok: false, error: kind === "unlinked" ? "unlinked" : "failed", detail };
 
 	return {
 		async link() {
@@ -83,15 +139,13 @@ export function googleClient(env: Env, userId: string): Google {
 			};
 		},
 		async call(url, init = {}) {
-			const row = await account();
-			if (row === undefined) return { ok: false, error: "unlinked", detail: "Google is not linked" };
-			let token = await accessToken(row.id, false);
-			if (token === undefined) return relink("no valid access token");
-			let response = await send(url, init, token).catch(() => undefined);
+			const first = await accessToken();
+			if (first.kind !== "ok") return failure(first);
+			let response = await send(url, init, first.token).catch(() => undefined);
 			if (response?.status === 401) {
-				token = await accessToken(row.id, true);
-				if (token === undefined) return relink("the refresh failed");
-				response = await send(url, init, token).catch(() => undefined);
+				const second = await accessToken(first.token);
+				if (second.kind !== "ok") return failure(second);
+				response = await send(url, init, second.token).catch(() => undefined);
 				if (response?.status === 401) return relink("Google rejected a fresh token");
 			}
 			if (response === undefined) return { ok: false, error: "failed", detail: "network error" };
@@ -102,8 +156,8 @@ export function googleClient(env: Env, userId: string): Google {
 			if (status === 403 && why.some((reason) => SCOPE_REASONS.has(reason)))
 				return relink("a scope is missing");
 			if (status === 429 || why.some((reason) => RATE_REASONS.has(reason)))
-				return { ok: false, error: "rate_limited", status, detail: `HTTP ${status}` };
-			return { ok: false, error: "failed", status, detail: `HTTP ${status}` };
+				return { ok: false, error: "rate_limited", status, detail: `HTTP ${status}${messageOf(body)}` };
+			return { ok: false, error: "failed", status, detail: `HTTP ${status}${messageOf(body)}` };
 		},
 	};
 }
