@@ -184,6 +184,10 @@ describe("browser worker", () => {
 			domains: ["example.com"],
 		});
 		expect(kernel.scripts[0]?.code).toContain("return await page.title();");
+		const audited = await withDb(session.userId, (db) =>
+			db.all<{ status: string }>("SELECT status FROM audit WHERE action = 'playwright_execute'"),
+		);
+		expect(audited).toContainEqual({ status: "succeeded" });
 	});
 
 	it("gives failure when the worker ends without complete_browser_task", async () => {
@@ -534,6 +538,12 @@ describe("browser ref tools and computer actions", () => {
 			budgetMs: 4500,
 		});
 		expect((await tasks())[0]?.domains).toEqual(["example.com"]);
+		const audited = await withDb(session.userId, (db) =>
+			db.all<{ action: string; status: string }>(
+				"SELECT action, status FROM audit WHERE detail LIKE '%\"cats\"%' OR action IN ('browser_snapshot', 'browser_find')",
+			),
+		);
+		expect(audited).toEqual([{ action: "browser_act", status: "succeeded" }]);
 	});
 
 	it("tells the worker to snapshot again for a stale or unknown ref", async () => {

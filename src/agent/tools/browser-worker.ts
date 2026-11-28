@@ -861,7 +861,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "browser_act",
 			modes: ["browser"],
-			risk: "none",
+			risk: "audit",
 			description:
 				"Run 1 to 8 short dependent browser actions against current refs, within 8 seconds. The result says whether the steps were dispatched, names any boundary (navigation, dialog, new tab, stale ref, failure), then returns the successor state. Use current refs from browser_snapshot or browser_find; snapshot again after navigation, a stale ref, or an unavailable successor.",
 			parameters: obj({
@@ -906,7 +906,7 @@ function refTools(deps: BrowserDeps) {
 		appTool({
 			name: "computer_action",
 			modes: ["browser"],
-			risk: "none",
+			risk: "audit",
 			description:
 				"Last resort after playwright_execute and the ref tools: run 1 to 20 mouse, keyboard, clipboard and screenshot actions in order on one browser. Coordinates are pixels in the latest screenshot. Keep each sleep at or below 2000 ms. Put a screenshot last when you need to see the result; the last screenshot is attached as an image.",
 			parameters: obj({
@@ -1106,7 +1106,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 		appTool({
 			name: "playwright_execute",
 			modes: ["browser"],
-			risk: "none",
+			risk: "audit",
 			description:
 				"Run a Playwright script in a browser. The code is the body of an async function with page, context and browser in scope; return a compact JSON value. One bounded script per page state: inspect, act, verify, return.",
 			parameters: obj({
