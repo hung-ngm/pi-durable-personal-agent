@@ -242,6 +242,26 @@ describe("telegram chunks", () => {
 		expect(html.join(" ").replace(/<[^>]*>/g, "")).toContain("the page (https://example.com/secret-path)");
 	});
 
+	it("keeps a fence info string from breaking out of the class attribute", () => {
+		expect(telegramHtml('```ts"<b>x</b>\nconst a = 1\n```')).toBe(
+			'<pre><code class="language-ts">const a = 1</code></pre>',
+		);
+		expect(telegramHtml("~~~c`x\nint a;\n~~~")).toBe('<pre><code class="language-c">int a;</code></pre>');
+	});
+
+	it("keeps every block of an oversized quote that starts with code", () => {
+		const code = Array.from({ length: 300 }, (_, n) => `> line ${n} ${"z".repeat(20)}`).join("\n");
+		const quote = `> \`\`\`\n${code}\n> \`\`\`\n>\n> the closing paragraph`;
+		const html = chunkMarkdown(quote, 4096).map(telegramHtml);
+		for (const part of html) expect(part.length).toBeLessThanOrEqual(4096);
+		expect(html.join("\n")).toContain("the closing paragraph");
+	});
+
+	it("drops chunks that would render as empty messages", () => {
+		expect(chunkMarkdown("![](https://example.com/a.png)", 4096)).toEqual([]);
+		expect(chunkMarkdown("hello\n\n![](https://example.com/a.png)", 4096)).toEqual(["hello"]);
+	});
+
 	it("splits one oversized paragraph into plain text that renders as written", () => {
 		const long = Array.from({ length: 900 }, (_, n) => `w${n}*`).join(" ");
 		const html = chunkMarkdown(long, 4096).map(telegramHtml);

@@ -89,7 +89,15 @@ export function Thread({
 	const rows = view === undefined ? [] : rowsOf(view.items);
 	const { running, thinking, tools, streaming, failure } = liveOf(view?.docs["pi.live"]);
 	const empty =
-		view !== undefined && rows.length === 0 && edgeOf(view.items) === "start" && waiting.length === 0;
+		view !== undefined &&
+		rows.length === 0 &&
+		edgeOf(view.items) === "start" &&
+		waiting.length === 0 &&
+		!running &&
+		failure === undefined &&
+		approvals.length === 0 &&
+		setups.length === 0 &&
+		(cards?.length ?? 0) === 0;
 
 	return (
 		<MessageScrollerProvider autoScroll>

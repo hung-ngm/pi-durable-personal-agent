@@ -51,7 +51,7 @@ function block(node: Block, depth: number): string {
 		case "code":
 			return node.lang === ""
 				? `<pre>${escapeHtml(node.text)}</pre>`
-				: `<pre><code class="language-${node.lang}">${escapeHtml(node.text)}</code></pre>`;
+				: `<pre><code class="language-${escapeHtml(node.lang)}">${escapeHtml(node.text)}</code></pre>`;
 		case "list":
 			return node.items
 				.map((item, index) => {
@@ -101,15 +101,16 @@ function inline(node: Inline): string {
 const size = (markdown: string) => telegramHtml(markdown).length;
 
 export function chunkMarkdown(text: string, limit: number): string[] {
-	const pieces = splitBlocks(text).flatMap((source) =>
-		size(source) <= limit ? [source] : tooBig(source, limit),
-	);
+	const pieces = splitBlocks(text)
+		.filter((source) => telegramHtml(source).trim() !== "")
+		.flatMap((source) => (size(source) <= limit ? [source] : tooBig(source, limit)));
 	return pack(pieces, "\n\n", (body) => body, size, limit);
 }
 
 function tooBig(source: string, limit: number): string[] {
-	const [only] = parse(source);
-	if (only?.type === "code") {
+	const parsed = parse(source);
+	const [only] = parsed;
+	if (parsed.length === 1 && only?.type === "code") {
 		const longest = (only.text.match(/`+|~+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
 		const fence = "`".repeat(Math.max(3, longest + 1));
 		const wrap = (body: string) => `${fence}${only.lang}\n${body}\n${fence}`;

@@ -43,12 +43,14 @@ const load: EntryLoader = async (query) => {
 	return page.more ? { items: page.entries, next: {} } : { items: page.entries };
 };
 
-const transcript = new ConversationTranscript(load);
+let transcript = new ConversationTranscript(load);
 let latest: ConversationView | undefined;
 let socket: WebSocket | undefined;
 let decisions: string[] = [];
 
-const state = store<ChatState>({ status: "connecting", approvals: [], setups: [], outbox: [] }, (self) => {
+const initial: ChatState = { status: "connecting", approvals: [], setups: [], outbox: [] };
+
+const state = store<ChatState>(initial, (self) => {
 	let retry = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let stopped = false;
@@ -94,6 +96,10 @@ const state = store<ChatState>({ status: "connecting", approvals: [], setups: []
 		clearTimeout(timer);
 		socket?.close();
 		socket = undefined;
+		transcript = new ConversationTranscript(load);
+		latest = undefined;
+		decisions = [];
+		self.set(initial);
 	};
 });
 

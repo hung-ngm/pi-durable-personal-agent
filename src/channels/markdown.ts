@@ -51,7 +51,7 @@ function block(node: RootContent): Block[] {
 		case "thematicBreak":
 			return [{ type: "rule" }];
 		case "code":
-			return [{ type: "code", lang: node.lang ?? "", text: node.value }];
+			return [{ type: "code", lang: node.lang?.match(/^[\w+#.-]*/)?.[0] ?? "", text: node.value }];
 		case "blockquote":
 			return node.children.flatMap(block);
 		case "list":

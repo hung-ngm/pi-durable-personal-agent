@@ -140,6 +140,14 @@ describe("chat thread", () => {
 		expect(text(html)).toContain("|Say something to start.|");
 		expect(html).not.toContain("Start of conversation");
 	});
+
+	it("drops the invitation once a new conversation has a run or a failure", () => {
+		const running = text(render([], { run: {} }));
+		expect(running).toContain("|Thinking|");
+		expect(running).not.toContain("Say something to start.");
+		const failed = text(render([], { runFailure: { reason: "model_error", detail: "Overloaded" } }));
+		expect(failed).not.toContain("Say something to start.");
+	});
 });
 
 const markdown = (text: string, streaming = false) =>
