@@ -136,7 +136,7 @@ bun run check
 
 ## Deploy
 
-GitHub Actions runs the same checks as `bun run check` on every push and pull request: `bun run check:static` in one job and the tests split across three parallel jobs with `vitest --shard`. A push that changes only Markdown files runs nothing, which matches the pre-commit hook. After a push to `main` passes, it deploys with `bunx wrangler deploy`. The deploy fails unless production `/health` returns 200.
+GitHub Actions runs the same checks as `bun run check` on every push: `bun run check:static` in one job and the tests split across three parallel jobs with `vitest --shard`. A pull request shows the checks of its branch's push, so CI does not run its commits twice. A newer push to a branch other than `main` cancels that branch's older run; every push to `main` runs to the end. A push that changes only Markdown files runs nothing, which matches the pre-commit hook. After a push to `main` passes, it deploys with `bunx wrangler deploy`. The deploy fails unless production `/health` returns 200.
 
 To deploy your own copy, follow these steps:
 
