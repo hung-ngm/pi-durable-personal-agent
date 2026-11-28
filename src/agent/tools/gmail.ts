@@ -1,7 +1,7 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { ADDRESS, googleFailure, googleValue } from "./google-result";
+import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -160,8 +160,9 @@ const thread = (threadId: string | undefined) => (threadId === undefined ? {} : 
 
 export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDomain">) {
 	return [
-		defineTool({
+		appTool({
 			name: "gmail_search",
+			modes: ["chat", "routine"],
 			description:
 				"Search the owner's Gmail with Gmail search syntax, such as from:alice newer_than:7d. Returns each message's ids, From, To, Subject, Date, Message-ID, labels and a snippet.",
 			parameters: obj({
@@ -191,8 +192,9 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 				return text(untrusted("gmail", JSON.stringify(found, null, 1)));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "gmail_read_thread",
+			modes: ["chat", "routine"],
 			description:
 				"Read the last 20 messages of a Gmail thread, each with its plain-text body and attachment names.",
 			parameters: obj({ threadId: str({ minLength: 1, maxLength: 200 }) }),
@@ -214,8 +216,10 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 				return text(untrusted("gmail", JSON.stringify({ threadId, messages }, null, 1)));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "gmail_create_draft",
+			modes: ["chat", "routine"],
+			risk: "audit",
 			description:
 				"Save an email as a draft in the owner's Gmail without sending it. Runs without approval, so use it to prepare mail the owner sends later. To reply, pass threadId and inReplyTo from gmail_search.",
 			parameters: MessageParameters,
@@ -241,8 +245,10 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "gmail_send",
+			modes: ["chat", "routine"],
+			risk: "approve",
 			description:
 				"Send an email from the owner's Gmail. The owner approves the exact email first. To reply, pass threadId and inReplyTo from gmail_search.",
 			parameters: MessageParameters,

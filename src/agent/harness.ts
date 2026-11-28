@@ -8,7 +8,6 @@ import {
 	hook,
 	type ModelRef,
 	section,
-	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
@@ -20,7 +19,7 @@ import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
 import { taskForConversation } from "./browser/tasks";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
-import { type MemorySection, MODES, type Mode } from "./modes";
+import { type MemorySection, type Mode, SECTIONS } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
@@ -29,6 +28,7 @@ import { calendarTools } from "./tools/calendar";
 import { contactsTools } from "./tools/contacts";
 import { devTools } from "./tools/dev";
 import { gmailTools } from "./tools/gmail";
+import { toolManifest } from "./tools/manifest";
 import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
@@ -119,7 +119,7 @@ async function modeOf(db: Db, conversationId: ConversationId): Promise<Mode> {
 export function buildRegistry(deps: AgentDeps) {
 	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
 		section(key, async (input) =>
-			MODES[await modeOf(deps.db, input.conversationId)].sections.includes(key) ? render(deps.db) : undefined,
+			SECTIONS[await modeOf(deps.db, input.conversationId)].includes(key) ? render(deps.db) : undefined,
 		);
 
 	const registry = createRegistry();
@@ -152,8 +152,7 @@ export function buildRegistry(deps: AgentDeps) {
 		}),
 	);
 	if (deps.devTools) deps.vault.allowDevSink();
-	const dev = deps.devTools ? devTools(deps) : [];
-	const tools: ToolRegistration[] = [
+	const manifest = toolManifest([
 		...memoryTools(deps),
 		...routineTools(deps),
 		...ownerTools(deps),
@@ -162,26 +161,26 @@ export function buildRegistry(deps: AgentDeps) {
 		...gmailTools(deps),
 		...calendarTools(deps),
 		...contactsTools(deps),
-		...runBrowserTools({ ...deps, workerTools: () => toolsFor("browser") }),
+		...runBrowserTools({ ...deps, workerTools: () => manifest.inMode("browser") }),
 		...browserWorkerTools(deps),
-		...dev,
-	];
+		...(deps.devTools ? devTools(deps) : []),
+	]);
+	const { tools } = manifest;
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	registry.install(toolTiming());
-	registry.install(browserCardsExtension(deps, MODES.browser.tools));
+	registry.install(
+		browserCardsExtension(
+			deps,
+			manifest.inMode("browser").map((tool) => tool.name),
+		),
+	);
 	registry.install(
 		maskExtension(
 			deps.vault.mask,
 			tools.map((tool) => tool.name),
 		),
 	);
-	registry.install(approvalGate({ ...deps, mask: deps.vault.mask }));
-	const toolsFor = (mode: Mode): ToolRegistration[] =>
-		[...MODES[mode].tools, ...(mode === "chat" ? dev.map((tool) => tool.name) : [])].map((name) => {
-			const tool = tools.find((candidate) => candidate.name === name);
-			if (tool === undefined) throw new Error(`Mode ${mode} names an unregistered tool ${name}`);
-			return tool;
-		});
-	return { registry, toolsFor };
+	registry.install(approvalGate({ ...deps, mask: deps.vault.mask, riskOf: manifest.riskOf }));
+	return { registry, toolsFor: manifest.inMode };
 }

@@ -1,9 +1,10 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineSignal, defineTool } from "@earendil-works/pi-durable";
+import { defineSignal } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { closeQuestion, openQuestion, QUESTION_TTL_MS } from "../routines/questions";
 import { routineForConversation } from "../routines/routines";
+import { appTool } from "./manifest";
 import { text } from "./result";
 
 export const Answer = defineSignal({ name: "app.answer", version: 1, schema: obj({ text: str() }) });
@@ -12,8 +13,9 @@ const AskParameters = obj({ question: str() });
 
 export function ownerTools(deps: AgentDeps) {
 	return [
-		defineTool<typeof AskParameters, JsonValue, { questionId: string }>({
+		appTool<typeof AskParameters, JsonValue, { questionId: string }>({
 			name: "ask_user",
+			modes: ["chat", "routine"],
 			description:
 				"In a scheduled run, ask the owner a question on Telegram and wait up to an hour for the answer. In chat, ask in your reply instead.",
 			parameters: AskParameters,
@@ -45,8 +47,10 @@ export function ownerTools(deps: AgentDeps) {
 				return text("The owner did not answer within an hour.", true);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "send_message",
+			modes: ["chat", "routine"],
+			risk: "audit",
 			description:
 				"Send the owner a message on Telegram now. Use it to reach the owner outside this conversation.",
 			parameters: obj({ text: str({ minLength: 1 }) }),

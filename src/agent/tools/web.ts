@@ -1,7 +1,7 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { ExaError } from "../../integrations/exa";
 import type { AgentDeps } from "../harness";
+import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -15,8 +15,9 @@ const failure = (error: ExaError, detail: string) =>
 
 export function webTools(deps: Pick<AgentDeps, "web">) {
 	return [
-		defineTool({
+		appTool({
 			name: "web_search",
+			modes: ["chat", "routine"],
 			description:
 				"Search the web. Returns the title, URL, publication date and highlighted passages of each result. Cite the URLs you use.",
 			parameters: obj({
@@ -41,8 +42,10 @@ export function webTools(deps: Pick<AgentDeps, "web">) {
 				return text(untrusted("web search", listing));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "web_fetch",
+			modes: ["chat", "routine"],
+			risk: "audit",
 			description:
 				"Read the text of one https web page, cut to 12,000 characters. Each fetch is recorded in the audit log.",
 			parameters: obj({ url: str({ minLength: 1, maxLength: 2000 }) }),

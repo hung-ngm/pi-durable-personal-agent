@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineTool, type ToolExecutionApi, type ToolExecutionResult } from "@earendil-works/pi-durable";
+import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 import {
 	arr,
 	bool,
@@ -30,6 +30,7 @@ import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
 import { handle, type VaultPayload } from "../vault/types";
+import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -558,8 +559,10 @@ function fillReport(fields: {
 }
 
 function vaultTool(deps: BrowserDeps) {
-	return defineTool({
+	return appTool({
 		name: "fill_from_vault",
+		modes: ["browser"],
+		risk: "audit",
 		executionMode: "sequential",
 		description:
 			"Fill a vault secret into the form that holds the focused field. Focus the username, password or card field first. A login needs a browser created with save_changes: true. Returns the kind, the frame origin, the filled fields and success, never a value.",
@@ -673,8 +676,9 @@ async function captureImage(
 }
 
 function imageTool(deps: BrowserDeps) {
-	return defineTool({
+	return appTool({
 		name: "capture_browser_image",
+		modes: ["browser"],
 		description:
 			"Save an image for the owner: the viewport, the full page, an element by ref, or image_resource, the picture under a ref downloaded with the page's cookies. Returns an image id to pass in complete_browser_task images.",
 		parameters: obj({
@@ -717,8 +721,9 @@ function imageTool(deps: BrowserDeps) {
 
 function refTools(deps: BrowserDeps) {
 	return [
-		defineTool({
+		appTool({
 			name: "browser_snapshot",
+			modes: ["browser"],
 			description:
 				"Return an accessibility snapshot of the page with element refs. Re-snapshot after navigation or when a ref is stale.",
 			parameters: obj({
@@ -743,8 +748,9 @@ function refTools(deps: BrowserDeps) {
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "browser_text",
+			modes: ["browser"],
 			description: "Return the visible text of the page, or of one element when ref is given.",
 			parameters: obj({
 				session_id: sessionId,
@@ -762,8 +768,9 @@ function refTools(deps: BrowserDeps) {
 				return text(untrusted(run.origin, body, RESULT_LIMIT));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "browser_find",
+			modes: ["browser"],
 			description: "Find elements that match a description and return their snapshot refs.",
 			parameters: obj({
 				session_id: sessionId,
@@ -792,8 +799,9 @@ function refTools(deps: BrowserDeps) {
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "browser_wait_for",
+			modes: ["browser"],
 			description:
 				"Wait for page text, element, URL, title, value, or state evidence without delivering input.",
 			parameters: obj({
@@ -845,8 +853,9 @@ function refTools(deps: BrowserDeps) {
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "browser_act",
+			modes: ["browser"],
 			description:
 				"Run 1 to 8 short dependent browser actions against current refs, within 8 seconds. The result says whether the steps were dispatched, names any boundary (navigation, dialog, new tab, stale ref, failure), then returns the successor state. Use current refs from browser_snapshot or browser_find; snapshot again after navigation, a stale ref, or an unavailable successor.",
 			parameters: obj({
@@ -888,8 +897,9 @@ function refTools(deps: BrowserDeps) {
 				});
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "computer_action",
+			modes: ["browser"],
 			description:
 				"Last resort after playwright_execute and the ref tools: run 1 to 20 mouse, keyboard, clipboard and screenshot actions in order on one browser. Coordinates are pixels in the latest screenshot. Keep each sleep at or below 2000 ms. Put a screenshot last when you need to see the result; the last screenshot is attached as an image.",
 			parameters: obj({
@@ -978,8 +988,10 @@ function refTools(deps: BrowserDeps) {
 
 export function browserWorkerTools(deps: BrowserDeps) {
 	return [
-		defineTool({
+		appTool({
 			name: "manage_browsers",
+			modes: ["browser"],
+			risk: "audit",
 			description:
 				'Manage browsers on the owner\'s persistent profile. Create read-only browsers by default. Immediately before a login, create one with save_changes: true, then delete it after sign-in so the profile saves. Only one writer may exist. "list" and "get" inspect this task\'s browsers.',
 			parameters: obj({
@@ -1084,8 +1096,9 @@ export function browserWorkerTools(deps: BrowserDeps) {
 				}
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "playwright_execute",
+			modes: ["browser"],
 			description:
 				"Run a Playwright script in a browser. The code is the body of an async function with page, context and browser in scope; return a compact JSON value. One bounded script per page state: inspect, act, verify, return.",
 			parameters: obj({
@@ -1115,8 +1128,10 @@ export function browserWorkerTools(deps: BrowserDeps) {
 		...refTools(deps),
 		vaultTool(deps),
 		imageTool(deps),
-		defineTool({
+		appTool({
 			name: "request_approval",
+			modes: ["browser"],
+			risk: "approve",
 			description:
 				"Ask the owner to approve a consequential action before you take it: a purchase, a message to another person, a destructive change, or anything else that cannot be undone. Waits for the owner's tap. Act only after it returns approved, and only within the terms it names.",
 			parameters: obj({
@@ -1139,8 +1154,9 @@ export function browserWorkerTools(deps: BrowserDeps) {
 				return text(`The owner approved this action. Go ahead within exactly these terms:\n${terms}`);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "complete_browser_task",
+			modes: ["browser"],
 			description:
 				"Finish the assignment with its result for the coordinator, then end your turn. status success only for an achieved and verified outcome; failure for a blocker, a denial, or anything incomplete.",
 			parameters: obj({

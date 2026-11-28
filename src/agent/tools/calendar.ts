@@ -1,7 +1,7 @@
-import { defineTool } from "@earendil-works/pi-durable";
 import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
 import { ADDRESS, googleFailure, googleValue } from "./google-result";
+import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -47,8 +47,9 @@ const timezone = () => opt(str({ minLength: 1, maxLength: 64, description: "IANA
 
 export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 	return [
-		defineTool({
+		appTool({
 			name: "calendar_list_events",
+			modes: ["chat", "routine"],
 			description: "List the events of one of the owner's Google calendars in an exact time range.",
 			parameters: obj({
 				calendarId: opt(str({ minLength: 1, maxLength: 200, description: "Default primary." })),
@@ -77,8 +78,9 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				return text(untrusted("calendar", JSON.stringify(events, null, 1)));
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "calendar_check_availability",
+			modes: ["chat", "routine"],
 			description: "Check the busy periods of up to 10 Google calendars in an exact time range.",
 			parameters: obj({
 				calendars: opt(arr(str({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
@@ -115,8 +117,10 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				);
 			},
 		}),
-		defineTool({
+		appTool({
 			name: "calendar_create_event",
+			modes: ["chat", "routine"],
+			risk: "approve",
 			description:
 				"Create a private, confirmed event on one of the owner's Google calendars. The owner approves it first. Google emails invitations only when attendees is not empty.",
 			parameters: obj({
