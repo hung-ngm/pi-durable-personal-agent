@@ -36,7 +36,7 @@ import {
 	pendingApprovals,
 } from "./approvals/approvals";
 import { Decision } from "./approvals/gate";
-import { settleAudit, startAudit } from "./audit";
+import { deliveryOutcome, type Effects, effects, settleInterruptedEffects } from "./audit";
 import { type BrowserImage, findImages } from "./browser/images";
 import { closeSession, openSessions } from "./browser/sessions";
 import { browserCards, completeTask, getTask } from "./browser/tasks";
@@ -138,6 +138,7 @@ export class UserAgent extends DurableObject<Env> {
 	#reply!: ReplyTask;
 	#db!: Db;
 	#vault!: Vault;
+	#effects!: Effects;
 	#access!: ModelAccess;
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
 	#deps!: AgentDeps;
@@ -174,16 +175,15 @@ export class UserAgent extends DurableObject<Env> {
 	async #open(): Promise<void> {
 		await this.#retryOpenOnFailure();
 		this.#db = await openDb(this.ctx.storage);
+		await settleInterruptedEffects(this.#db, this.now());
 		this.#vault = await Vault.open(this.#db, this.env.VAULT_MASTER_KEY);
+		this.#effects = effects(this.#db, () => this.now(), this.#vault.mask);
 		this.#access = this.modelAccess();
 		const { models, model, thinkingLevel } = this.#access;
 		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel;
 		this.#reply = replyTask(
 			telegram,
-			{
-				start: (entry) => startAudit(this.#db, { ...entry, startedAt: this.now() }),
-				settle: (key, status, outcome) => settleAudit(this.#db, key, status, outcome, this.now()),
-			},
+			this.#effects,
 			(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
 			this.#vault.mask,
 			{
@@ -203,7 +203,7 @@ export class UserAgent extends DurableObject<Env> {
 			db: this.#db,
 			now: () => this.now(),
 			reply: this.#reply,
-			sendToOwner: (text) => this.#sendToOwner(text),
+			sendToOwner: (key, text) => this.#sendToOwner(key, text),
 			routinesChanged: () => this.#arm(),
 			approvalOpened: (approval) => this.#approvalOpened(approval),
 			approvalClosed: (approval) => this.#approvalClosed(approval),
@@ -276,13 +276,16 @@ export class UserAgent extends DurableObject<Env> {
 		return row?.chat_id ?? null;
 	}
 
-	async #sendToOwner(text: string): Promise<SendOutcome> {
+	async #sendToOwner(key: string, text: string): Promise<SendOutcome> {
 		const chatId = await this.#ownerChat();
 		if (chatId === null) return "telegram_not_linked";
-		const result = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel.send(
-			chatId,
-			this.#vault.mask(text),
+		const effect = await this.#effects.run(
+			{ key, action: "telegram_send", detail: "message to the owner" },
+			() => telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel.send(chatId, this.#vault.mask(text)),
+			deliveryOutcome,
 		);
+		if (!effect.ran) return effect.status === "succeeded" ? "sent" : `the send was already ${effect.status}`;
+		const result = effect.value;
 		switch (result.kind) {
 			case "sent":
 				return "sent";
@@ -391,40 +394,34 @@ export class UserAgent extends DurableObject<Env> {
 	async #approvalOpened(approval: Approval): Promise<void> {
 		const chatId = await this.#ownerChat();
 		let telegram: { chat: string; message: number } | null = null;
-		const key = `approval-message:${approval.id}`;
-		const started =
-			chatId === null
-				? "skipped"
-				: await startAudit(this.#db, {
-						key,
-						action: "telegram_send",
-						detail: `approval request for ${approval.tool}`,
-						approvalId: approval.id,
-						startedAt: this.now(),
-					});
-		if (started === "started")
-			await settleAudit(this.#db, key, "outcome_unknown", "restarted during the send", this.now());
-		if (started === "new" && chatId !== null) {
+		if (chatId !== null) {
 			const minutes = Math.round(APPROVAL_TTL_MS / 60_000);
 			const whole = approval.arguments.length <= APPROVAL_CUT;
 			const where = whole
 				? ""
 				: `This request is too long to show here. Read all of it and decide on the web: ${new URL(this.env.BETTER_AUTH_URL).origin}\n\n`;
-			const sent = await telegramClient(this.env.TELEGRAM_BOT_TOKEN).sendWithButtons(
-				chatId,
-				`Approve this action?\n\n${this.#vault.mask(approvalText(approval))}\n\n${where}New messages wait until you decide. The request expires in ${minutes} minutes.`,
-				whole
-					? [
-							{ text: "Approve", data: decisionData(approval.id, true) },
-							{ text: "Deny", data: decisionData(approval.id, false) },
-						]
-					: [],
+			const sent = await this.#effects.run(
+				{
+					key: `approval-message:${approval.id}`,
+					action: "telegram_send",
+					detail: `approval request for ${approval.tool}`,
+					approvalId: approval.id,
+				},
+				() =>
+					telegramClient(this.env.TELEGRAM_BOT_TOKEN).sendWithButtons(
+						chatId,
+						`Approve this action?\n\n${this.#vault.mask(approvalText(approval))}\n\n${where}New messages wait until you decide. The request expires in ${minutes} minutes.`,
+						whole
+							? [
+									{ text: "Approve", data: decisionData(approval.id, true) },
+									{ text: "Deny", data: decisionData(approval.id, false) },
+								]
+							: [],
+					),
+				deliveryOutcome,
 			);
-			const status =
-				sent.kind === "sent" ? "succeeded" : sent.kind === "unknown" ? "outcome_unknown" : "failed";
-			await settleAudit(this.#db, key, status, sent.kind === "sent" ? null : sent.kind, this.now());
-			if (sent.kind === "sent" && "messageId" in sent && sent.messageId !== null)
-				telegram = { chat: chatId, message: sent.messageId };
+			if (sent.ran && "messageId" in sent.value && sent.value.messageId !== null)
+				telegram = { chat: chatId, message: sent.value.messageId };
 		}
 		await markNotified(this.#db, approval.id, telegram);
 		await this.#broadcastApprovals();
@@ -432,11 +429,22 @@ export class UserAgent extends DurableObject<Env> {
 
 	async #approvalClosed(approval: Approval): Promise<void> {
 		await this.#broadcastApprovals();
-		if (approval.telegramChat === null || approval.telegramMessage === null) return;
-		await telegramClient(this.env.TELEGRAM_BOT_TOKEN).replaceText(
-			approval.telegramChat,
-			approval.telegramMessage,
-			`${this.#vault.mask(approvalText(approval))}\n\n${CLOSED_LABEL[approval.status]}`,
+		const { telegramChat, telegramMessage } = approval;
+		if (telegramChat === null || telegramMessage === null) return;
+		await this.#effects.run(
+			{
+				key: `approval-close:${approval.id}`,
+				action: "telegram_edit",
+				detail: `approval ${approval.status} for ${approval.tool}`,
+				approvalId: approval.id,
+			},
+			() =>
+				telegramClient(this.env.TELEGRAM_BOT_TOKEN).replaceText(
+					telegramChat,
+					telegramMessage,
+					`${this.#vault.mask(approvalText(approval))}\n\n${CLOSED_LABEL[approval.status]}`,
+				),
+			deliveryOutcome,
 		);
 	}
 

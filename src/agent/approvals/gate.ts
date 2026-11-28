@@ -6,7 +6,7 @@ import {
 	ToolTask,
 } from "@earendil-works/pi-durable";
 import { bool, obj } from "@earendil-works/pi-schema";
-import { recordBlocked, settleAudit, startAudit } from "../audit";
+import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../audit";
 import type { Db } from "../db";
 import type { Mask } from "../vault/mask";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
@@ -30,7 +30,7 @@ const BLOCKED: Record<Exclude<Decided, "approved">, string> = {
 	expired: "The owner did not answer within 30 minutes, so this did not run.",
 };
 
-const auditKey = (taskId: number) => `tool:${taskId}`;
+const auditKey = (taskId: number) => `${TOOL_AUDIT_PREFIX}${taskId}`;
 
 function outcome(result: ToolExecutionResult): string {
 	const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("");

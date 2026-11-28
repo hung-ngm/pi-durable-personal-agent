@@ -33,7 +33,10 @@ export function ownerTools(deps: AgentDeps) {
 						askedAt,
 						expiresAt: askedAt + QUESTION_TTL_MS,
 					});
-					const sent = await deps.sendToOwner(`${question}\n\n(Reply here to answer. I will wait one hour.)`);
+					const sent = await deps.sendToOwner(
+						`ask_user:${questionId}`,
+						`${question}\n\n(Reply here to answer. I will wait one hour.)`,
+					);
 					if (sent !== "sent") {
 						await closeQuestion(deps.db, questionId);
 						return text(`Could not reach the owner: ${sent}.`, true);
@@ -54,8 +57,8 @@ export function ownerTools(deps: AgentDeps) {
 			description:
 				"Send the owner a message on Telegram now. Use it to reach the owner outside this conversation.",
 			parameters: obj({ text: str({ minLength: 1 }) }),
-			async execute(args) {
-				const sent = await deps.sendToOwner(args.text);
+			async execute(args, api) {
+				const sent = await deps.sendToOwner(`send_message:${api.taskId}`, args.text);
 				return sent === "sent" ? text("Sent.") : text(`Not sent: ${sent}.`, true);
 			},
 		}),

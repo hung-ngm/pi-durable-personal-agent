@@ -70,7 +70,7 @@ export type AgentDeps = {
 	db: Db;
 	now(): number;
 	reply: ReplyTask;
-	sendToOwner(text: string): Promise<SendOutcome>;
+	sendToOwner(key: string, text: string): Promise<SendOutcome>;
 	routinesChanged(): Promise<void>;
 	approvalOpened(approval: Approval): Promise<void>;
 	approvalClosed(approval: Approval): Promise<void>;

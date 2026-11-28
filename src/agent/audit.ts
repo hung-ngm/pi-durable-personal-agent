@@ -1,3 +1,4 @@
+import type { SendResult } from "../channels/channel";
 import type { Db } from "./db";
 
 export type AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown";
@@ -64,6 +65,69 @@ export async function recordBlocked(db: Db, entry: AuditStart, outcome: string):
 		entry.startedAt,
 		entry.startedAt,
 	);
+}
+
+export const TOOL_AUDIT_PREFIX = "tool:";
+
+export type EffectIntent = Pick<AuditRow, "key" | "action" | "detail"> & { approvalId?: string };
+
+export type EffectOutcome = { status: Exclude<Settled, "blocked">; outcome: string | null };
+
+export type Effect<T> = { ran: true; value: T } | { ran: false; status: Settled };
+
+export type Effects = {
+	run<T>(
+		intent: EffectIntent,
+		perform: () => Promise<T>,
+		settle: (value: T) => EffectOutcome,
+	): Promise<Effect<T>>;
+};
+
+const INTERRUPTED = "the Durable Object restarted during this action";
+
+export function effects(db: Db, now: () => number, mask: (text: string) => string): Effects {
+	return {
+		async run(intent, perform, settle) {
+			const key = intent.key;
+			const started = await startAudit(db, { ...intent, detail: mask(intent.detail), startedAt: now() });
+			if (started === "started") {
+				await settleAudit(db, key, "outcome_unknown", INTERRUPTED, now());
+				return { ran: false, status: "outcome_unknown" };
+			}
+			if (started !== "new") return { ran: false, status: started };
+			try {
+				const value = await perform();
+				const { status, outcome } = settle(value);
+				await settleAudit(db, key, status, outcome === null ? null : mask(outcome), now());
+				return { ran: true, value };
+			} catch (error) {
+				await settleAudit(db, key, "failed", mask(String(error)), now());
+				throw error;
+			}
+		},
+	};
+}
+
+export async function settleInterruptedEffects(db: Db, now: number): Promise<void> {
+	await db.run(
+		"UPDATE audit SET status = 'outcome_unknown', outcome = ?, ended_at = ? WHERE status = 'started' AND key NOT LIKE ?",
+		INTERRUPTED,
+		now,
+		`${TOOL_AUDIT_PREFIX}%`,
+	);
+}
+
+export function deliveryOutcome(result: SendResult): EffectOutcome {
+	switch (result.kind) {
+		case "sent":
+			return { status: "succeeded", outcome: null };
+		case "retry":
+			return { status: "failed", outcome: `rate limited, retry after ${result.afterSeconds} s` };
+		case "rejected":
+			return { status: "failed", outcome: result.detail };
+		case "unknown":
+			return { status: "outcome_unknown", outcome: result.detail };
+	}
 }
 
 export async function auditRows(db: Db, limit = 100): Promise<AuditRow[]> {
