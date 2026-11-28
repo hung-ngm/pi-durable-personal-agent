@@ -482,7 +482,7 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 		if (sink !== undefined)
 			report(
 				node.getStart(source),
-				`${sink} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
+				`${sink} is banned. No HTML from the model reaches the page: render Markdown with Streamdown in web/src/chat/markdown.tsx.`,
 			);
 		if (file.startsWith("web/src/") && !file.startsWith(SHADCN_UI) && rendersRawElement(node))
 			report(

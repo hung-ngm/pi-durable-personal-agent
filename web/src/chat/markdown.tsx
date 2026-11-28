@@ -1,149 +1,120 @@
+import {
+	CodeBlock,
+	CodeBlockActions,
+	CodeBlockContent,
+	CodeBlockCopyButton,
+	CodeBlockHeader,
+	CodeBlockTitle,
+} from "@web/components/ui/code-block";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@web/components/ui/table";
-import type { ReactNode } from "react";
-import { artifactUrl, type Block, closeOpen, type Inline, parse } from "../../../shared/markdown";
+import type { ComponentProps } from "react";
+import {
+	defaultRehypePlugins,
+	type ExtraProps,
+	Streamdown,
+	type UrlTransform,
+	useIsCodeFenceIncomplete,
+} from "streamdown";
+import { Href } from "../../../shared/href";
 
-export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+const urlTransform: UrlTransform = (url, key) =>
+	key === "src" ? Href.artifact(url)?.url : Href.parse(url)?.url;
+
+function Code({ node: _, className, children, ...props }: ComponentProps<"code"> & ExtraProps) {
+	if (!("data-block" in props))
+		return (
+			<code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.9em]" {...props}>
+				{children}
+			</code>
+		);
 	return (
-		<div className="flex min-w-0 flex-col gap-3 text-sm leading-relaxed wrap-break-word">
-			{blocks(parse(streaming ? closeOpen(text) : text))}
-		</div>
+		<FencedCode
+			code={String(children ?? "").replace(/\n$/, "")}
+			language={/language-(\S+)/.exec(className ?? "")?.[1]}
+		/>
 	);
 }
 
-function blocks(nodes: readonly Block[], depth = 0): ReactNode[] {
-	return nodes.map((node, key) => block(node, key, depth));
+function FencedCode({ code, language }: { code: string; language: string | undefined }) {
+	const incomplete = useIsCodeFenceIncomplete();
+	return (
+		<CodeBlock className="my-0">
+			<CodeBlockHeader>
+				<CodeBlockTitle>{language ?? "text"}</CodeBlockTitle>
+				<CodeBlockActions>
+					<CodeBlockCopyButton value={code} disabled={incomplete} />
+				</CodeBlockActions>
+			</CodeBlockHeader>
+			<CodeBlockContent>{code}</CodeBlockContent>
+		</CodeBlock>
+	);
 }
 
-const bullet = (depth: number) =>
-	depth === 0 ? "list-disc" : depth === 1 ? "list-[circle]" : "list-[square]";
+function Link({ node: _, href, children }: ComponentProps<"a"> & ExtraProps) {
+	if (href === undefined) return children;
+	return (
+		<a
+			href={href}
+			target="_blank"
+			rel="noreferrer noopener"
+			className="underline underline-offset-3 hover:text-muted-foreground"
+		>
+			{children}
+		</a>
+	);
+}
+
+function Image({ node: _, src, alt }: ComponentProps<"img"> & ExtraProps) {
+	if (typeof src !== "string") return alt ?? null;
+	return (
+		<a className="my-2 block" href={src} target="_blank" rel="noreferrer">
+			<img src={src} alt={alt ?? ""} loading="lazy" className="block max-h-96 max-w-full rounded-md" />
+		</a>
+	);
+}
 
 const HEADING = "mt-2 font-semibold leading-snug";
 
-function block(node: Block, key: number, depth: number): ReactNode {
-	switch (node.type) {
-		case "paragraph":
-			return (
-				<p key={key} className="my-0">
-					{inlines(node.content)}
-				</p>
-			);
-		case "heading":
-			return node.level === 1 ? (
-				<h3 key={key} className={`${HEADING} text-lg`}>
-					{inlines(node.content)}
-				</h3>
-			) : node.level === 2 ? (
-				<h4 key={key} className={`${HEADING} text-base`}>
-					{inlines(node.content)}
-				</h4>
-			) : (
-				<h5 key={key} className={HEADING}>
-					{inlines(node.content)}
-				</h5>
-			);
-		case "rule":
-			return <hr key={key} className="border-border" />;
-		case "code":
-			return (
-				<pre
-					key={key}
-					className="my-0 overflow-x-auto rounded-lg border border-input px-3 py-3 font-mono leading-relaxed text-foreground dark:bg-input/30"
-				>
-					<code>{node.text}</code>
-				</pre>
-			);
-		case "list": {
-			const items = node.items.map((item, index) => (
-				<li key={index}>
-					<div className="flex flex-col gap-1">{blocks(item, depth + 1)}</div>
-				</li>
-			));
-			return node.ordered ? (
-				<ol key={key} start={node.start} className="my-0 flex list-decimal flex-col gap-1 pl-6">
-					{items}
-				</ol>
-			) : (
-				<ul key={key} className={`my-0 flex flex-col gap-1 pl-6 ${bullet(depth)}`}>
-					{items}
-				</ul>
-			);
-		}
-		case "table":
-			return (
-				<Table key={key} className="w-auto">
-					<TableHeader>
-						<TableRow>
-							{node.head.map((cell, column) => (
-								<TableHead key={column} style={{ textAlign: node.align[column] ?? undefined }}>
-									{inlines(cell)}
-								</TableHead>
-							))}
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{node.rows.map((row, index) => (
-							<TableRow key={index}>
-								{row.map((cell, column) => (
-									<TableCell key={column} style={{ textAlign: node.align[column] ?? undefined }}>
-										{inlines(cell)}
-									</TableCell>
-								))}
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
-			);
-	}
-}
+const components = {
+	code: Code,
+	a: Link,
+	img: Image,
+	strong: "strong" as const,
+	table: ({ node: _, className: __, ...props }: ComponentProps<"table"> & ExtraProps) => <Table {...props} />,
+	thead: ({ node: _, className: __, ...props }: ComponentProps<"thead"> & ExtraProps) => (
+		<TableHeader {...props} />
+	),
+	tbody: ({ node: _, className: __, ...props }: ComponentProps<"tbody"> & ExtraProps) => (
+		<TableBody {...props} />
+	),
+	tr: ({ node: _, className: __, ...props }: ComponentProps<"tr"> & ExtraProps) => <TableRow {...props} />,
+	th: ({ node: _, className: __, ...props }: ComponentProps<"th"> & ExtraProps) => <TableHead {...props} />,
+	td: ({ node: _, className: __, ...props }: ComponentProps<"td"> & ExtraProps) => <TableCell {...props} />,
+	h1: ({ node: _, ...props }: ComponentProps<"h3"> & ExtraProps) => (
+		<h3 className={`${HEADING} text-lg`} {...props} />
+	),
+	h2: ({ node: _, ...props }: ComponentProps<"h4"> & ExtraProps) => (
+		<h4 className={`${HEADING} text-base`} {...props} />
+	),
+	h3: ({ node: _, ...props }: ComponentProps<"h5"> & ExtraProps) => <h5 className={HEADING} {...props} />,
+};
+const sanitize = defaultRehypePlugins.sanitize;
+if (sanitize === undefined) throw new Error("Streamdown no longer exports its sanitize plugin.");
+const rehypePlugins = [sanitize];
 
-function inlines(nodes: readonly Inline[]): ReactNode[] {
-	return nodes.map(inline);
-}
-
-function inline(node: Inline, key: number): ReactNode {
-	switch (node.type) {
-		case "text":
-			return node.text;
-		case "strong":
-			return <strong key={key}>{inlines(node.content)}</strong>;
-		case "em":
-			return <em key={key}>{inlines(node.content)}</em>;
-		case "code":
-			return (
-				<code key={key} className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.9em]">
-					{node.text}
-				</code>
-			);
-		case "break":
-			return <br key={key} />;
-		case "link":
-			return (
-				<a
-					key={key}
-					href={node.href.url}
-					target="_blank"
-					rel="noreferrer noopener"
-					className="underline underline-offset-3 hover:text-muted-foreground"
-				>
-					{inlines(node.content)}
-				</a>
-			);
-		case "image":
-			return (
-				<a
-					key={key}
-					className="my-2 block"
-					href={artifactUrl(node.artifact)}
-					target="_blank"
-					rel="noreferrer"
-				>
-					<img
-						src={artifactUrl(node.artifact)}
-						alt={node.alt}
-						loading="lazy"
-						className="block max-h-96 max-w-full rounded-md"
-					/>
-				</a>
-			);
-	}
+export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+	return (
+		<Streamdown
+			className="min-w-0 text-sm leading-relaxed wrap-break-word [&_ul_ul]:list-[circle] [&_ul_ul_ul]:list-[square]"
+			components={components}
+			rehypePlugins={rehypePlugins}
+			urlTransform={urlTransform}
+			skipHtml
+			controls={false}
+			isAnimating={streaming}
+			parseIncompleteMarkdown={streaming}
+		>
+			{text}
+		</Streamdown>
+	);
 }

@@ -1,4 +1,5 @@
 import { Button } from "@web/components/ui/button";
+import { CodeBlock, CodeBlockContent } from "@web/components/ui/code-block";
 import {
 	Item,
 	ItemActions,
@@ -23,9 +24,11 @@ export function Approval({ approval }: { approval: ApprovalCard }) {
 						Approve <strong>{approval.tool}</strong>?
 					</span>
 				</ItemTitle>
-				<pre className="m-0 max-h-60 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-					{approval.arguments}
-				</pre>
+				<CodeBlock size="sm">
+					<CodeBlockContent wrap className="max-h-60">
+						{approval.arguments}
+					</CodeBlockContent>
+				</CodeBlock>
 				<ItemDescription>
 					New messages wait until you decide. Expires at {new Date(approval.expiresAt).toLocaleTimeString()}.
 				</ItemDescription>

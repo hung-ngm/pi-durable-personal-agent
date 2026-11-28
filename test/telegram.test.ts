@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parse } from "../shared/markdown";
 import { issueLinkCode } from "../src/auth/telegram-link";
+import { parse } from "../src/channels/markdown";
 import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram";
 import { chunkMarkdown, telegramHtml } from "../src/channels/telegram-html";
 import { fakeTelegram, linkTelegram, type Session, script, signIn, until, update, webhook } from "./helpers";
@@ -239,7 +239,7 @@ describe("telegram chunks", () => {
 		const long = `${words("a")} [the page](https://example.com/secret-path) ${words("b")}`;
 		const html = chunkMarkdown(long, 4096).map(telegramHtml);
 		for (const part of html) expect(part.length).toBeLessThanOrEqual(4096);
-		expect(html.join(" ")).toContain("the page (https://example.com/secret-path)");
+		expect(html.join(" ").replace(/<[^>]*>/g, "")).toContain("the page (https://example.com/secret-path)");
 	});
 
 	it("splits one oversized paragraph into plain text that renders as written", () => {

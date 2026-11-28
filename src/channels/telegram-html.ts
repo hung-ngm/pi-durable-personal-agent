@@ -1,12 +1,5 @@
-import {
-	type Block,
-	type Inline,
-	parse,
-	plainInline,
-	plainText,
-	safeHref,
-	splitBlocks,
-} from "../../shared/markdown";
+import { Href } from "../../shared/href";
+import { type Block, type Inline, parse, plainInline, plainText, splitBlocks } from "./markdown";
 
 const escapeHtml = (text: string) =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -39,7 +32,7 @@ function withUrls(nodes: readonly Inline[]): Inline[] {
 		if (node.type !== "link" || node.href.local) return node;
 		const label = plainInline(node.content);
 		const url = node.href.url;
-		return { type: "text", text: safeHref(label)?.url === url ? label : `${label} (${url})` };
+		return { type: "text", text: Href.parse(label)?.url === url ? label : `${label} (${url})` };
 	});
 }
 
@@ -100,8 +93,6 @@ function inline(node: Inline): string {
 			return node.href.local
 				? inlines(node.content)
 				: `<a href="${escapeHtml(node.href.url)}">${inlines(node.content)}</a>`;
-		case "image":
-			return escapeHtml(node.alt);
 		case "break":
 			return "\n";
 	}
@@ -113,7 +104,7 @@ export function chunkMarkdown(text: string, limit: number): string[] {
 	const pieces = splitBlocks(text).flatMap((source) =>
 		size(source) <= limit ? [source] : tooBig(source, limit),
 	);
-	return pack(pieces, "\n\n", (body) => body, limit);
+	return pack(pieces, "\n\n", (body) => body, size, limit);
 }
 
 function tooBig(source: string, limit: number): string[] {
@@ -122,19 +113,21 @@ function tooBig(source: string, limit: number): string[] {
 		const longest = (only.text.match(/`+|~+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
 		const fence = "`".repeat(Math.max(3, longest + 1));
 		const wrap = (body: string) => `${fence}${only.lang}\n${body}\n${fence}`;
-		return pack(only.text.split("\n"), "\n", wrap, limit);
+		const measure = (body: string) => block({ ...only, text: body }, 0).length;
+		return pack(only.text.split("\n"), "\n", wrap, measure, limit);
 	}
 	const literal = (body: string) => body.replace(/[!-/:-@[-`{-~]/g, "\\$&");
-	return pack(telegramPlain(source).split("\n"), "\n", literal, limit);
+	return pack(telegramPlain(source).split("\n"), "\n", literal, (body) => size(literal(body)), limit);
 }
 
 function pack(
 	units: readonly string[],
 	join: string,
 	wrap: (body: string) => string,
+	measure: (body: string) => number,
 	limit: number,
 ): string[] {
-	const fits = (body: string) => size(wrap(body)) <= limit;
+	const fits = (body: string) => measure(body) <= limit;
 	const out: string[] = [];
 	let current: string | undefined;
 	for (const unit of units.flatMap((each) => splitToFit(each, fits))) {
