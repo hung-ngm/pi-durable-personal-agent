@@ -4,8 +4,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine, Timing } from "../shared/contracts";
 import { auditRows } from "../src/agent/audit";
 import { type RoutineRun, replyTask } from "../src/agent/reply";
+import { openQuestion } from "../src/agent/routines/questions";
 import { STALE_RUN_MS } from "../src/agent/routines/routines";
 import { latestRun, nextRun } from "../src/agent/routines/timing";
+import { ownerTools } from "../src/agent/tools/owner";
 
 import {
 	eventually,
@@ -161,6 +163,67 @@ describe("routines", () => {
 		);
 		await pause(500);
 		expect(telegram.sent()).not.toContain("unscripted");
+	});
+
+	it("answers a run's question from web chat", async () => {
+		const at = new Date((await clock()) + MINUTE).toISOString();
+		await schedule(
+			{ title: "Snack", instruction: "Ask what the owner wants to eat.", timing: { kind: "once", at } },
+			{ tool: "ask_user", args: { question: "Toast or fruit?" } },
+			"Toast it is.",
+		);
+		await afterDowntime(MINUTE + 1_000);
+		await until(() => telegram.sent().some((sent) => sent.startsWith("Toast or fruit?")));
+		await runInDurableObject(owner(), (instance: UserAgent) =>
+			instance.receive(
+				{ kind: "owner", userId: session.userId, via: "web" },
+				{ id: `web:${crypto.randomUUID()}`, channel: "web", kind: "message", text: "toast" },
+			),
+		);
+		await until(() => telegram.sent().includes("Toast it is."));
+		expect(await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest())).toContain(
+			"The owner answered: toast",
+		);
+	});
+
+	it("passes a Telegram reply to the main chat when the asking run has ended", async () => {
+		const now = await clock();
+		await withDb(session.userId, async (db) => {
+			await db.run("UPDATE questions SET status = 'closed' WHERE status = 'open'");
+			const ended = await db.get<{ id: number }>("SELECT id FROM pi_tasks WHERE status = 'terminal' LIMIT 1");
+			expect(ended).toBeDefined();
+			await openQuestion(db, {
+				id: crypto.randomUUID(),
+				taskId: (ended?.id ?? 0) as never,
+				text: "Still there?",
+				askedAt: now,
+				expiresAt: now + HOUR,
+			});
+		});
+		await script(session.userId, ["Got your message."]);
+		await webhook(update(OWNER_TG, { text: "an unrelated message" }));
+		await until(() => telegram.sent().includes("Got your message."));
+	});
+
+	it("closes a question when its ask_user call is cancelled", async () => {
+		const status = await withDb(session.userId, async (db) => {
+			const id = crypto.randomUUID();
+			await openQuestion(db, {
+				id,
+				taskId: 1 as never,
+				text: "Cancel me?",
+				askedAt: 0,
+				expiresAt: Date.now() + HOUR,
+			});
+			const ask = ownerTools({ db } as never).find((entry) => entry.tool.name === "ask_user");
+			await ask?.tool.cancel?.(
+				{ question: "Cancel me?" },
+				{ memo: async () => id } as never,
+				undefined as never,
+			);
+			return db.get<{ status: string }>("SELECT status FROM questions WHERE id = ?", id);
+		});
+		expect(status?.status).toBe("closed");
 	});
 
 	it("audits creating and deleting a routine", async () => {

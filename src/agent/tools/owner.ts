@@ -50,6 +50,10 @@ export function ownerTools(deps: AgentDeps) {
 				if (state !== undefined && "value" in state) return text(`The owner answered: ${state.value.text}`);
 				return text("The owner did not answer within an hour.", true);
 			},
+			async cancel(_args, api, context) {
+				const questionId = await api.memo<string>("question", context);
+				if (questionId !== undefined) await closeQuestion(deps.db, questionId);
+			},
 		}),
 		appTool({
 			name: "send_message",

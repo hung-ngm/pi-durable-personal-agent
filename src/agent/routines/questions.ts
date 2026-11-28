@@ -27,13 +27,13 @@ export function questionAnsweredBy(
 	db: Db,
 	inboundId: string,
 	now: number,
-): Promise<OpenQuestion | undefined> {
+): Promise<(OpenQuestion & { replay: boolean }) | undefined> {
 	return db.transaction(async (tx) => {
 		const answered = await tx.get<OpenQuestion>(
 			"SELECT id, task_id AS taskId FROM questions WHERE answered_by = ?",
 			inboundId,
 		);
-		if (answered !== undefined) return answered;
+		if (answered !== undefined) return { ...answered, replay: true };
 		const open = await tx.get<OpenQuestion>(
 			"SELECT id, task_id AS taskId FROM questions WHERE status = 'open' AND expires_at > ? ORDER BY asked_at LIMIT 1",
 			now,
@@ -44,6 +44,6 @@ export function questionAnsweredBy(
 			inboundId,
 			open.id,
 		);
-		return open;
+		return { ...open, replay: false };
 	});
 }

@@ -521,21 +521,9 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async #message(actor: Actor, inbound: MessageInbound): Promise<void> {
-		if (inbound.channel === "web") {
-			await this.#main.submit(
-				{
-					type: "input",
-					content: this.#vault.mask(inbound.text),
-					requestId: inbound.id,
-					entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
-				},
-				context,
-			);
-			return;
-		}
 		const question = await questionAnsweredBy(this.#db, inbound.id, this.now());
 		if (question !== undefined) {
-			await signalAs(
+			const result = await signalAs(
 				actor,
 				this.#ownerId,
 				this.#harness,
@@ -544,6 +532,18 @@ export class UserAgent extends DurableObject<Env> {
 					token: Answer,
 					key: question.id,
 					value: { text: this.#vault.mask(modelText(inbound)) },
+				},
+				context,
+			);
+			if (question.replay || (result !== "closed" && result !== "not_found")) return;
+		}
+		if (inbound.channel === "web") {
+			await this.#main.submit(
+				{
+					type: "input",
+					content: this.#vault.mask(inbound.text),
+					requestId: inbound.id,
+					entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
 				},
 				context,
 			);
