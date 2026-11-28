@@ -9,7 +9,13 @@ export type Row =
 	| { kind: "note"; id: EntryId; text: string };
 
 export type Edge = "start" | "earlier";
-export type Live = { running: boolean; streaming: string | undefined; failure: string | undefined };
+export type Live = {
+	running: boolean;
+	thinking: string | undefined;
+	tools: string[];
+	streaming: string | undefined;
+	failure: string | undefined;
+};
 
 const VAULT_LINES = new Map([
 	["app.vault_saved", "Saved as"],
@@ -28,18 +34,29 @@ function vaultName(data: EntryRecord["data"]): string {
 
 export function liveOf(doc: JsonObject | undefined): Live {
 	const content = objectOf(objectOf(doc?.generation)?.message)?.content;
-	const texts = Array.isArray(content)
+	const parts = Array.isArray(content)
 		? content.flatMap((block) => {
 				const part = objectOf(block);
-				return part?.type === "text" && typeof part.text === "string" ? [part.text] : [];
+				return part === undefined ? [] : [part];
 			})
-		: undefined;
-	const streaming = texts?.join("");
+		: [];
+	const strings = (type: string, field: string) =>
+		parts.flatMap((part) => {
+			const value = part[field];
+			return part.type === type && typeof value === "string" ? [value] : [];
+		});
+	const joined = (type: string, field: string) => {
+		const found = strings(type, field);
+		return found.length === 0 ? undefined : found.join("");
+	};
+	const streaming = joined("text", "text");
 	const failure = objectOf(doc?.runFailure);
 	const reason = failure?.reason;
 	const detail = failure?.detail;
 	return {
 		running: doc?.run !== undefined,
+		thinking: joined("thinking", "thinking"),
+		tools: strings("toolCall", "name"),
 		streaming: streaming === "" ? undefined : streaming,
 		failure:
 			typeof reason === "string"
@@ -77,10 +94,6 @@ export function rowsOf(items: readonly TranscriptItem[]): Row[] {
 
 export function edgeOf(items: readonly TranscriptItem[]): Edge {
 	return items[0]?.kind === "earlier" ? "earlier" : "start";
-}
-
-export function newestOf(rows: readonly Row[]): EntryId | undefined {
-	return rows.findLast((row) => row.kind === "message" || row.kind === "note")?.id;
 }
 
 export function keyOf(row: Row): string {

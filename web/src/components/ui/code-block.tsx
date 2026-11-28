@@ -95,6 +95,7 @@ function CodeBlockCopyButton({
 				variant={variant}
 				size={size}
 				aria-label={copied ? "Copied" : "Copy"}
+				title={copied ? "Copied" : "Copy"}
 				className={cn(className)}
 				onClick={(event) => {
 					onClick?.(event);

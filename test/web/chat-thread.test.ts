@@ -71,11 +71,10 @@ describe("chat thread", () => {
 		expect(html).toContain("<strong>answer</strong>");
 	});
 
-	it("anchors no item and keeps content-visibility off", () => {
-		const html = render(items);
+	it("anchors the owner's turns, pending ones included, and keeps content-visibility off", () => {
+		const html = render(items, {}, [{ id: "w1", text: "Still sending" }]);
 		const anchors = [...html.matchAll(/data-scroll-anchor="(\w+)"/g)].map(([, value]) => value);
-		expect(anchors).toHaveLength(5);
-		expect(anchors.every((value) => value === "false")).toBe(true);
+		expect(anchors).toEqual(["true", "false", "false", "true", "false", "true"]);
 		expect(html).not.toContain("content-visibility");
 	});
 
@@ -96,14 +95,37 @@ describe("chat thread", () => {
 		expect(streaming).toContain("<strong>writ</strong>");
 	});
 
-	it("keeps Thinking while the model streams only thinking or a tool call", () => {
-		for (const block of [
-			{ type: "thinking", thinking: "Let me see" },
-			{ type: "toolCall", id: "t1", name: "web_search", arguments: {} },
-		]) {
-			const html = render(items, { run: {}, generation: { message: { content: [block] } } });
-			expect(text(html)).toContain("|Thinking|");
-		}
+	it("shows the model's thinking behind a running Thinking line, and each tool it calls", () => {
+		const live = (content: JsonObject[]) => render(items, { run: {}, generation: { message: { content } } });
+		const lines = (html: string) =>
+			[...html.matchAll(/data-slot="trace-line" data-status="(\w+)"[^>]*>(.*?)<\/span><\/span>/g)].map(
+				([, status, inner]) => `${status}:${text(inner ?? "")}`,
+			);
+
+		const thinking = live([{ type: "thinking", thinking: "Let me see" }]);
+		expect(lines(thinking)).toEqual(["running:|Thinking"]);
+		expect(thinking).toContain('data-slot="trace-collapsible-trigger"');
+
+		const tool = live([{ type: "toolCall", id: "t1", name: "web_search", arguments: {} }]);
+		expect(lines(tool)).toEqual(["running:|Using web_search"]);
+
+		const both = live([
+			{ type: "thinking", thinking: "" },
+			{ type: "text", text: "Here" },
+		]);
+		expect(lines(both)).toEqual(["running:|Thinking"]);
+		expect(both).not.toContain('data-slot="trace-collapsible-trigger"');
+		expect(text(both)).toContain("|Here|");
+	});
+
+	it("offers Copy under each finished reply and not under the streaming one", () => {
+		const html = render(items, {
+			run: {},
+			generation: { message: { content: [{ type: "text", text: "Still writing" }] } },
+		});
+		const copies = [...html.matchAll(/data-slot="message-copy-button"[^>]*aria-label="(\w+)"/g)];
+		expect(copies.map(([, label]) => label)).toEqual(["Copy", "Copy"]);
+		expect(html.lastIndexOf('data-slot="message-copy-button"')).toBeLessThan(html.indexOf("Still writing"));
 	});
 
 	it("shows no note for an entry kind named after an Object property", () => {
@@ -114,6 +136,7 @@ describe("chat thread", () => {
 
 	it("invites the first message in an empty conversation", () => {
 		const html = render([]);
+		expect(html).toContain('data-slot="empty"');
 		expect(text(html)).toContain("|Say something to start.|");
 		expect(html).not.toContain("Start of conversation");
 	});

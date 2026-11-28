@@ -1,7 +1,9 @@
-import type { EntryId, TranscriptView } from "@earendil-works/pi-durable";
+import type { TranscriptView } from "@earendil-works/pi-durable";
 import { Alert, AlertDescription } from "@web/components/ui/alert";
 import { Bubble, BubbleContent } from "@web/components/ui/bubble";
 import { Button } from "@web/components/ui/button";
+import { CodeBlockCopyButton } from "@web/components/ui/code-block";
+import { Empty, EmptyDescription, EmptyHeader } from "@web/components/ui/empty";
 import { Marker, MarkerContent } from "@web/components/ui/marker";
 import { Message, MessageContent, MessageFooter } from "@web/components/ui/message";
 import {
@@ -12,41 +14,29 @@ import {
 	MessageScrollerProvider,
 	MessageScrollerViewport,
 } from "@web/components/ui/message-scroller";
-import { ArrowDownIcon, CircleAlertIcon } from "lucide-react";
-import { memo, type ReactNode, type UIEvent } from "react";
+import {
+	Trace,
+	TraceCollapsible,
+	TraceCollapsibleContent,
+	TraceCollapsibleTrigger,
+	TraceIcon,
+	TraceLine,
+	TraceTitle,
+} from "@web/components/ui/trace";
+import { CircleAlertIcon, WrenchIcon } from "lucide-react";
+import { memo, type ReactNode } from "react";
 import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
 import { viewer } from "../browser/live-view";
-import { store, useStore } from "../lib/store";
+import { useStore } from "../lib/store";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
 import { Markdown } from "./markdown";
-import { type Edge, edgeOf, keyOf, liveOf, newestOf, type Row, rowsOf } from "./rows";
+import { type Edge, edgeOf, keyOf, liveOf, type Row, rowsOf } from "./rows";
 import { chat, type Outgoing } from "./store";
 
-type Scroll = { atBottom: boolean; readTo?: EntryId };
-
 const BAND_PX = 600;
-const BOTTOM_PX = 4;
 const VIEWPORT = "[data-slot=message-scroller-viewport]";
-
-const scroll = store<Scroll>({ atBottom: true });
-
-function newestNow(): EntryId | undefined {
-	const items = chat.get().view?.items;
-	return items === undefined ? undefined : newestOf(rowsOf(items));
-}
-
-function onScroll(event: UIEvent<HTMLDivElement>) {
-	const viewport = event.currentTarget;
-	if (viewport.clientHeight === 0) return;
-	const atBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < BOTTOM_PX;
-	const previous = scroll.get();
-	if (atBottom === previous.atBottom && !atBottom) return;
-	const readTo = atBottom || previous.atBottom ? newestNow() : previous.readTo;
-	if (atBottom === previous.atBottom && readTo === previous.readTo) return;
-	scroll.set(readTo === undefined ? { atBottom } : { atBottom, readTo });
-}
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
@@ -94,14 +84,10 @@ export function Thread({
 	approvals: ApprovalCard[];
 	setups: VaultSetup[];
 }) {
-	const { atBottom, readTo } = useStore(scroll);
 	const shown = useStore(viewer);
 	const browserFull = shown.kind !== "closed" && shown.full;
 	const rows = view === undefined ? [] : rowsOf(view.items);
-	const newest = newestOf(rows);
-	const { running, streaming, failure } = liveOf(view?.docs["pi.live"]);
-	const unread =
-		!atBottom && ((newest !== undefined && (readTo === undefined || newest > readTo)) || !!streaming);
+	const { running, thinking, tools, streaming, failure } = liveOf(view?.docs["pi.live"]);
 	const empty =
 		view !== undefined && rows.length === 0 && edgeOf(view.items) === "start" && waiting.length === 0;
 
@@ -110,7 +96,6 @@ export function Thread({
 			<MessageScroller className="min-h-0 flex-1">
 				<MessageScrollerViewport
 					preserveScrollOnPrepend
-					onScroll={onScroll}
 					data-browser-full={browserFull || undefined}
 					className="data-browser-full:contain-none data-browser-full:mask-none"
 				>
@@ -118,19 +103,25 @@ export function Thread({
 					<MessageScrollerContent className="py-4">
 						{empty && (
 							<Item>
-								<p className="m-auto py-10 text-muted-foreground">Say something to start.</p>
+								<Empty>
+									<EmptyHeader>
+										<EmptyDescription>Say something to start.</EmptyDescription>
+									</EmptyHeader>
+								</Empty>
 							</Item>
 						)}
 						{rows.map((row) => (
-							<Item key={keyOf(row)} id={row.kind === "gap" ? undefined : String(row.id)}>
+							<Item
+								key={keyOf(row)}
+								id={row.kind === "gap" ? undefined : String(row.id)}
+								anchor={row.kind === "message" && row.role === "user"}
+							>
 								<RowView row={row} />
 							</Item>
 						))}
-						{running && streaming === undefined && (
+						{running && (thinking !== undefined || tools.length > 0 || streaming === undefined) && (
 							<Item>
-								<Marker>
-									<MarkerContent className="shimmer">Thinking</MarkerContent>
-								</Marker>
+								<Activity thinking={thinking} tools={tools} />
 							</Item>
 						)}
 						{streaming && (
@@ -151,7 +142,7 @@ export function Thread({
 							</Item>
 						)}
 						{waiting.map((message) => (
-							<Item key={message.id}>
+							<Item key={message.id} anchor>
 								<OwnerMessage text={message.text} pending />
 							</Item>
 						))}
@@ -172,24 +163,55 @@ export function Thread({
 						))}
 					</MessageScrollerContent>
 				</MessageScrollerViewport>
-				{unread && (
-					<MessageScrollerButton size="sm" className="w-auto rounded-full px-3 shadow-md">
-						New messages
-						<ArrowDownIcon />
-					</MessageScrollerButton>
-				)}
+				<MessageScrollerButton className="rounded-full shadow-md" />
 			</MessageScroller>
 		</MessageScrollerProvider>
 	);
 }
 
-function Item({ id, children }: { id?: string | undefined; children: ReactNode }) {
+function Item({
+	id,
+	anchor = false,
+	children,
+}: {
+	id?: string | undefined;
+	anchor?: boolean;
+	children: ReactNode;
+}) {
 	return id === undefined ? (
-		<MessageScrollerItem scrollAnchor={false}>{children}</MessageScrollerItem>
+		<MessageScrollerItem scrollAnchor={anchor}>{children}</MessageScrollerItem>
 	) : (
-		<MessageScrollerItem messageId={id} scrollAnchor={false}>
+		<MessageScrollerItem messageId={id} scrollAnchor={anchor}>
 			{children}
 		</MessageScrollerItem>
+	);
+}
+
+function Activity({ thinking, tools }: { thinking: string | undefined; tools: string[] }) {
+	const thought = (
+		<TraceLine status="running">
+			<TraceTitle>Thinking</TraceTitle>
+		</TraceLine>
+	);
+	return (
+		<Trace>
+			{thinking ? (
+				<TraceCollapsible>
+					<TraceCollapsibleTrigger>{thought}</TraceCollapsibleTrigger>
+					<TraceCollapsibleContent className="whitespace-pre-wrap">{thinking}</TraceCollapsibleContent>
+				</TraceCollapsible>
+			) : (
+				tools.length === 0 && thought
+			)}
+			{tools.map((tool, index) => (
+				<TraceLine key={`${index}:${tool}`} status="running">
+					<TraceIcon>
+						<WrenchIcon />
+					</TraceIcon>
+					<TraceTitle>Using {tool}</TraceTitle>
+				</TraceLine>
+			))}
+		</Trace>
 	);
 }
 
@@ -253,9 +275,12 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
 				<OwnerMessage text={row.text} viaTelegram={row.viaTelegram} />
 			) : (
 				<Message>
-					<MessageContent>
+					<MessageContent className="gap-2">
 						<Markdown text={row.text} />
-						{row.viaTelegram && <MessageFooter>via Telegram</MessageFooter>}
+						<MessageFooter className="gap-2 px-0">
+							<CodeBlockCopyButton value={row.text} data-slot="message-copy-button" size="icon-sm" />
+							{row.viaTelegram && <span>via Telegram</span>}
+						</MessageFooter>
 					</MessageContent>
 				</Message>
 			);
