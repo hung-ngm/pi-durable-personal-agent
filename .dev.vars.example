@@ -46,7 +46,7 @@ BETTER_AUTH_URL=http://localhost:8787
 AI_GATEWAY_ACCOUNT_ID=
 AI_GATEWAY_ID=
 
-# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. claude-opus-5-5.  [step 2]
+# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. claude-sonnet-5-5.  [step 2]
 MODEL=
 
 

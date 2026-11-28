@@ -8,7 +8,7 @@ An open-source personal agent that one person deploys on their own Cloudflare ac
 
 - Runtime: Pi Durable on Cloudflare Workers, with one SQLite-backed Durable Object, `UserAgent`, per user. Bun is the package manager.
 - Auth: Better Auth on D1, with an emailed one-time code.
-- Model: Claude Opus 5.5 through Cloudflare AI Gateway, billed to the owner's Anthropic key.
+- Model: Claude Sonnet 5.5 through Cloudflare AI Gateway, billed to the owner's Anthropic key.
 - Channels: a Telegram bot on a webhook, and a React web app served from the Worker's static assets, built on Tailwind CSS 4 and shadcn/ui.
 - Tools: Kernel browsers, the Cloudflare sandbox, Exa search, Gmail, Calendar, Contacts, and a private R2 bucket.
 
