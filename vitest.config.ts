@@ -8,14 +8,29 @@ import { TEST_BINDINGS } from "./test/bindings.ts";
 import durations from "./test/durations.json" with { type: "json" };
 
 const SECONDS: Record<string, number> = durations;
-const MEDIAN = Object.values(SECONDS).sort((a, b) => a - b)[Math.floor(Object.keys(SECONDS).length / 2)] ?? 4;
+const HEAVIEST = Math.max(...Object.values(SECONDS));
 
 const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+// A test file that test/durations.json does not list, one added or renamed since the last
+// `bun scripts/test-durations.ts`, counts as the heaviest recorded file. Packed heaviest first, it
+// lands on the emptiest shard, so a new slow file cannot push a full shard past a billed minute.
+// All shards must agree on the weight, so it depends only on the table; the warning does not.
+const warned = new Set<string>();
+function unrecordedSeconds(file: string): number {
+	if (!warned.has(file)) {
+		warned.add(file);
+		console.warn(
+			`${file} is not in test/durations.json, so it counts as ${HEAVIEST}s. Run bun scripts/test-durations.ts.`,
+		);
+	}
+	return HEAVIEST;
+}
 
 // Each shard packs the same sorted list the same way, so together the shards run each file once.
 class DurationSequencer extends BaseSequencer {
 	#path = (spec: TestSpecification) => path.relative(this.ctx.config.root, spec.moduleId);
-	#seconds = (spec: TestSpecification) => SECONDS[this.#path(spec)] ?? MEDIAN;
+	#seconds = (spec: TestSpecification) => SECONDS[this.#path(spec)] ?? unrecordedSeconds(this.#path(spec));
 	#heaviestFirst = (files: TestSpecification[]) =>
 		[...files].sort((a, b) => this.#seconds(b) - this.#seconds(a) || byPath(this.#path(a), this.#path(b)));
 
