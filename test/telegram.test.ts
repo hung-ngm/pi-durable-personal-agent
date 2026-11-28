@@ -1,10 +1,21 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { issueLinkCode } from "../src/auth/telegram-link";
+import { issueLinkCode, redeemLinkCode } from "../src/auth/telegram-link";
 import { parse } from "../src/channels/markdown";
 import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram";
 import { chunkMarkdown, telegramHtml } from "../src/channels/telegram-html";
-import { fakeTelegram, linkTelegram, type Session, script, signIn, until, update, webhook } from "./helpers";
+import {
+	fakeTelegram,
+	linkTelegram,
+	modelRequests,
+	post,
+	type Session,
+	script,
+	signIn,
+	until,
+	update,
+	webhook,
+} from "./helpers";
 
 const OWNER_TG = 4242;
 const STRANGER_TG = 777;
@@ -85,6 +96,59 @@ describe("telegram webhook", () => {
 		await until(() => telegram.sent().includes("nice photo"));
 	});
 
+	it("skips a photo size above the download cap", async () => {
+		await script(session.userId, ["sized"]);
+		const photo = [
+			{ file_id: "small", file_size: 90_000 },
+			{ file_id: "huge", file_size: 25_000_000 },
+		];
+		await webhook(update(OWNER_TG, { caption: "big", photo }));
+		expect(telegram.calls.find((call) => call.method === "getFile")?.body.file_id).toBe("small");
+		await until(() => telegram.sent().includes("sized"));
+	});
+
+	it("answers 200 and passes the text on with a note when the photo download fails", async () => {
+		await script(session.userId, ["got the text"]);
+		telegram.respond("getFile", {
+			status: 400,
+			body: { ok: false, error_code: 400, description: "Bad Request: file is too big" },
+		});
+		const response = await webhook(update(OWNER_TG, { caption: "look", photo: [{ file_id: "p" }] }));
+		expect(response.status).toBe(200);
+		await until(() => telegram.sent().includes("got the text"));
+		const [request] = (await modelRequests(session.userId)).slice(-1);
+		expect(JSON.stringify(request)).toContain("look (The photo could not be downloaded.)");
+	});
+
+	it("keeps the previous link code when Telegram's getMe fails", async () => {
+		const first = await post("/api/telegram/link-codes", {}, { Cookie: session.cookie });
+		const { code } = (await first.json()) as { code: string };
+		telegram.respond("getMe", {
+			status: 502,
+			body: { ok: false, error_code: 502, description: "Bad Gateway" },
+		});
+		const failed = await post("/api/telegram/link-codes", {}, { Cookie: session.cookie }).then(
+			(response) => response.status,
+			() => 500,
+		);
+		expect(failed).toBe(500);
+		await webhook(update(OWNER_TG, { text: `/start ${code}` }));
+		expect(telegram.sent().filter((text) => text === LINKED)).toHaveLength(2);
+	});
+
+	it("keeps the link code when writing the link fails", async () => {
+		const { code } = await issueLinkCode(env.DB, session.userId);
+		const sender = { telegramUserId: String(STRANGER_TG), chatId: String(STRANGER_TG) };
+		const failing = new Proxy(env.DB, {
+			get: (target, property) =>
+				property === "batch"
+					? () => Promise.reject(new Error("D1 is down"))
+					: Reflect.get(target, property, target).bind(target),
+		});
+		await expect(redeemLinkCode(failing, code, sender)).rejects.toThrow("D1 is down");
+		expect(await redeemLinkCode(env.DB, code, sender)).toBe(session.userId);
+	});
+
 	it("retries a send after Telegram's retry_after", async () => {
 		await script(session.userId, ["after the wait"]);
 		telegram.respond("sendMessage", {
@@ -122,6 +186,18 @@ describe("telegram webhook", () => {
 		const group = telegram.calls.find((call) => call.method === "sendMediaGroup");
 		const media = JSON.parse(String(group?.body.media)) as { caption: string }[];
 		expect(media.map((item) => item.caption.length)).toEqual([1024, 1024]);
+	});
+
+	it("refuses a file above the download cap before fetching it", async () => {
+		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			if (new Request(input, init).url.includes("/file/")) throw new Error("fetched the file");
+			return Response.json({ ok: true, result: { file_path: "photos/1.jpg", file_size: 25_000_000 } });
+		});
+		try {
+			await expect(telegramClient("token").download("file")).rejects.toThrow("too large");
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	it("keeps the bot token out of a failed file download error", async () => {

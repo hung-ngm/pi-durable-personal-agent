@@ -98,8 +98,8 @@ const ROUTES: Route[] = [
 		Response.json(await googleClient(env, owner.userId).link()),
 	),
 	route("POST", "/api/telegram/link-codes", async ({ env, owner }) => {
-		const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
 		const username = await telegramClient(env.TELEGRAM_BOT_TOKEN).username();
+		const { code, expiresAt } = await issueLinkCode(env.DB, owner.userId);
 		const link: LinkCode = { code, expiresAt, username, url: `https://t.me/${username}?start=${code}` };
 		return Response.json(link, { status: 201 });
 	}),
@@ -238,17 +238,22 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 	if (userId === null) return new Response(null, { status: 200 });
 
 	const images: string[] = [];
+	let text = message.text;
 	if (message.photoFileId !== undefined) {
 		const key = `telegram/${message.updateId}`;
-		const { bytes, contentType } = await telegram.download(message.photoFileId);
-		await env.FILES.put(key, bytes, { httpMetadata: { contentType } });
-		images.push(key);
+		try {
+			const { bytes, contentType } = await telegram.download(message.photoFileId);
+			await env.FILES.put(key, bytes, { httpMetadata: { contentType } });
+			images.push(key);
+		} catch {
+			text = `${text} (The photo could not be downloaded.)`.trim();
+		}
 	}
 	const inbound: Inbound = {
 		id: `telegram:${message.updateId}`,
 		channel: "telegram",
 		kind: "message",
-		text: message.text,
+		text,
 		chatId: message.chatId,
 		images,
 	};

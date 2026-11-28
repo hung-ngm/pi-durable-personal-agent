@@ -25,22 +25,24 @@ export async function redeemLinkCode(
 	sender: { telegramUserId: string; chatId: string },
 	now = Date.now(),
 ): Promise<string | null> {
-	const row = await db
-		.prepare("delete from telegram_link_codes where code_hash = ? and expires_at > ? returning user_id")
-		.bind(await sha256(code), now)
-		.first<{ user_id: string }>();
-	if (row === null) return null;
-	await db.batch([
-		db
-			.prepare("delete from telegram_links where user_id = ? or telegram_user_id = ?")
-			.bind(row.user_id, sender.telegramUserId),
+	const hash = await sha256(code);
+	const valid = "select user_id from telegram_link_codes where code_hash = ?1 and expires_at > ?2";
+	const [, , redeemed] = await db.batch<{ user_id: string }>([
 		db
 			.prepare(
-				"insert into telegram_links (telegram_user_id, user_id, chat_id, linked_at) values (?, ?, ?, ?)",
+				`delete from telegram_links where exists (${valid}) and (user_id = (${valid}) or telegram_user_id = ?3)`,
 			)
-			.bind(sender.telegramUserId, row.user_id, sender.chatId, now),
+			.bind(hash, now, sender.telegramUserId),
+		db
+			.prepare(
+				`insert into telegram_links (telegram_user_id, user_id, chat_id, linked_at) select ?3, user_id, ?4, ?2 from (${valid})`,
+			)
+			.bind(hash, now, sender.telegramUserId, sender.chatId),
+		db
+			.prepare("delete from telegram_link_codes where code_hash = ?1 and expires_at > ?2 returning user_id")
+			.bind(hash, now),
 	]);
-	return row.user_id;
+	return redeemed?.results[0]?.user_id ?? null;
 }
 
 export async function linkedUser(

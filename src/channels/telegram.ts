@@ -57,6 +57,8 @@ export type Button = { text: string; data: string };
 
 const Sender = obj({ id: num(), is_bot: opt(bool()) }, { open: true });
 
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
 const PrivateChat = obj({ id: num(), type: lit("private") }, { open: true });
 
 const MessageUpdate = compile(
@@ -69,7 +71,7 @@ const MessageUpdate = compile(
 					chat: PrivateChat,
 					text: opt(str()),
 					caption: opt(str()),
-					photo: opt(arr(obj({ file_id: opt(str()) }, { open: true }))),
+					photo: opt(arr(obj({ file_id: opt(str()), file_size: opt(num()) }, { open: true }))),
 				},
 				{ open: true },
 			),
@@ -95,7 +97,7 @@ export function parsePrivateMessage(body: unknown): TelegramMessage | null {
 	if (!MessageUpdate.check(body)) return null;
 	const { from, chat, photo: sizes } = body.message;
 	if (from.is_bot === true || chat.id !== from.id) return null;
-	const photo = sizes?.at(-1)?.file_id;
+	const photo = sizes?.findLast((size) => (size.file_size ?? 0) <= MAX_PHOTO_BYTES)?.file_id;
 	const text = body.message.text ?? body.message.caption ?? "";
 	if (text === "" && photo === undefined) return null;
 	return {
@@ -151,7 +153,9 @@ type ApiResponse<T> = Static<ReturnType<typeof apiResponseSchema<T>>>;
 
 const AnyReply = compile(apiResponseSchema(unknown()));
 const MeReply = compile(apiResponseSchema(obj({ username: str() }, { open: true })));
-const FileReply = compile(apiResponseSchema(obj({ file_path: opt(str()) }, { open: true })));
+const FileReply = compile(
+	apiResponseSchema(obj({ file_path: opt(str()), file_size: opt(num()) }, { open: true })),
+);
 const SentMessage = compile(obj({ message_id: num() }, { open: true }));
 
 export function telegramClient(token: string) {
@@ -262,14 +266,16 @@ export function telegramClient(token: string) {
 		async download(fileId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
 			const { data } = await call("getFile", { file_id: fileId }, FileReply);
 			if (!data.ok || data.result.file_path === undefined) throw new Error("getFile failed");
+			if ((data.result.file_size ?? 0) > MAX_PHOTO_BYTES) throw new Error("The file is too large");
 			const response = await fetch(`${API}/file/bot${token}/${data.result.file_path}`).catch(() => {
 				throw new Error("File download failed: network error");
 			});
 			if (!response.ok) throw new Error(`File download failed: ${response.status}`);
-			return {
-				bytes: await response.arrayBuffer(),
-				contentType: response.headers.get("Content-Type") ?? "application/octet-stream",
-			};
+			if (Number(response.headers.get("Content-Length") ?? 0) > MAX_PHOTO_BYTES)
+				throw new Error("The file is too large");
+			const bytes = await response.arrayBuffer();
+			if (bytes.byteLength > MAX_PHOTO_BYTES) throw new Error("The file is too large");
+			return { bytes, contentType: response.headers.get("Content-Type") ?? "application/octet-stream" };
 		},
 	};
 }
