@@ -42,7 +42,11 @@ it("builds the three memory sections with 100 workstreams and 100 facts", async 
 			if (!build) return;
 			const db = await openDb(state.storage);
 			for (let run = 0; run < RUNS; run++)
-				await Promise.all([personalInfoSection(db), profileSection(db), workstreamsSection(db)]);
+				await Promise.all([
+					personalInfoSection(db),
+					profileSection(db),
+					workstreamsSection(db, (text) => text),
+				]);
 		});
 		return performance.now() - started;
 	};

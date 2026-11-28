@@ -51,6 +51,26 @@ beforeAll(async () => {
 		{ text: "Drinks tea." },
 		{ Cookie: session.cookie, "Idempotency-Key": "tea" },
 	);
+	await SELF.fetch(`${ORIGIN}/api/memory/workstreams/tea-order`, {
+		method: "PUT",
+		headers: {
+			Cookie: session.cookie,
+			Origin: ORIGIN,
+			"Content-Type": "application/json",
+			"Idempotency-Key": "tea-order",
+		},
+		body: JSON.stringify({
+			expectedRevision: 0,
+			content: {
+				title: "Tea order",
+				objective: "Reorder tea.",
+				status: "active",
+				notes: "",
+				nextStep: "",
+				sources: [],
+			},
+		}),
+	});
 });
 
 afterAll(() => telegram.restore());

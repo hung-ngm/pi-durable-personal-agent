@@ -36,9 +36,7 @@ const FIELD_NAMES: readonly Field[] = [
 
 const fieldSchema = (name: Field) =>
 	nullable(
-		str(
-			name === "dateOfBirth" ? { maxLength: 10, description: "YYYY-MM-DD" } : { maxLength: FIELDS[name].max },
-		),
+		str({ description: name === "dateOfBirth" ? "YYYY-MM-DD" : `At most ${FIELDS[name].max} characters` }),
 	);
 
 const PERSONAL_INFO_FIELDS = {

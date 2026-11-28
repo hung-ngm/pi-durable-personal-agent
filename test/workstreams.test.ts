@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WorkstreamContent } from "../shared/contracts";
 import {
 	FORGET_CONFLICT,
+	FORGET_MISSING,
 	findWorkstreams,
 	forgetWorkstream,
 	MEMORY_FULL,
@@ -134,10 +135,31 @@ describe("workstream memory", () => {
 		expect(await save("gone", 2, content, "f:6")).toEqual({ ok: false, error: SAVE_CONFLICT });
 	});
 
-	it("blocks a delayed create for an id forgotten before it was saved", async () => {
+	it("refuses to forget an id that was never saved, and leaves the id free", async () => {
 		await reset();
-		expect(await forget("never-saved", 0, "g:1")).toEqual({ ok: true, forgotten: true });
-		expect(await save("never-saved", 0, content, "g:2")).toEqual({ ok: false, error: SAVE_CONFLICT });
+		expect(await forget("never-saved", 0, "g:1")).toEqual({ ok: false, error: FORGET_MISSING });
+		expect(await save("never-saved", 0, content, "g:2")).toMatchObject({ ok: true, record: { revision: 1 } });
+	});
+
+	it("keeps an active workstream in the index behind eight newer waiting ones", async () => {
+		await reset();
+		await save("main-task", 0, content, "w:0");
+		for (let i = 0; i < 8; i++)
+			await save(`waiting-${i}`, 0, { ...content, status: "waiting" }, `w:${i + 1}`);
+		const recalled = await index();
+		expect(recalled.items[0]?.id).toBe("main-task");
+		expect(recalled.items).toHaveLength(8);
+		expect(recalled.hasMore).toBe(true);
+	});
+
+	it("adds no workstream section while there is none, and marks the index untrusted", async () => {
+		await reset();
+		await telegramTurn(telegram, session, OWNER_TG, "hi", ["hello"]);
+		expect(Object.keys((await lastModelView(session.userId)).sections)).not.toContain("workstreams");
+		await save("trip", 0, content, "u:1");
+		await telegramTurn(telegram, session, OWNER_TG, "where were we", ["The trip."]);
+		const section = (await lastModelView(session.userId)).sections.workstreams ?? "";
+		expect(section).toMatch(/<untrusted source="memory">\n\{"items":\[\{"id":"trip"/);
 	});
 
 	it("caps memory at 100 records and pages through them", async () => {

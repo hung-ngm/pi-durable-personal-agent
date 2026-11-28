@@ -33,7 +33,7 @@ import { memoryTools } from "./tools/memory";
 import { ownerTools } from "./tools/owner";
 import { routineTools } from "./tools/routines";
 import { runBrowserTools } from "./tools/run-browser";
-import { UNTRUSTED_RULE } from "./tools/untrusted";
+import { UNTRUSTED_RULE, untrusted } from "./tools/untrusted";
 import { vaultTools } from "./tools/vault";
 import { webTools } from "./tools/web";
 import { maskExtension } from "./vault/hooks";
@@ -137,7 +137,7 @@ export function buildRegistry(deps: AgentDeps) {
 				),
 				modeSection("personal_info", personalInfoSection),
 				modeSection("profile", profileSection),
-				modeSection("workstreams", workstreamsSection),
+				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
 				section("routine", async (input) => {
 					const routine = await routineForConversation(deps.db, input.conversationId);
 					if (routine === undefined) return undefined;

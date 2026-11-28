@@ -56,6 +56,7 @@ export const SAVE_CONFLICT =
 export const MEMORY_FULL =
 	"Workstream memory is full (100 records). Ask which obsolete workstream to forget before adding another.";
 export const FORGET_CONFLICT = "Workstream changed. Read the current revision before forgetting it.";
+export const FORGET_MISSING = "There is no workstream with that ID. Use workstreams_find to look it up.";
 
 function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
 	const title = trimmed(content.title, "title", 100);
@@ -175,7 +176,8 @@ export async function recallWorkstreams(
 	db: Pick<Db, "all">,
 ): Promise<{ items: WorkstreamSummary[]; hasMore: boolean }> {
 	const rows = await db.all<Row & { content: string }>(
-		`${SELECT_LIVE} AND json_extract(content, '$.status') IN ('active', 'waiting') ORDER BY updated_at DESC, id LIMIT ${INDEX_SIZE + 1}`,
+		`${SELECT_LIVE} AND json_extract(content, '$.status') IN ('active', 'waiting')
+		ORDER BY json_extract(content, '$.status') = 'waiting', updated_at DESC, id LIMIT ${INDEX_SIZE + 1}`,
 	);
 	return { items: rows.slice(0, INDEX_SIZE).map(toSummary), hasMore: rows.length > INDEX_SIZE };
 }
@@ -247,17 +249,15 @@ export function forgetWorkstream(
 ): Promise<ForgetWorkstreamResult> {
 	return db.transaction(async (tx) => {
 		const current = await tx.get<Row>("SELECT revision, content FROM workstreams WHERE id = ?", input.id);
-		if (current?.content === null) return { ok: true, forgotten: true };
-		if (current !== undefined && current.revision !== input.expectedRevision)
-			return { ok: false, error: FORGET_CONFLICT };
+		if (current === undefined) return { ok: false, error: FORGET_MISSING };
+		if (current.content === null) return { ok: true, forgotten: true };
+		if (current.revision !== input.expectedRevision) return { ok: false, error: FORGET_CONFLICT };
 		await tx.run(
-			`INSERT INTO workstreams (id, revision, content, last_operation_id, updated_at) VALUES (?, ?, NULL, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, content = NULL,
-				last_operation_id = excluded.last_operation_id, updated_at = excluded.updated_at`,
-			input.id,
-			(current?.revision ?? 0) + 1,
+			"UPDATE workstreams SET revision = ?, content = NULL, last_operation_id = ?, updated_at = ? WHERE id = ?",
+			current.revision + 1,
 			operationId,
 			now,
+			input.id,
 		);
 		return { ok: true, forgotten: true };
 	});
