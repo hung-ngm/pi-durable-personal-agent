@@ -5,7 +5,7 @@ import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/p
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ApprovalCard, ServerFrame } from "../shared/contracts";
 
-import { type Session, script as scriptFor, signIn } from "./helpers";
+import { ORIGIN, type Session, script as scriptFor, signIn } from "./helpers";
 import type { ScriptStep } from "./worker";
 
 let session: Session;
@@ -38,7 +38,7 @@ class Tab {
 
 	static async open(): Promise<Tab> {
 		const response = await SELF.fetch("https://agent.test/api/chat", {
-			headers: { Upgrade: "websocket", Cookie: session.cookie },
+			headers: { Upgrade: "websocket", Cookie: session.cookie, Origin: ORIGIN },
 		});
 		if (response.webSocket === null) throw new Error(`No socket: ${response.status}`);
 		return new Tab(response.webSocket);
@@ -90,7 +90,9 @@ const texts = (view: ConversationView) => view.entries.map(text).filter((line) =
 
 describe("web chat", () => {
 	it("rejects a socket without a session", async () => {
-		const response = await SELF.fetch("https://agent.test/api/chat", { headers: { Upgrade: "websocket" } });
+		const response = await SELF.fetch(`${ORIGIN}/api/chat`, {
+			headers: { Upgrade: "websocket", Origin: ORIGIN },
+		});
 		expect(response.status).toBe(401);
 	});
 

@@ -25,6 +25,12 @@ export { Sandbox } from "./sandbox/sandbox-do";
 
 const unauthorized = () => new Response("Unauthorized", { status: 401 });
 
+function crossOrigin(request: Request, url: URL): boolean {
+	const writes = request.method !== "GET" && request.method !== "HEAD";
+	const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+	return (writes || upgrade) && request.headers.get("Origin") !== url.origin;
+}
+
 const OPERATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
@@ -208,12 +214,13 @@ export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
 		if (url.pathname === "/health") return Response.json({ ok: true });
+		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
+			return telegramWebhook(request, env);
+		if (crossOrigin(request, url)) return new Response("Forbidden", { status: 403 });
 		if (url.pathname.startsWith("/api/auth/")) {
 			if (!AUTH_ROUTES.has(url.pathname)) return new Response("Not found", { status: 404 });
 			return getAuth(env).handler(request);
 		}
-		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
-			return telegramWebhook(request, env);
 
 		const owner = await sessionOwner(env, request);
 		if (owner === null) return unauthorized();
@@ -235,20 +242,12 @@ export default {
 			const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
 			return Response.json({ ...memory, routines });
 		}
-		if (url.pathname.startsWith("/api/memory/")) {
-			if (request.headers.get("Origin") !== url.origin) return new Response("Forbidden", { status: 403 });
+		if (url.pathname.startsWith("/api/memory/"))
 			return writeMemory(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		}
-		if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) {
-			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
-				return new Response("Forbidden", { status: 403 });
+		if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/"))
 			return vault(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		}
-		if (url.pathname === "/api/browser" || url.pathname.startsWith("/api/browser/")) {
-			if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
-				return new Response("Forbidden", { status: 403 });
+		if (url.pathname === "/api/browser" || url.pathname.startsWith("/api/browser/"))
 			return browser(request, url.pathname, env.USER_AGENT.getByName(owner.userId));
-		}
 		if (url.pathname === "/api/chat/entries" && request.method === "GET") {
 			const query = parseEntryQuery(url.searchParams);
 			if (query === null)
@@ -262,11 +261,7 @@ export default {
 				headers: { "Content-Type": "application/json" },
 			});
 		}
-		if (url.pathname === "/api/chat") {
-			const origin = request.headers.get("Origin");
-			if (origin !== null && origin !== url.origin) return new Response("Forbidden", { status: 403 });
-			return env.USER_AGENT.getByName(owner.userId).fetch(request);
-		}
+		if (url.pathname === "/api/chat") return env.USER_AGENT.getByName(owner.userId).fetch(request);
 		return new Response("Not found", { status: 404 });
 	},
 	async scheduled(_controller, env) {

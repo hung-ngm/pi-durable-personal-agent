@@ -66,7 +66,7 @@ function leaks(text: string, value = PASSWORD): string[] {
 
 async function openSocket(cookie: string): Promise<{ frames: string[]; socket: WebSocket }> {
 	const response = await SELF.fetch("https://agent.test/api/chat", {
-		headers: { Upgrade: "websocket", Cookie: cookie },
+		headers: { Upgrade: "websocket", Cookie: cookie, Origin: ORIGIN },
 	});
 	const socket = response.webSocket;
 	if (socket === null) throw new Error(`No socket: ${response.status}`);

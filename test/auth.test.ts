@@ -43,6 +43,31 @@ describe("sign-in", () => {
 	});
 });
 
+it("refuses every write and socket upgrade from another origin or none", async () => {
+	const session = await signIn();
+	const requests: [string, string][] = [
+		["POST", "/api/auth/email-otp/send-verification-otp"],
+		["POST", "/api/telegram/link-code"],
+		["PUT", "/api/memory/personal-info"],
+		["POST", "/api/memory/profile"],
+		["POST", "/api/vault/items"],
+		["POST", "/api/browser/stop"],
+		["DELETE", "/api/nowhere"],
+		["GET", "/api/chat"],
+	];
+	for (const [method, path] of requests)
+		for (const origin of [{}, { Origin: "https://evil.test" }]) {
+			const response = await SELF.fetch(`${ORIGIN}${path}`, {
+				method,
+				headers: { Cookie: session.cookie, Upgrade: path === "/api/chat" ? "websocket" : "", ...origin },
+				...(method === "GET" ? {} : { body: "{}" }),
+			});
+			expect([method, path, origin, response.status]).toEqual([method, path, origin, 403]);
+		}
+	const read = await SELF.fetch(`${ORIGIN}/api/memory`, { headers: { Cookie: session.cookie } });
+	expect(read.status).toBe(200);
+});
+
 it("answers /health", async () => {
 	const response = await SELF.fetch("https://agent.test/health");
 	expect(response.status).toBe(200);

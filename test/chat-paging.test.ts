@@ -12,7 +12,7 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 import type { EntryPage, ServerFrame } from "../shared/contracts";
 
-import { type Session, signIn } from "./helpers";
+import { ORIGIN, type Session, signIn } from "./helpers";
 
 let session: Session;
 beforeAll(async () => {
@@ -84,7 +84,7 @@ class Tab {
 	static async open(from?: number): Promise<Tab> {
 		const query = from === undefined ? "" : `?from=${from}`;
 		const response = await SELF.fetch(`https://agent.test/api/chat${query}`, {
-			headers: { Upgrade: "websocket", Cookie: session.cookie },
+			headers: { Upgrade: "websocket", Cookie: session.cookie, Origin: ORIGIN },
 		});
 		if (response.webSocket === null) throw new Error(`No socket: ${response.status}`);
 		return new Tab(response.webSocket);

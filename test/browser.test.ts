@@ -121,7 +121,7 @@ async function toolResults(name: string): Promise<string[]> {
 
 async function chatSocket() {
 	const response = await SELF.fetch(`${ORIGIN}/api/chat`, {
-		headers: { Upgrade: "websocket", Cookie: session.cookie },
+		headers: { Upgrade: "websocket", Cookie: session.cookie, Origin: ORIGIN },
 	});
 	const socket = response.webSocket;
 	if (socket === null) throw new Error(`No socket: ${response.status}`);
