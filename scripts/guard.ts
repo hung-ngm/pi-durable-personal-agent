@@ -10,7 +10,14 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
 const D1_MIGRATIONS = "migrations";
 const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
-const HTML_SINKS = new Set(["dangerouslySetInnerHTML", "innerHTML"]);
+const HTML_SINKS = new Set([
+	"dangerouslySetInnerHTML",
+	"innerHTML",
+	"outerHTML",
+	"insertAdjacentHTML",
+	"srcDoc",
+]);
+const WEB_ENTRY = "web/src/main.tsx";
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
 const CONTRACTS = "shared/contracts";
@@ -250,7 +257,7 @@ const SITES: Site[] = [
 		why: "The Durable Object schema changes only through a numbered migration.",
 		matches: (node) =>
 			(ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) &&
-			/\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX)\b/.test(node.getText()),
+			/\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX)\b/i.test(node.getText()),
 	},
 	{
 		what: "deleteAll()",
@@ -264,13 +271,18 @@ const SITES: Site[] = [
 		why: "A stack trace sent to a caller or a model leaks internals.",
 		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "stack",
 	},
-	{
-		what: "a dynamic import()",
-		only: [],
-		why: "Import at the top of the file, so the layer rules see every dependency.",
-		matches: (node) => ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword,
-	},
 ];
+
+const isDynamicImport = (node: ts.Node): node is ts.CallExpression =>
+	ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
+
+const dynamicSpecifier = (node: ts.Node) => (isDynamicImport(node) ? node.arguments[0] : undefined);
+
+function htmlSink(node: ts.Node): string | undefined {
+	if (ts.isIdentifier(node) && HTML_SINKS.has(node.text)) return node.text;
+	if (named(node, "document", "write") || named(node, "document", "writeln")) return node.getText();
+	return undefined;
+}
 
 const allow = JSON.parse(readFileSync(ALLOW_FILE, "utf8")) as Allow;
 const under = (file: string, prefixes: string[]) => prefixes.some((prefix) => file.startsWith(prefix));
@@ -307,6 +319,7 @@ function comments(source: ts.SourceFile): Map<number, string> {
 }
 
 function importedPath(file: string, specifier: string): string {
+	if (specifier.startsWith("@web/")) return normalize(`web/src/${specifier.slice("@web/".length)}`);
 	return specifier.startsWith(".") ? normalize(join(dirname(file), specifier)) : specifier;
 }
 
@@ -397,7 +410,7 @@ function check(file: string): Violation[] {
 			(ts.isImportDeclaration(declaration)
 				? declaration.importClause?.isTypeOnly
 				: declaration.isTypeOnly) === true;
-		const specifier = declaration?.moduleSpecifier;
+		const specifier = declaration?.moduleSpecifier ?? dynamicSpecifier(node);
 		if (
 			file.startsWith("src/channels/") &&
 			ts.isImportSpecifier(node) &&
@@ -427,6 +440,11 @@ function check(file: string): Violation[] {
 							? `${site.what} is not allowed in src/. ${site.why}`
 							: `${site.what} belongs in ${site.only.join(", ")}. ${site.why}`,
 					);
+		if (under(file, ["src/", "shared/"]) && isDynamicImport(node))
+			report(
+				node.getStart(source),
+				"a dynamic import() is not allowed. Import at the top of the file, so the layer rules see every dependency.",
+			);
 		if (file.startsWith("src/") && untypedJsonParse(source, node))
 			report(
 				node.getStart(source),
@@ -437,10 +455,11 @@ function check(file: string): Violation[] {
 				node.getStart(source),
 				`${node.text} is banned (D32). Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler.`,
 			);
-		if (file.startsWith("web/src/") && ts.isIdentifier(node) && HTML_SINKS.has(node.text))
+		const sink = file.startsWith("web/src/") ? htmlSink(node) : undefined;
+		if (sink !== undefined)
 			report(
 				node.getStart(source),
-				`${node.text} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
+				`${sink} is banned. No HTML from the model reaches the page: render a Markdown tree from shared/markdown.ts with React.`,
 			);
 		if (file.startsWith("web/src/") && !file.startsWith(SHADCN_UI) && rendersRawElement(node))
 			report(
@@ -524,25 +543,38 @@ function changedMigrations(): Violation[] {
 	});
 }
 
+function typesOnly(clause: ts.ImportClause | undefined): boolean {
+	if (clause === undefined) return false;
+	if (clause.isTypeOnly) return true;
+	const bindings = clause.namedBindings;
+	return (
+		clause.name === undefined &&
+		bindings !== undefined &&
+		ts.isNamedImports(bindings) &&
+		bindings.elements.every((element) => element.isTypeOnly)
+	);
+}
+
 function webImports(file: string): string[] {
 	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-	return source.statements.flatMap((statement) => {
-		const specifier =
-			(ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) ||
-			(ts.isExportDeclaration(statement) && !statement.isTypeOnly)
-				? statement.moduleSpecifier
-				: undefined;
-		if (specifier === undefined || !ts.isStringLiteral(specifier)) return [];
-		const target = specifier.text.startsWith("@web/")
-			? `web/src/${specifier.text.slice("@web/".length)}`
-			: importedPath(file, specifier.text);
-		return [`${target}.tsx`, `${target}.ts`, target];
+	const specifiers: ts.Node[] = [];
+	everyNode(source, (node) => {
+		if (ts.isImportDeclaration(node) && !typesOnly(node.importClause)) specifiers.push(node.moduleSpecifier);
+		if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier !== undefined)
+			specifiers.push(node.moduleSpecifier);
+		const dynamic = dynamicSpecifier(node);
+		if (dynamic !== undefined) specifiers.push(dynamic);
+	});
+	return specifiers.flatMap((specifier) => {
+		if (!ts.isStringLiteral(specifier)) return [];
+		const target = importedPath(file, specifier.text);
+		return [`${target}.tsx`, `${target}.ts`, `${target}/index.tsx`, `${target}/index.ts`, target];
 	});
 }
 
 function unusedShadcnFiles(files: string[]): Violation[] {
 	const web = files.filter((file) => file.startsWith("web/src/"));
-	const reached = new Set(web.filter((file) => !file.startsWith(SHADCN_UI)));
+	const reached = new Set([WEB_ENTRY]);
 	const queue = [...reached];
 	for (let file = queue.pop(); file !== undefined; file = queue.pop())
 		for (const target of webImports(file))
@@ -555,7 +587,7 @@ function unusedShadcnFiles(files: string[]): Violation[] {
 		.map((file) => ({
 			file,
 			line: 1,
-			message: `no file outside ${SHADCN_UI} imports it, directly or through another used component. Delete it.`,
+			message: `nothing reachable from ${WEB_ENTRY} imports it. Delete it.`,
 		}));
 }
 
