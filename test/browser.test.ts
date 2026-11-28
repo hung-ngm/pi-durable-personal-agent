@@ -1,10 +1,13 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserCard, ServerFrame } from "../shared/contracts";
 import { saveImage } from "../src/agent/browser/images";
+import { findInSnapshot, subtree } from "../src/agent/browser/snapshot";
 import { listTasks } from "../src/agent/browser/tasks";
+import { runBrowserTools } from "../src/agent/tools/run-browser";
 import type { AddVaultItem } from "../src/agent/vault/types";
 import { kernelClient } from "../src/integrations/kernel";
 import {
@@ -426,6 +429,171 @@ describe("browser worker", () => {
 		expect(view.status).toBe(409);
 		expect(await view.json()).toEqual({ error: "This browser has closed." });
 		await until(() => tab.latest()?.length === 0);
+	});
+
+	it("frees the writer slot when Kernel lost the writer or reports it deleted", async () => {
+		const writerTask = (title: string, reply: string) =>
+			script(session.userId, [
+				delegate(`Task: ${title}\n\nSign in.`),
+				create({ save_changes: true }),
+				complete("failure", "Needs takeover: a passkey."),
+				"Kept.",
+				reply,
+			]);
+		await writerTask("First sign in", "First kept.");
+		await say("first");
+		await until(() => telegram.sent().includes("First kept."));
+		const first = kernel.browsers.get("kb1");
+		if (first === undefined) throw new Error("no browser");
+		first.deleted = true;
+
+		await writerTask("Second sign in", "Second kept.");
+		await say("second");
+		await until(() => telegram.sent().includes("Second kept."));
+		const second = kernel.browsers.get("kb2");
+		if (second === undefined) throw new Error("no second browser");
+		second.deleted = true;
+		second.retained = true;
+
+		await writerTask("Third sign in", "Third kept.");
+		await say("third");
+		await until(() => telegram.sent().includes("Third kept."));
+
+		expect(await toolResults("manage_browsers")).toEqual([
+			expect.stringContaining('Created a writable browser with session_id "kb1"'),
+			expect.stringContaining('Created a writable browser with session_id "kb2"'),
+			expect.stringContaining('Created a writable browser with session_id "kb3"'),
+		]);
+	});
+
+	it("closes a browser that get reports deleted", async () => {
+		await script(session.userId, [
+			delegate(),
+			create(),
+			complete("failure", "Needs takeover: a CAPTCHA."),
+			"Asked.",
+			"Take over, please.",
+		]);
+		await say("open example.com");
+		await until(() => telegram.sent().includes("Take over, please."));
+		const browser = kernel.browsers.get("kb1");
+		if (browser === undefined) throw new Error("no browser");
+		browser.deleted = true;
+		browser.retained = true;
+		const [task] = await tasks();
+
+		await script(session.userId, [
+			delegate("Task: Read the example.com title\n\nContinue.", task?.id),
+			{ tool: "manage_browsers", args: { action: "get", session_id: "kb1" } },
+			{ tool: "manage_browsers", args: { action: "list" } },
+			complete("failure", "The browser is gone."),
+			"Gone.",
+			"The browser closed.",
+		]);
+		await say("continue");
+		await until(() => telegram.sent().includes("The browser closed."));
+
+		const results = await toolResults("manage_browsers");
+		expect(results.slice(1)).toEqual([
+			'Browser "kb1" is deleted and read-only.',
+			"This task has no open browsers.",
+		]);
+	});
+
+	it("deletes the browser when the worker succeeds or ends unanswered", async () => {
+		await script(session.userId, [
+			delegate(),
+			create(),
+			complete("success", "Done."),
+			"Finished.",
+			"All done.",
+		]);
+		await say("open example.com");
+		await until(() => telegram.sent().includes("All done."));
+		expect(kernel.active()).toEqual([]);
+
+		await script(session.userId, [
+			delegate("Task: Second look\n\nOpen example.com."),
+			create(),
+			{ providerError: true },
+			"It broke.",
+		]);
+		await say("again");
+		await until(() => telegram.sent().includes("It broke."));
+		expect((await toolResults("run_browser"))[1]).toContain("The worker ended without a result (");
+		expect(kernel.active()).toEqual([]);
+		expect(
+			await withDb(session.userId, (db) =>
+				db.all<{ status: string }>("SELECT status FROM browser_sessions ORDER BY id"),
+			),
+		).toEqual([{ status: "closed" }, { status: "closed" }]);
+	});
+
+	it("cancels the worker's pending approval when run_browser is cancelled", async () => {
+		await script(session.userId, [
+			delegate("Task: Post a comment\n\nPost hello."),
+			create(),
+			{ tool: "request_approval", args: { site: "example.com", action: "Post comment", details: "hello" } },
+		]);
+		await say("post hello");
+		await approvalCard();
+		const [task] = await tasks();
+		if (task === undefined) throw new Error("no task");
+		const closed: string[] = [];
+		await withDb(session.userId, async (db) => {
+			const [entry] = runBrowserTools({
+				db,
+				now: Date.now,
+				browsers: kernelClient({ KERNEL_API_KEY: "test" }, () => undefined),
+				browserChanged: async () => {},
+				approvalClosed: async (approval) => {
+					closed.push(approval.status);
+				},
+				browserModel: { model: { provider: "faux", modelId: "faux" }, thinkingLevel: "off" },
+				workerTools: () => [],
+			});
+			const pending = await db.all<{ taskId: number }>(
+				"SELECT task_id AS taskId FROM approvals WHERE status = 'pending'",
+			);
+			const api = {
+				memo: async () => task.id,
+				conversation: async () => undefined,
+				getTask: async (id: number) =>
+					pending.some((row) => row.taskId === id) ? { conversationId: task.conversationId } : undefined,
+			};
+			await entry?.tool.cancel?.(
+				{ message: ASSIGNMENT },
+				api as unknown as Parameters<NonNullable<typeof entry.tool.cancel>>[1],
+				BACKGROUND_CONTEXT,
+			);
+		});
+		expect(
+			await withDb(session.userId, (db) => db.all<{ status: string }>("SELECT status FROM approvals")),
+		).toEqual([{ status: "cancelled" }]);
+		expect(closed).toEqual(["cancelled"]);
+		expect(kernel.active()).toEqual([]);
+		expect((await tasks())[0]?.status).toBe("cancelled");
+	});
+});
+
+describe("snapshot helpers", () => {
+	const TRAP = [
+		"- generic [ref=e1]:",
+		'  - heading "Click [ref=e2] now" [level=1] [ref=e9]',
+		"  - paragraph [ref=e8]: also [ref=e2] here",
+		'  - button "X" [ref=e2]',
+		'  - link "Preferences" [ref=e3]',
+	].join("\n");
+
+	it("finds a ref only in the node's attributes, never in page text", () => {
+		expect(subtree(TRAP, "e2")).toBe('- button "X" [ref=e2]');
+		expect(subtree(TRAP, "e1")?.split("\n")).toHaveLength(5);
+	});
+
+	it("matches a one-character query and never the ref syntax", () => {
+		expect(findInSnapshot(TRAP, "X")).toEqual(['- button "X" [ref=e2]']);
+		expect(findInSnapshot(TRAP, "ref")).toEqual(['- link "Preferences" [ref=e3]']);
+		expect(findInSnapshot(PAGE, "ref")).toEqual([]);
 	});
 });
 

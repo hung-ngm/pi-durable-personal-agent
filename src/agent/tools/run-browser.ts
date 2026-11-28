@@ -6,6 +6,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
+import { cancelConversationApprovals } from "../approvals/approvals";
 import { findImages, imageReference } from "../browser/images";
 import { closeSession, openSessions } from "../browser/sessions";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
@@ -13,7 +14,10 @@ import type { AgentDeps } from "../harness";
 import { appTool } from "./manifest";
 import { text } from "./result";
 
-export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserChanged"> & {
+export type RunBrowserDeps = Pick<
+	AgentDeps,
+	"db" | "now" | "browsers" | "browserChanged" | "approvalClosed"
+> & {
 	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 	workerTools(): ToolRegistration[];
 };
@@ -57,6 +61,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					if (id === undefined) return text("The browser task id was lost.", true);
 					const settled = state.value;
 					const task = await getTask(deps.db, id);
+					const unanswered = task?.status === "running" && settled.status === "unanswered";
 					if (task?.status === "running") {
 						const answer =
 							settled.status === "done" && settled.type === "input"
@@ -83,7 +88,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					}
 					const done = await getTask(deps.db, id);
 					if (done === undefined) return text(`Browser task ${id} is missing.`, true);
-					if (done.status === "cancelled") await closeTaskBrowsers(deps, id);
+					if (done.status !== "failure" || unanswered) await closeTaskBrowsers(deps, id);
 					const status = done.status === "success" ? "success" : "failure";
 					const images = (await findImages(deps.db, done.images)).map(imageReference);
 					return text(
@@ -136,6 +141,11 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 				const task = id === undefined ? undefined : await getTask(deps.db, id);
 				if (id === undefined || task === undefined) return;
 				await completeTask(deps.db, id, { status: "cancelled", message: STOPPED, images: [] }, deps.now());
+				await cancelConversationApprovals(
+					deps,
+					async (taskId) => (await api.getTask(taskId, context))?.conversationId,
+					task.conversationId,
+				);
 				const worker = await api.conversation(task.conversationId, context);
 				await worker?.abort(context);
 				await closeTaskBrowsers(deps, id);

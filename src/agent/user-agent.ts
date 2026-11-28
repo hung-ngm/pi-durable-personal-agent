@@ -30,6 +30,7 @@ import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import {
 	APPROVAL_TTL_MS,
 	type Approval,
+	cancelConversationApprovals,
 	closeApproval,
 	getApproval,
 	markNotified,
@@ -576,12 +577,11 @@ export class UserAgent extends DurableObject<Env> {
 				{ status: "cancelled", message: "The owner stopped this task.", images: [] },
 				this.now(),
 			);
-			for (const approval of await pendingApprovals(this.#db)) {
-				const parked = await this.#harness.getTask(approval.taskId, context);
-				if (parked?.conversationId !== task.conversationId) continue;
-				const closed = await closeApproval(this.#db, approval.id, approval.hash, "cancelled", this.now());
-				if (closed !== undefined) await this.#approvalClosed(closed);
-			}
+			await cancelConversationApprovals(
+				{ db: this.#db, now: () => this.now(), approvalClosed: (approval) => this.#approvalClosed(approval) },
+				async (id) => (await this.#harness.getTask(id, context))?.conversationId,
+				task.conversationId,
+			);
 			const worker = await this.#harness.conversation(task.conversationId, context);
 			await worker?.abort(context);
 		}

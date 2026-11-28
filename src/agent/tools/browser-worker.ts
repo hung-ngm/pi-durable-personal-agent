@@ -999,6 +999,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 			name: "manage_browsers",
 			modes: ["browser"],
 			risk: "audit",
+			executionMode: "sequential",
 			description:
 				'Manage browsers on the owner\'s persistent profile. Create read-only browsers by default. Immediately before a login, create one with save_changes: true, then delete it after sign-in so the profile saves. Only one writer may exist. "list" and "get" inspect this task\'s browsers.',
 			parameters: obj({
@@ -1029,11 +1030,16 @@ export function browserWorkerTools(deps: BrowserDeps) {
 						const writer = args.save_changes === true;
 						if (writer) {
 							const open = await openWriter(deps.db);
-							if (open !== undefined)
-								return text(
-									`Browser ${open.id} is already saving login state to the profile. Only one writer may exist. Retry after it is deleted.`,
-									true,
-								);
+							if (open !== undefined) {
+								const live = await deps.browsers.get(open.id);
+								if (!live.ok && live.error !== "not_found") return kernelFailure(live);
+								if (live.ok && !live.value.deleted)
+									return text(
+										`Browser ${open.id} is already saving login state to the profile. Only one writer may exist. Retry after it is deleted.`,
+										true,
+									);
+								await closeSession(deps.db, open.id, deps.now());
+							}
 							const active = await deps.browsers.activeWriter(deps.browserProfile);
 							if (!active.ok) return kernelFailure(active);
 							if (active.value !== null)
@@ -1084,6 +1090,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 							if (found.error === "not_found") await closeSession(deps.db, owned.session.id, deps.now());
 							return kernelFailure(found);
 						}
+						if (found.value.deleted) await closeSession(deps.db, owned.session.id, deps.now());
 						return text(
 							`Browser "${owned.session.id}" is ${found.value.deleted ? "deleted" : "active"} and ${owned.session.writer ? "writable" : "read-only"}.`,
 						);

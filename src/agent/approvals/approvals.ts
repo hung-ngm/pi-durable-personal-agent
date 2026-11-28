@@ -1,4 +1,4 @@
-import type { TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { Db } from "../db";
 
 export const APPROVAL_TTL_MS = 30 * 60_000;
@@ -96,4 +96,16 @@ export async function closeApproval(
 		hash,
 	);
 	return changed === 0 ? undefined : getApproval(db, id);
+}
+
+export async function cancelConversationApprovals(
+	deps: { db: Db; now(): number; approvalClosed(approval: Approval): Promise<void> },
+	conversationOf: (taskId: TaskId) => Promise<ConversationId | undefined>,
+	conversationId: ConversationId,
+): Promise<void> {
+	for (const pending of await pendingApprovals(deps.db)) {
+		if ((await conversationOf(pending.taskId)) !== conversationId) continue;
+		const closed = await closeApproval(deps.db, pending.id, pending.hash, "cancelled", deps.now());
+		if (closed !== undefined) await deps.approvalClosed(closed);
+	}
 }

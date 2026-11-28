@@ -295,7 +295,13 @@ export async function modelRequests(userId: string): Promise<Message[][]> {
 	return requests.map((request) => JSON.parse(request) as Message[]);
 }
 
-export type FakeBrowser = { id: string; profileId: string; writer: boolean; deleted: boolean };
+export type FakeBrowser = {
+	id: string;
+	profileId: string;
+	writer: boolean;
+	deleted: boolean;
+	retained?: boolean;
+};
 
 export const PNG_BASE64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -349,6 +355,7 @@ export function fakeKernel() {
 		if (parts.length === 1 && method === "GET")
 			return json([...browsers.values()].filter((browser) => !browser.deleted).map(view));
 		const browser = browsers.get(parts[1] ?? "");
+		if (browser?.retained === true && parts.length === 2 && method === "GET") return json(view(browser));
 		if (browser === undefined || browser.deleted) return json({ message: "not found" }, 404);
 		if (parts[2] === "playwright") {
 			scripts.push({ sessionId: browser.id, code: String(input.code) });
