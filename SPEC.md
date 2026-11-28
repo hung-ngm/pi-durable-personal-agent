@@ -35,6 +35,7 @@ An open-source personal agent that one person deploys on their own Cloudflare ac
 - Never put a Kernel live view URL in model input or in a chat socket frame.
 - No model HTML reaches the web page. Markdown becomes a tree that React renders, and links and images pass an allowlist.
 - Code in `web/src` uses no React effect hooks. Outside `components/ui`, it renders no raw `button`, `input`, `select`, `textarea`, or `table`. `shared/` imports nothing from `src/`, `web/`, or `test/`. `scripts/guard.ts` enforces these rules.
+- CI runs typecheck, lint, guard, build, and the full test suite on every push, and every push to `main` runs them all before it deploys. Tests are sharded by measured duration, never selected by changed files.
 
 ## Out of scope
 

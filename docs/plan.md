@@ -38,6 +38,7 @@ Each step lands as small commits on `main`. It is done when `bun run check` pass
 - [ ] Unit: a blocked host returns 403. `sandbox_allow_host` waits for approval. A header handle is swapped only for an allowlisted origin. An echoed swapped header comes back as the handle. The container environment holds no secret.
 - [ ] Live: write a file, stop and start the sandbox, and read it back. `env` shows no key, and `curl` to an unlisted host gets 403.
 - [ ] Perf: cold start and restore of a 100 MB workspace.
+- [ ] Risk: the tests read `.wrangler.test.json` with containers off, so a test that starts the sandbox needs its own Vitest project on `wrangler.jsonc`, and a CI job with Docker.
 
 ## S10. Activity page, README, deploy button
 

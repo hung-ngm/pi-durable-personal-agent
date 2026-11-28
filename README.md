@@ -71,7 +71,7 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 
 ## Run it locally
 
-You need Bun 1.4.4 and Docker. Docker must be running, because `wrangler dev` and the tests both build the sandbox image.
+You need Bun 1.4.4 and Docker. Docker must be running, because `wrangler dev` builds the sandbox image. The tests skip that build: `vitest.config.ts` points them at `.wrangler.test.json`, a copy of `wrangler.jsonc` with containers off.
 
 1. Install the dependencies:
 
@@ -131,12 +131,13 @@ bun run check
 | `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
 | `web/` | The web app: sign-in, Chat, Memory, Vault and Settings, built from shadcn/ui components. |
 | `src/sandbox/` | The `Sandbox` Durable Object and its Dockerfile. |
-| `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. |
+| `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. Each file starts its own workerd and applies the D1 migrations, about 3s, so add a new test to the file that covers its area rather than a new file. |
+| `test/durations.json` | Seconds per test file, which balance the CI shards. `bun scripts/test-durations.ts` re-records it. |
 | `.github/workflows/ci.yml` | CI and the production deploy. |
 
 ## Deploy
 
-GitHub Actions runs the same checks as `bun run check` on every push: `bun run check:static` in one job and the tests split across four parallel jobs with `vitest --shard`. The shards are balanced by the per-file seconds in `test/durations.json`; run `bun scripts/test-durations.ts` to refresh them when one shard keeps finishing last. A pull request shows the checks of its branch's push, so CI does not run its commits twice. A newer push to a branch other than `main` cancels that branch's older run; every push to `main` runs to the end. A push that changes only Markdown files runs nothing, which matches the pre-commit hook. After a push to `main` passes, it deploys with `bunx wrangler deploy`. The deploy fails unless production `/health` returns 200.
+GitHub Actions runs the same checks as `bun run check` on every push: `bun run check:static` in one job and the tests split across four parallel jobs with `vitest --shard`. The shards are balanced by the per-file seconds in `test/durations.json`; run `bun scripts/test-durations.ts` to refresh them when one shard keeps finishing last. A pull request shows the checks of its branch's push, so CI does not run its commits twice. A newer push to a branch other than `main` cancels that branch's older run; every push to `main` runs to the end. Each job stops after 10 minutes. A push that changes only Markdown files runs nothing, which matches the pre-commit hook. After a push to `main` passes, it deploys with `bunx wrangler deploy`. The deploy fails unless production `/health` returns 200.
 
 To deploy your own copy, follow these steps:
 
