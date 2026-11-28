@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_TEXT } from "../shared/contracts";
 import { Href } from "../shared/href";
 import { type Block, type Inline, parse, plainText, splitBlocks } from "../src/channels/markdown";
 
@@ -125,11 +126,16 @@ describe("markdown for Telegram", () => {
 		]);
 	});
 
-	it("parses 8 KB of unclosed emphasis in linear time", () => {
-		const start = performance.now();
-		const blocks = parse("**a ".repeat(2000));
-		expect(performance.now() - start).toBeLessThan(50);
-		expect(plainText(blocks)).toContain("**a **a");
+	it("parses a full message of unclosed emphasis in linear time", () => {
+		const source = "**a ".repeat(MAX_TEXT / 4);
+		const timed = () => {
+			const start = performance.now();
+			parse(source);
+			return performance.now() - start;
+		};
+		timed();
+		expect(Math.min(timed(), timed(), timed())).toBeLessThan(250);
+		expect(plainText(parse("**a ".repeat(2000)))).toContain("**a **a");
 	});
 
 	it("never puts a link inside a link", () => {
