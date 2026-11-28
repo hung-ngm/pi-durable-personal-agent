@@ -521,7 +521,8 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async #message(actor: Actor, inbound: MessageInbound): Promise<void> {
-		const question = await questionAnsweredBy(this.#db, inbound.id, this.now());
+		const question =
+			inbound.channel === "web" ? undefined : await questionAnsweredBy(this.#db, inbound.id, this.now());
 		if (question !== undefined) {
 			const result = await signalAs(
 				actor,

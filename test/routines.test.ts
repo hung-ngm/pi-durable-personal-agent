@@ -166,11 +166,12 @@ describe("routines", () => {
 		expect(telegram.sent()).not.toContain("unscripted");
 	});
 
-	it("answers a run's question from web chat", async () => {
+	it("keeps a web chat message in the main chat while a run waits for a Telegram answer", async () => {
 		const at = new Date((await clock()) + MINUTE).toISOString();
 		await schedule(
 			{ title: "Snack", instruction: "Ask what the owner wants to eat.", timing: { kind: "once", at } },
 			{ tool: "ask_user", args: { question: "Toast or fruit?" } },
+			"Main chat answer.",
 			"Toast it is.",
 		);
 		await afterDowntime(MINUTE + 1_000);
@@ -178,9 +179,20 @@ describe("routines", () => {
 		await runInDurableObject(owner(), (instance: UserAgent) =>
 			instance.receive(
 				{ kind: "owner", userId: session.userId, via: "web" },
-				{ id: `web:${crypto.randomUUID()}`, channel: "web", kind: "message", text: "toast" },
+				{ id: `web:${crypto.randomUUID()}`, channel: "web", kind: "message", text: "what is on today?" },
 			),
 		);
+		for (let tries = 0; ; tries++) {
+			const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
+			if (request.includes("what is on today?")) break;
+			if (tries > 200) throw new Error("The web message never reached the main chat");
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		const open = await withDb(session.userId, (db) =>
+			db.get<{ status: string }>("SELECT status FROM questions WHERE text = 'Toast or fruit?'"),
+		);
+		expect(open?.status).toBe("open");
+		await webhook(update(OWNER_TG, { text: "toast" }));
 		await until(() => telegram.sent().includes("Toast it is."));
 		expect(await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest())).toContain(
 			"The owner answered: toast",
