@@ -15,7 +15,7 @@
 		"BETTER_AUTH_URL": "https://pi-durable-personal-agent.prohungnguyenminh.workers.dev",
 		"AI_GATEWAY_ACCOUNT_ID": "4dd3eeb8b05f9d857a2dc1f301432671",
 		"AI_GATEWAY_ID": "default",
-		"MODEL": "claude-sonnet-5-5",
+		"MODEL": "gpt-6.2-sol",
 		"BROWSER_MODEL": "",
 		"EMAIL_FROM": "agent@pidurableagent.app"
 	},
