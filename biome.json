@@ -12,6 +12,7 @@
 			"!skills-lock.json",
 			"!refs",
 			"!.wrangler",
+			"!.wrangler.test.json",
 			"!.claude",
 			"!.agents",
 			"!.codex"
