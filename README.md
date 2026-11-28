@@ -4,7 +4,7 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S8 of the [plan](docs/plan.md) are done, and the web app is rebuilt on shadcn/ui. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. Web chat loads older messages as you scroll up, back to the first one, and keeps your place while new ones arrive. Answers show headings, lists, tables and code as formatted text in both places. It answers with Claude Sonnet 5.5. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
+Steps S0 to S8 of the [plan](docs/plan.md) are done, and the web app is rebuilt on shadcn/ui. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. Web chat loads older messages as you scroll up, back to the first one, and keeps your place while new ones arrive. Answers show headings, lists, tables and code as formatted text in both places. It answers with GPT-6.2 Sol. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
 
 The agent searches the web and reads pages through Exa. Each page it reads is written to the audit log. After you link Google on the Settings tab, it reads Gmail, Google Calendar and Google Contacts, saves Gmail drafts, sends email, and creates calendar events. Text that someone else wrote reaches the model inside an `<untrusted>` tag, with codes, keys and card numbers removed.
 
@@ -50,7 +50,7 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Tests | Vitest with `@cloudflare/vitest-plugin`, on workerd | 4.1.12, 1.9.2 | In use |
 | Sandbox | A container per user, started from the `Sandbox` Durable Object | | In use |
 | Agent runtime | `@earendil-works/pi-durable` | 1.6.0 | In use |
-| Models | Claude Sonnet 5.5 through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider | | In use |
+| Models | GPT-6.2 Sol through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider | | In use |
 | Web app | Vite and React, served as Workers static assets | 8.1.7, 19.2.9 | In use |
 | Auth | `better-auth` with an email one-time code, on D1 | 1.7.28 | In use |
 | Messaging | Telegram Bot API over `fetch` | | In use |
@@ -154,7 +154,7 @@ To deploy your own copy, follow these steps:
    ```
 
 3. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**. CI runs `wrangler d1 migrations apply --remote` before each deploy, and that command fails with error 7403 when the token has no D1 permission.
-4. In AI Gateway, open the `default` gateway and store your Anthropic API key under **Provider Keys**. If the gateway does not exist yet, create it with that name.
+4. In AI Gateway, open the `default` gateway and store your OpenAI API key under **Provider Keys**, with the alias `default`. If the gateway does not exist yet, create it with that name. To run another model, store that provider's key and set `MODEL` to an id from Pi's `cloudflare-ai-gateway` catalog, which has no provider prefix, such as `gpt-6.2-sol` or `claude-sonnet-5-5`.
 5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain. On the Workers Free plan, Email Service sends only to verified addresses, so verify `OWNER_EMAIL`.
 6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL. `BROWSER_MODEL` picks the browser worker's model. Leave it empty to use `MODEL`.
 7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
