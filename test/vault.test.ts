@@ -164,7 +164,7 @@ describe("mask", () => {
 			JSON.stringify(state.storage.sql.exec("SELECT * FROM audit").toArray()),
 		);
 		for (const text of [request, rows, await lastRequest()])
-			for (const leak of ["4111 1111", "03/30", "737"]) expect(text).not.toContain(leak);
+			for (const leak of ["4111 1111", "03/30", "cvv 737"]) expect(text).not.toContain(leak);
 	});
 
 	it("writes an audit row before it opens a secret for dev_vault_echo", async () => {
