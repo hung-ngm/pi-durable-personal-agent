@@ -84,3 +84,5 @@ Each step lands as small commits on `main`. It is done when `bun run check` pass
 - The chat holds still in iOS Safari.
 - Approving over Telegram removes the web approval card.
 - `InputOTP` accepts iOS's one-time-code suggestion.
+- Stop and Live view through `POST /api/browser/tasks/:id/{stop,live-view}` on a live Kernel browser in production. Tests and a prod 405 cover the routes.
+- A production `POST /api/telegram/link-codes` from the Settings button. Tested on `wrangler dev` and covered by a prod 405.
