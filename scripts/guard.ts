@@ -125,6 +125,29 @@ const calls = (node: ts.Node, methods: string[]) =>
 	ts.isPropertyAccessExpression(node.expression) &&
 	methods.includes(node.expression.name.text);
 
+function accessName(node: ts.Node): string | undefined {
+	if (ts.isPropertyAccessExpression(node)) return node.name.text;
+	if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+		return node.argumentExpression.text;
+	if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+		const key = node.propertyName ?? node.name;
+		return ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
+	}
+	return undefined;
+}
+
+const reads = (node: ts.Node, test: (name: string) => boolean) => {
+	const name = accessName(node);
+	return name !== undefined && test(name);
+};
+
+const mentions = (node: ts.Node, names: string[]) =>
+	reads(node, (name) => names.includes(name)) ||
+	(ts.isIdentifier(node) &&
+		names.includes(node.text) &&
+		!(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) &&
+		!(ts.isBindingElement(node.parent) && ts.isObjectBindingPattern(node.parent.parent)));
+
 const SITES: Site[] = [
 	{
 		what: "a signal() call",
@@ -136,7 +159,7 @@ const SITES: Site[] = [
 		what: "the D1 binding",
 		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts"],
 		why: "D1 holds only the sign-in tables and the Telegram link. User state lives in the Durable Object.",
-		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "DB",
+		matches: (node) => reads(node, (name) => name === "DB"),
 	},
 	{
 		what: "a fetch() call",
@@ -155,7 +178,7 @@ const SITES: Site[] = [
 		what: "an alarm write",
 		only: ["src/agent/user-agent.ts"],
 		why: "One place computes the next alarm, so one write cannot undo another.",
-		matches: (node) => calls(node, ["setAlarm", "deleteAlarm"]),
+		matches: (node) => mentions(node, ["setAlarm", "deleteAlarm"]),
 	},
 	{
 		what: "a timer",
@@ -204,7 +227,7 @@ const SITES: Site[] = [
 		what: "the R2 bucket",
 		only: ["src/worker.ts", "src/agent/user-agent.ts"],
 		why: "Files are stored where the upload is authorized: the Worker for owner uploads, and the agent's deps for images its tools capture.",
-		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "FILES",
+		matches: (node) => reads(node, (name) => name === "FILES"),
 	},
 	{
 		what: "a secret binding",
@@ -216,19 +239,19 @@ const SITES: Site[] = [
 			"src/agent/harness.ts",
 		],
 		why: "A secret is read where a client is built. It never reaches a tool, a task or the model.",
-		matches: (node) => ts.isPropertyAccessExpression(node) && /(TOKEN|SECRET|KEY)$/.test(node.name.text),
+		matches: (node) => reads(node, (name) => /(TOKEN|SECRET|KEY)$/.test(name)),
 	},
 	{
 		what: "EXA_API_KEY",
 		only: ["src/integrations/exa.ts"],
 		why: "The Exa key is read where the Exa client is built, and nowhere else.",
-		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "EXA_API_KEY",
+		matches: (node) => reads(node, (name) => name === "EXA_API_KEY"),
 	},
 	{
 		what: "KERNEL_API_KEY",
 		only: ["src/integrations/kernel.ts"],
 		why: "The Kernel key is read where the Kernel client is built, and nowhere else.",
-		matches: (node) => ts.isPropertyAccessExpression(node) && node.name.text === "KERNEL_API_KEY",
+		matches: (node) => reads(node, (name) => name === "KERNEL_API_KEY"),
 	},
 	{
 		what: "the Kernel SDK",
@@ -243,13 +266,13 @@ const SITES: Site[] = [
 		what: "a Google token call",
 		only: ["src/integrations/google.ts"],
 		why: "Google tokens stay inside the Google client. A tool gets deps.google and never a token (D19).",
-		matches: (node) => calls(node, ["getAccessToken", "refreshToken"]),
+		matches: (node) => mentions(node, ["getAccessToken", "refreshToken"]),
 	},
 	{
 		what: "an openSecret() call",
 		only: ["src/agent/vault/", "src/agent/tools/dev.ts", "src/agent/tools/browser-worker.ts"],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
-		matches: (node) => calls(node, ["openSecret"]),
+		matches: (node) => mentions(node, ["openSecret"]),
 	},
 	{
 		what: "schema DDL",
@@ -263,7 +286,7 @@ const SITES: Site[] = [
 		what: "deleteAll()",
 		only: [],
 		why: "It erases everything the owner's Durable Object holds.",
-		matches: (node) => calls(node, ["deleteAll"]),
+		matches: (node) => mentions(node, ["deleteAll"]),
 	},
 	{
 		what: "an error stack",
@@ -378,8 +401,8 @@ function rendersRawElement(node: ts.Node): boolean {
 	return tag !== undefined && RAW_ELEMENTS.has(tag);
 }
 
-function check(file: string): Violation[] {
-	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
+	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 	const violations: Violation[] = [];
 	const report = (pos: number, message: string) =>
 		violations.push({ file, line: source.getLineAndCharacterOfPosition(pos).line + 1, message });
@@ -591,9 +614,54 @@ function unusedShadcnFiles(files: string[]): Violation[] {
 		}));
 }
 
+const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
+	{
+		file: "src/agent/tools/t.ts",
+		text: "const { openSecret } = deps.vault;\nopenSecret(name, sink);",
+		message: /openSecret/,
+	},
+	{ file: "src/agent/tools/t.ts", text: 'deps.vault["openSecret"](name, sink);', message: /openSecret/ },
+	{ file: "src/agent/t.ts", text: "deleteAll.call(storage);", message: /deleteAll/ },
+	{ file: "src/agent/t.ts", text: 'storage["deleteAll"]();', message: /deleteAll/ },
+	{
+		file: "src/agent/tools/t.ts",
+		text: "const { getAccessToken } = google;\ngetAccessToken();",
+		message: /Google token/,
+	},
+	{ file: "src/agent/t.ts", text: 'import { setAlarm } from "./x";\nsetAlarm(1);', message: /alarm write/ },
+	{ file: "src/agent/tools/t.ts", text: "const { TELEGRAM_BOT_TOKEN } = env;", message: /secret binding/ },
+	{ file: "src/agent/tools/t.ts", text: 'env["VAULT_MASTER_KEY"];', message: /secret binding/ },
+	{ file: "src/agent/t.ts", text: "const { DB } = env;", message: /D1 binding/ },
+	{ file: "src/t.ts", text: 'import "@web/lib/me";', message: /may not import web\/src\/lib\/me/ },
+	{ file: "src/t.ts", text: 'const sql = "create table x (a text)";', message: /schema DDL/ },
+	{ file: "shared/t.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },
+	{
+		file: "web/src/t.tsx",
+		text: 'const load = () => import("../../src/worker");',
+		message: /may not import src\/worker/,
+	},
+	{ file: "web/src/t.tsx", text: 'document.write("x");', message: /document\.write is banned/ },
+	{
+		file: "web/src/t.tsx",
+		text: 'el.insertAdjacentHTML("beforeend", x);',
+		message: /insertAdjacentHTML is banned/,
+	},
+	{ file: "web/src/t.tsx", text: "const html = el.outerHTML;", message: /outerHTML is banned/ },
+	{ file: "web/src/t.tsx", text: 'const f = <iframe title="t" srcDoc="x" />;', message: /srcDoc is banned/ },
+];
+
+const uncaught = MUST_CATCH.filter(
+	({ file, text, message }) => !check(file, text).some((violation) => message.test(violation.message)),
+).map(({ file, text }) => ({
+	file: "scripts/guard.ts",
+	line: 1,
+	message: `the guard no longer catches ${JSON.stringify(text)} in ${file}.`,
+}));
+
 const files = ROOTS.flatMap(sourceFiles);
 const violations = [
-	...files.flatMap(check),
+	...uncaught,
+	...files.flatMap((file) => check(file)),
 	...unusedShadcnFiles(files),
 	...inexactVersions(),
 	...changedMigrations(),
