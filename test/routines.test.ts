@@ -12,6 +12,7 @@ import { ownerTools } from "../src/agent/tools/owner";
 import {
 	eventually,
 	fakeTelegram,
+	lastToolResults,
 	linkTelegram,
 	ORIGIN,
 	type Session,
@@ -226,6 +227,26 @@ describe("routines", () => {
 		expect(status?.status).toBe("closed");
 	});
 
+	it("refuses a time whose only zone is a word", async () => {
+		const confirmation = `Refused ${crypto.randomUUID()}`;
+		await script(session.userId, [
+			{
+				tool: "create_routine",
+				args: {
+					title: "Zurich",
+					instruction: "Say hi.",
+					timing: { kind: "once", at: "2030-12-01 09:00 (Zurich time)" },
+				},
+			},
+			confirmation,
+		]);
+		await webhook(update(OWNER_TG, { text: "remind me at nine Zurich time" }));
+		await until(() => telegram.sent().includes(confirmation));
+		const result = (await lastToolResults(session.userId)).at(-1);
+		expect(result).toMatchObject({ name: "create_routine", isError: true });
+		expect(await routines()).toEqual([]);
+	});
+
 	it("audits creating and deleting a routine", async () => {
 		await schedule(hourly("skip"));
 		const [routine] = await routines();
@@ -346,6 +367,24 @@ describe("routine timing", () => {
 			{ kind: "calendar", repeat: "daily", time: "02:30", tz: "America/New_York" },
 			"2026-03-07T12:00:00Z",
 			"2026-03-08T07:30:00.000Z",
+		],
+		[
+			"a time a 30-minute DST gap skips, half an hour later",
+			{ kind: "calendar", repeat: "daily", time: "02:15", tz: "Australia/Lord_Howe" },
+			"2026-10-03T12:00:00Z",
+			"2026-10-03T15:45:00.000Z",
+		],
+		[
+			"a time the end of DST repeats in New York, the first one",
+			{ kind: "calendar", repeat: "daily", time: "01:30", tz: "America/New_York" },
+			"2026-10-31T12:00:00Z",
+			"2026-11-01T05:30:00.000Z",
+		],
+		[
+			"a time the end of DST repeats in London, the first one",
+			{ kind: "calendar", repeat: "daily", time: "01:30", tz: "Europe/London" },
+			"2026-10-24T12:00:00Z",
+			"2026-10-25T00:30:00.000Z",
 		],
 		[
 			"weekdays, from a Friday evening to Monday",

@@ -59,14 +59,15 @@ function fromWallClock(
 	hour: number,
 	minute: number,
 ): number {
-	const resolved = resolveNaive(Date.UTC(year, month - 1, day, hour, minute), tz);
-	const readBack = zonedParts(resolved, tz);
-	const skippedByDstGap = readBack.hour !== hour || readBack.minute !== minute;
-	return skippedByDstGap ? resolveNaive(Date.UTC(year, month - 1, day, hour + 1, minute), tz) : resolved;
-}
-
-function resolveNaive(naive: number, tz: string): number {
-	return naive - zoneOffset(naive - zoneOffset(naive, tz), tz);
+	const naive = Date.UTC(year, month - 1, day, hour, minute);
+	const before = naive - zoneOffset(naive - DAY_MS, tz);
+	const after = naive - zoneOffset(naive + DAY_MS, tz);
+	const reads = (at: number) => {
+		const p = zonedParts(at, tz);
+		return p.hour === hour && p.minute === minute;
+	};
+	if (reads(before)) return before;
+	return reads(after) ? after : before;
 }
 
 type Calendar = Extract<Timing, { kind: "calendar" }>;

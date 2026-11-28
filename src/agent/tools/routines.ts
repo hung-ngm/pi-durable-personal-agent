@@ -27,7 +27,7 @@ const TimingSchema = union([
 type TimingInput = Static<typeof TimingSchema>;
 
 function parseTiming(input: TimingInput, now: number): Timing | string {
-	const instant = (iso: string) => (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? Date.parse(iso) : Number.NaN);
+	const instant = (iso: string) => (/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(iso) ? Date.parse(iso) : Number.NaN);
 	switch (input.kind) {
 		case "once": {
 			const at = instant(input.at);
