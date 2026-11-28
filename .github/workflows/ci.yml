@@ -31,16 +31,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # GitHub bills each job by the started minute. Four shards balanced by test/durations.json keep
+    # every job under 60s; three would land right on it. More shards would not finish sooner,
+    # because test/browser.test.ts alone takes most of one shard.
     strategy:
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun run test --shard=${{ matrix.shard }}/3 --maxWorkers=2
+      - run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2
 
   deploy:
     needs: [static, test]
