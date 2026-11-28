@@ -2,14 +2,15 @@ import { waitUntil } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { authOptions, isOwnerEmail } from "./options";
 
-let cached: ReturnType<typeof create> | undefined;
+const byEnv = new WeakMap<Env, ReturnType<typeof create>>();
 
 function create(env: Env) {
 	return betterAuth(authOptions(env, env.DB, waitUntil));
 }
 
 export function getAuth(env: Env) {
-	cached ??= create(env);
+	const cached = byEnv.get(env) ?? create(env);
+	byEnv.set(env, cached);
 	return cached;
 }
 

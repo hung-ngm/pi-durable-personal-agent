@@ -19,8 +19,14 @@ export const GOOGLE_SCOPES = [
 	"https://www.googleapis.com/auth/contacts.readonly",
 ];
 
-export function isOwnerEmail(env: Env, email: string): boolean {
-	return env.OWNER_EMAIL !== "" && email.toLowerCase() === env.OWNER_EMAIL.toLowerCase();
+export function ownerEmail(env: Env): string | null {
+	const configured: unknown = env.OWNER_EMAIL;
+	return typeof configured === "string" && configured.trim() !== "" ? configured.trim().toLowerCase() : null;
+}
+
+export function isOwnerEmail(env: Env, email: unknown): boolean {
+	const owner = ownerEmail(env);
+	return owner !== null && typeof email === "string" && email.toLowerCase() === owner;
 }
 
 export function authOptions(

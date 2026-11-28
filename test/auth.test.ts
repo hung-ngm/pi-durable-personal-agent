@@ -1,6 +1,8 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { isOwnerEmail } from "../src/auth/options";
+import worker from "../src/worker";
 import { captureEmail, clientIp, ORIGIN, post, signIn } from "./helpers";
 
 describe("sign-in", () => {
@@ -10,7 +12,12 @@ describe("sign-in", () => {
 		expect(await me.json()).toEqual({ email: "owner@example.com", telegramLinked: false });
 	});
 
-	it("sends no email and creates no user for any other address", async () => {
+	it("sends no email and creates no user or verification row for any other address", async () => {
+		const verifications = () =>
+			env.DB.prepare("select count(*) as n from verification")
+				.first<{ n: number }>()
+				.then((row) => row?.n);
+		const before = await verifications();
 		const email = captureEmail();
 		const response = await post("/api/auth/email-otp/send-verification-otp", {
 			email: "stranger@example.com",
@@ -19,6 +26,7 @@ describe("sign-in", () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(response.status).toBe(200);
 		expect(email).not.toHaveBeenCalled();
+		expect(await verifications()).toBe(before);
 		email.mockRestore();
 
 		const guess = await post("/api/auth/sign-in/email-otp", { email: "stranger@example.com", otp: "000000" });
@@ -51,6 +59,12 @@ describe("sign-in", () => {
 			.bind("%/email-otp/send-verification-otp")
 			.all<{ count: number }>();
 		expect(rows.results.map((row) => row.count)).toContain(3);
+	});
+
+	it("fails closed when OWNER_EMAIL is unset", async () => {
+		const unset = { ...env, OWNER_EMAIL: undefined } as unknown as Env;
+		expect(isOwnerEmail(unset, "owner@example.com")).toBe(false);
+		await expect(worker.scheduled({} as ScheduledController, unset)).resolves.toBeUndefined();
 	});
 
 	it("refuses requests without a session", async () => {

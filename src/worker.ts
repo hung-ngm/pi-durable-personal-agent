@@ -8,7 +8,7 @@ import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/works
 import type { UserAgent } from "./agent/user-agent";
 import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
 import { getAuth, sessionOwner } from "./auth/auth";
-import { AUTH_ROUTES } from "./auth/options";
+import { AUTH_ROUTES, isOwnerEmail, ownerEmail } from "./auth/options";
 import { isLinked, issueLinkCode, linkedUser, redeemLinkCode } from "./auth/telegram-link";
 import {
 	parsePrivateMessage,
@@ -29,6 +29,14 @@ function crossOrigin(request: Request, url: URL): boolean {
 	const writes = request.method !== "GET" && request.method !== "HEAD";
 	const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 	return (writes || upgrade) && request.headers.get("Origin") !== url.origin;
+}
+
+async function forOwner(request: Request, env: Env): Promise<boolean> {
+	const body: unknown = await request
+		.clone()
+		.json()
+		.catch(() => null);
+	return typeof body === "object" && body !== null && "email" in body && isOwnerEmail(env, body.email);
 }
 
 const OPERATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
@@ -219,6 +227,8 @@ export default {
 		if (crossOrigin(request, url)) return new Response("Forbidden", { status: 403 });
 		if (url.pathname.startsWith("/api/auth/")) {
 			if (!AUTH_ROUTES.has(url.pathname)) return new Response("Not found", { status: 404 });
+			if (url.pathname === "/api/auth/email-otp/send-verification-otp" && !(await forOwner(request, env)))
+				return Response.json({ success: true });
 			return getAuth(env).handler(request);
 		}
 
@@ -265,9 +275,10 @@ export default {
 		return new Response("Not found", { status: 404 });
 	},
 	async scheduled(_controller, env) {
-		if (env.OWNER_EMAIL === "") return;
-		const owner = await env.DB.prepare("select id from user where lower(email) = lower(?)")
-			.bind(env.OWNER_EMAIL)
+		const email = ownerEmail(env);
+		if (email === null) return;
+		const owner = await env.DB.prepare("select id from user where lower(email) = ?")
+			.bind(email)
 			.first<{ id: string }>();
 		if (owner !== null) await env.USER_AGENT.getByName(owner.id).runAlarmIfLost();
 	},
