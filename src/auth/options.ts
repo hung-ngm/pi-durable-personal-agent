@@ -42,6 +42,7 @@ export function authOptions(
 				scope: GOOGLE_SCOPES,
 			},
 		},
+		rateLimit: { enabled: true, storage: "database" },
 		account: {
 			encryptOAuthTokens: true,
 			accountLinking: { allowDifferentEmails: true, allowUnlinkingAll: true },

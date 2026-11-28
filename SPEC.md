@@ -15,7 +15,7 @@ An open-source personal agent that one person deploys on their own Cloudflare ac
 ## Features
 
 - **Chat.** The owner chats on the web or in a private Telegram chat. Web chat loads older messages as the owner scrolls up, and keeps the view still while new ones arrive. Answers render Markdown in both places. A message delivered twice creates one task.
-- **Sign-in.** Only `OWNER_EMAIL` can sign in. The owner links Telegram with a code that the web app shows, and links Google on the Settings page.
+- **Sign-in.** Only `OWNER_EMAIL` can sign in. One client gets at most three codes a minute, counted in D1 so every Worker isolate shares the limit. The owner links Telegram with a code that the web app shows, and links Google on the Settings page.
 - **Memory.** The agent saves reusable facts that the owner states about themselves, without asking. It never saves third-party claims, secrets, or one-off preferences. Memory holds Personal Info, a profile of facts, and up to 100 workstreams. The owner edits all of it on the Memory page. A routine run reads memory but cannot change it.
 - **Scheduled work.** The owner asks for reminders and routines in plain language. A routine runs on time with nobody chatting, and it can ask the owner a question. It pauses after 10 failures in a row.
 - **Approvals.** The agent asks before it sends an email, writes to the calendar, messages anyone but the owner, or lets the sandbox reach a new host. It also asks before a consequential browser action, such as a purchase. The owner taps **Approve** or **Deny** on the web or in Telegram. An approval covers the exact action shown, and a request expires after 30 minutes. Every risky action writes an audit row before it runs.

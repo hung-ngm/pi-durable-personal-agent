@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { captureEmail, ORIGIN, post, signIn } from "./helpers";
+import { captureEmail, clientIp, ORIGIN, post, signIn } from "./helpers";
 
 describe("sign-in", () => {
 	it("signs the owner in with the emailed code", async () => {
@@ -27,6 +27,30 @@ describe("sign-in", () => {
 			.bind("stranger@example.com")
 			.first<{ n: number }>();
 		expect(users?.n).toBe(0);
+	});
+
+	it("sends at most three codes a minute to one client, counted in D1", async () => {
+		const client = { "cf-connecting-ip": clientIp() };
+		const email = captureEmail();
+		const statuses: number[] = [];
+		for (let i = 0; i < 4; i++)
+			statuses.push(
+				(
+					await post(
+						"/api/auth/email-otp/send-verification-otp",
+						{ email: "owner@example.com", type: "sign-in" },
+						client,
+					)
+				).status,
+			);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(statuses).toEqual([200, 200, 200, 429]);
+		expect(email).toHaveBeenCalledTimes(3);
+		email.mockRestore();
+		const rows = await env.DB.prepare(`select count from "rateLimit" where key like ?`)
+			.bind("%/email-otp/send-verification-otp")
+			.all<{ count: number }>();
+		expect(rows.results.map((row) => row.count)).toContain(3);
 	});
 
 	it("refuses requests without a session", async () => {

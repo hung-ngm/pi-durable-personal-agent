@@ -26,15 +26,21 @@ async function settled(): Promise<void> {
 
 export type Session = { cookie: string; userId: string };
 
+export function clientIp(): string {
+	const [a, b, c] = crypto.randomUUID().split("-");
+	return `fd00:${a?.slice(0, 4)}:${b}:${c}::1`;
+}
+
 export async function signIn(email = TEST_BINDINGS.OWNER_EMAIL): Promise<Session> {
+	const client = { "cf-connecting-ip": clientIp() };
 	const sends = captureEmail();
-	await post("/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+	await post("/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" }, client);
 	await settled();
 	const message = sends.mock.calls.at(-1)?.[0] as { text?: string } | undefined;
 	sends.mockRestore();
 	const otp = /\b(\d{6})\b/.exec(message?.text ?? "")?.[1];
 	if (otp === undefined) throw new Error("No sign-in code was sent");
-	const response = await post("/api/auth/sign-in/email-otp", { email, otp });
+	const response = await post("/api/auth/sign-in/email-otp", { email, otp }, client);
 	const cookie = response.headers.get("Set-Cookie")?.split(";")[0];
 	const { user } = (await response.json()) as { user: { id: string } };
 	if (cookie === undefined) throw new Error(`Sign-in failed: ${response.status}`);
