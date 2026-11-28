@@ -142,7 +142,7 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 			throw cause;
 		});
 		if (found !== undefined) return found.id;
-		const created = await kernel.profiles.create({ name }).catch((cause: unknown) => {
+		const created = await kernel.profiles.create({ name }, { maxRetries: 0 }).catch((cause: unknown) => {
 			if (cause instanceof APIError && cause.status === 409) return kernel.profiles.retrieve(name);
 			throw cause;
 		});
@@ -165,16 +165,19 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 		create: (input) =>
 			attempt(async () =>
 				browser(
-					await kernel.browsers.create({
-						profile: { id: await profileId(input.profile), save_changes: input.saveChanges },
-						stealth: true,
-						headless: false,
-						telemetry: { enabled: false },
-						start_replay: false,
-						timeout_seconds: input.timeoutSeconds,
-						...(input.startUrl === undefined ? {} : { start_url: input.startUrl }),
-						...(input.viewport === undefined ? {} : { viewport: input.viewport }),
-					}),
+					await kernel.browsers.create(
+						{
+							profile: { id: await profileId(input.profile), save_changes: input.saveChanges },
+							stealth: true,
+							headless: false,
+							telemetry: { enabled: false },
+							start_replay: false,
+							timeout_seconds: input.timeoutSeconds,
+							...(input.startUrl === undefined ? {} : { start_url: input.startUrl }),
+							...(input.viewport === undefined ? {} : { viewport: input.viewport }),
+						},
+						{ maxRetries: 0 },
+					),
 				),
 			),
 		get: (sessionId) => attempt(async () => browser(await kernel.browsers.retrieve(sessionId))),

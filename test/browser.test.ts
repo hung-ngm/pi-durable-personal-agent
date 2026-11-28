@@ -6,7 +6,7 @@ import type { BrowserCard, ServerFrame } from "../shared/contracts";
 import { saveImage } from "../src/agent/browser/images";
 import { listTasks } from "../src/agent/browser/tasks";
 import type { AddVaultItem } from "../src/agent/vault/types";
-
+import { kernelClient } from "../src/integrations/kernel";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
@@ -19,6 +19,7 @@ import {
 	WAIT_SCRIPT,
 } from "../src/integrations/kernel-scripts";
 import {
+	fakeHost,
 	fakeKernel,
 	fakeTelegram,
 	linkTelegram,
@@ -1317,5 +1318,28 @@ describe("browser images", () => {
 		expect(telegram.sent().slice(before)).toEqual([]);
 		const photo = telegram.calls.find((call) => call.method === "sendPhoto");
 		expect(photo?.body).toMatchObject({ caption: "Photo 1", photo: { type: "image/png", size: 1 } });
+	});
+});
+
+describe("kernel client", () => {
+	it("sends browsers.create and profiles.create once, so a timeout after Kernel acted cannot make a second one", async () => {
+		const posts: string[] = [];
+		const host = fakeHost("api.onkernel.com", ({ url, method }) => {
+			if (method === "POST") {
+				posts.push(url.pathname);
+				return Response.json({ message: "unavailable" }, { status: 503 });
+			}
+			return url.pathname === "/profiles/known"
+				? Response.json({ id: "profile-1", name: "known" })
+				: Response.json({ message: "not found" }, { status: 404 });
+		});
+		try {
+			const browsers = kernelClient({ KERNEL_API_KEY: "test" }, () => undefined);
+			for (const profile of ["new", "known"])
+				expect((await browsers.create({ profile, saveChanges: true, timeoutSeconds: 60 })).ok).toBe(false);
+			expect(posts).toEqual(["/profiles", "/browsers"]);
+		} finally {
+			host.restore();
+		}
 	});
 });
