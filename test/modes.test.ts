@@ -2,6 +2,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Memory } from "../shared/contracts";
+import { openDb } from "../src/agent/db";
+import { modeOf } from "../src/agent/modes";
 
 import {
 	fakeTelegram,
@@ -143,9 +145,7 @@ describe("conversation modes", () => {
 
 		const view = await lastModelView(session.userId);
 		expect(view.tools).toEqual([
-			"create_routine",
 			"list_routines",
-			"delete_routine",
 			"ask_user",
 			"send_message",
 			"vault_list",
@@ -166,5 +166,54 @@ describe("conversation modes", () => {
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
 		expect(request).toContain("Tool profile_save is not available");
 		expect(await profile()).toEqual(["Drinks tea."]);
+	});
+
+	it("backfills the mode of routine and browser conversations made before the table", async () => {
+		const modes = await runInDurableObject(
+			env.USER_AGENT.getByName("mode-backfill"),
+			async (_instance, state) => {
+				const sql = state.storage.sql;
+				await openDb(state.storage);
+				sql.exec("DROP TABLE conversation_modes");
+				sql.exec("UPDATE app_schema SET version = 6");
+				sql.exec(
+					"INSERT INTO routines (id, title, instruction, timing, missed, status, conversation_id, created_at) VALUES ('r', 't', 'i', '{}', 'skip', 'active', 41, 0)",
+				);
+				sql.exec(
+					"INSERT INTO browser_tasks (id, conversation_id, title, status, started_at) VALUES ('b', 42, 't', 'running', 0)",
+				);
+				const db = await openDb(state.storage);
+				return [await modeOf(db, 41 as never), await modeOf(db, 42 as never), await modeOf(db, 43 as never)];
+			},
+		);
+		expect(modes).toEqual(["routine", "browser", "chat"]);
+	});
+
+	it("keeps a run in routine mode after its routine is deleted mid-run", async () => {
+		const clock = await runInDurableObject(owner(), (instance: UserAgent) => instance.clock());
+		await script(session.userId, [
+			{
+				tool: "create_routine",
+				args: {
+					title: "Coffee",
+					instruction: "Ask the owner about coffee.",
+					timing: { kind: "once", at: new Date(clock + MINUTE).toISOString() },
+				},
+			},
+			"Scheduled coffee.",
+			{ tool: "ask_user", args: { question: "Coffee now?" } },
+			"Coffee is done.",
+		]);
+		await webhook(update(OWNER_TG, { text: "coffee reminder" }));
+		await until(() => telegram.sent().includes("Scheduled coffee."));
+		await runInDurableObject(owner(), (instance: UserAgent) => instance.travel(MINUTE + 1_000));
+		await runDurableObjectAlarm(owner());
+		await until(() => telegram.sent().some((sent) => sent.startsWith("Coffee now?")));
+		await runInDurableObject(owner(), (instance: UserAgent) => instance.forgetRoutines());
+		await webhook(update(OWNER_TG, { text: "yes" }));
+		await until(() => telegram.sent().includes("Coffee is done."));
+
+		const view = await lastModelView(session.userId);
+		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
 	});
 });

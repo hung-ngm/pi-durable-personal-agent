@@ -60,7 +60,7 @@ export function routineTools(deps: AgentDeps) {
 	return [
 		appTool({
 			name: "create_routine",
-			modes: ["chat", "routine"],
+			modes: ["chat"],
 			risk: "audit",
 			description:
 				"Schedule a reminder or a routine. Each run is a new turn in the routine's own conversation, where you follow `instruction`; your final reply in that run is sent to the owner on Telegram. For a reminder, make the instruction 'Remind the owner to ...'. For wall-clock recurrence use calendar timing with the owner's time zone.",
@@ -107,7 +107,7 @@ export function routineTools(deps: AgentDeps) {
 		}),
 		appTool({
 			name: "delete_routine",
-			modes: ["chat", "routine"],
+			modes: ["chat"],
 			risk: "audit",
 			description: "Delete a reminder or routine by id.",
 			parameters: obj({ id: str() }),

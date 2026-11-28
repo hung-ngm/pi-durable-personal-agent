@@ -1,7 +1,6 @@
 import { createModels, type Message, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import {
-	type ConversationId,
 	createRegistry,
 	defineExtension,
 	GenerationTask,
@@ -16,10 +15,9 @@ import type { Approval } from "./approvals/approvals";
 import { approvalGate } from "./approvals/gate";
 import { browserCardsExtension } from "./browser/cards";
 import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
-import { taskForConversation } from "./browser/tasks";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
-import { type MemorySection, type Mode, SECTIONS } from "./modes";
+import { type MemorySection, modeOf, SECTIONS } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
@@ -111,11 +109,6 @@ const PERSONA = [
 
 const WORKER_PERSONA = [WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n");
 
-async function modeOf(db: Db, conversationId: ConversationId): Promise<Mode> {
-	if ((await taskForConversation(db, conversationId)) !== undefined) return "browser";
-	return (await routineForConversation(db, conversationId)) === undefined ? "chat" : "routine";
-}
-
 export function buildRegistry(deps: AgentDeps) {
 	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
 		section(key, async (input) =>
@@ -139,9 +132,13 @@ export function buildRegistry(deps: AgentDeps) {
 				modeSection("profile", profileSection),
 				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
 				section("routine", async (input) => {
+					if ((await modeOf(deps.db, input.conversationId)) !== "routine") return undefined;
 					const routine = await routineForConversation(deps.db, input.conversationId);
-					if (routine === undefined) return undefined;
-					return `This conversation runs the owner's scheduled routine "${routine.title}". Nobody is watching it. Your final reply in each run is sent to the owner on Telegram, so make it the message itself. Use ask_user if you need the owner's input to continue.`;
+					const name =
+						routine === undefined
+							? "a scheduled routine that the owner has since deleted"
+							: `the owner's scheduled routine "${routine.title}"`;
+					return `This conversation runs ${name}. Nobody is watching it. Your final reply in each run is sent to the owner on Telegram, so make it the message itself. Use ask_user if you need the owner's input to continue.`;
 				}),
 			],
 			hooks: [

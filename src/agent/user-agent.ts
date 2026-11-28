@@ -63,7 +63,7 @@ import {
 	type SaveWorkstreamResult,
 	saveWorkstream,
 } from "./memory/workstreams";
-import type { Mode } from "./modes";
+import { type Mode, setMode } from "./modes";
 import { MAX_RETRIES, type ReplyInput, type ReplyTask, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import {
@@ -359,6 +359,7 @@ export class UserAgent extends DurableObject<Env> {
 			{ ownership: { kind: "ownerless" }, agent: { model, thinkingLevel, tools: this.#toolsFor("routine") } },
 			context,
 		);
+		await setMode(this.#db, created.id, "routine");
 		const kept = await keepFirstConversation(this.#db, routineId, created.id);
 		if (kept === undefined) return undefined;
 		if (kept === created.id) return created;

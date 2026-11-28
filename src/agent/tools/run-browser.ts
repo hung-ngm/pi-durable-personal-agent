@@ -11,6 +11,7 @@ import { findImages, imageReference } from "../browser/images";
 import { closeSession, openSessions } from "../browser/sessions";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
+import { setMode } from "../modes";
 import { appTool } from "./manifest";
 import { text } from "./result";
 
@@ -121,6 +122,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					await configure(tx, conversation, { model, thinkingLevel, tools: deps.workerTools() });
 					return conversation;
 				}, context);
+				await setMode(deps.db, conversationId, "browser");
 				await startAssignment(deps.db, { id, conversationId, title }, deps.now());
 				await deps.browserChanged();
 				const worker = await api.conversation(conversationId, context);
