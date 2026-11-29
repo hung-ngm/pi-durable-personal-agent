@@ -45,6 +45,7 @@ const READ_LIMIT = 12_000;
 const READ_BYTES = READ_LIMIT * 4;
 const IN_WORKSPACE = { cwd: WORKSPACE };
 const COMMAND: ContainerExecOptions = { cwd: WORKSPACE, env: { HOME: "/root" }, stderr: "combined" };
+const DRAIN = 'cat -- "$1"; rm -f -- "$1"';
 const BACKGROUND = 'mkdir -p /tmp/sandbox && setsid bash -lc "$1" >"$2" 2>&1 </dev/null & echo $!';
 
 const log = (fields: { event: string } & Record<string, unknown>) => console.log(JSON.stringify(fields));
@@ -156,14 +157,7 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 				const session = await this.#session();
 				const ran = background
 					? await this.#background(command)
-					: await this.#run([
-							"timeout",
-							"--kill-after=5",
-							String(seconds(timeoutSeconds)),
-							"bash",
-							"-lc",
-							command,
-						]);
+					: await this.#foreground(command, timeoutSeconds);
 				await this.#saveIfDue(session);
 				return { session, ...ran, saveError: this.#takeSaveError() };
 			}),
@@ -353,6 +347,21 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		} finally {
 			if (this.#running === child) this.#running = undefined;
 		}
+	}
+
+	async #foreground(command: string, timeoutSeconds: number): Promise<Ran> {
+		const out = `/tmp/sandbox-${crypto.randomUUID()}.out`;
+		const script = `exec >${out} 2>&1 </dev/null\n${command}`;
+		const ran = await this.#run([
+			"timeout",
+			"--kill-after=5",
+			String(seconds(timeoutSeconds)),
+			"bash",
+			"-lc",
+			script,
+		]);
+		const captured = await this.#run(["sh", "-c", DRAIN, "sh", out]);
+		return { ...captured, exitCode: ran.exitCode };
 	}
 
 	async #background(command: string): Promise<Ran> {

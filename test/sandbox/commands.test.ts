@@ -74,6 +74,16 @@ describe("sandbox commands", () => {
 		expect(read.text).toBe("done\n");
 	});
 
+	it("returns at once from a foreground command that leaves a child holding its output", async () => {
+		const { run } = sandbox();
+		await run("true");
+		const begin = Date.now();
+		const result = await run("sleep 30 & echo started", 60);
+		expect(Date.now() - begin).toBeLessThan(5_000);
+		expect(result).toMatchObject({ exitCode: 0, output: "started\n", cutBytes: 0 });
+		expect((await run("echo next")).output).toBe("next\n");
+	});
+
 	it("leaves no defunct process after a command that ignored its time limit", async () => {
 		const { run } = sandbox();
 		expect((await run('trap "" TERM; sleep 60', 1)).exitCode).toBe(137);
