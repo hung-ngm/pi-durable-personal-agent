@@ -218,6 +218,10 @@ const SANDBOX_SESSIONS = `
 CREATE TABLE sandbox_sessions (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER);
 `;
 
+const SANDBOX_HOSTS = `
+CREATE TABLE sandbox_hosts (host TEXT PRIMARY KEY, approved_at INTEGER NOT NULL);
+`;
+
 const MIGRATIONS = [
 	INITIAL_TABLES,
 	MEMORY_SLOTS,
@@ -228,6 +232,7 @@ const MIGRATIONS = [
 	CONVERSATION_MODES,
 	SESSION_VAULT_FILLED,
 	SANDBOX_SESSIONS,
+	SANDBOX_HOSTS,
 ];
 
 export async function openDb(

@@ -11,7 +11,7 @@ import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
 import type { Sandbox, Session, Stopped } from "../src/sandbox/user-sandbox";
 import type { SaveProblem } from "../src/sandbox/workspace";
 
-export { DirectoryBackupGateway, default, UserSandbox } from "../src/worker";
+export { DirectoryBackupGateway, default, SandboxEgress, UserSandbox } from "../src/worker";
 
 export type ToolCall = { tool: string; args: JsonObject };
 export type ScriptStep =

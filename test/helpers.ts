@@ -237,7 +237,14 @@ export async function lastToolResults(userId: string): Promise<ToolResult[]> {
 	);
 }
 
-export type FakeCall = { url: URL; method: string; headers: Headers; text: string; json: unknown };
+export type FakeCall = {
+	url: URL;
+	method: string;
+	headers: Headers;
+	text: string;
+	json: unknown;
+	redirect: string;
+};
 
 export function fakeHost(
 	hostnames: string | string[],
@@ -257,7 +264,14 @@ export function fakeHost(
 		} catch {
 			json = undefined;
 		}
-		const call = { url, method: request.method, headers: request.headers, text, json };
+		const call = {
+			url,
+			method: request.method,
+			headers: request.headers,
+			text,
+			json,
+			redirect: request.redirect,
+		};
 		calls.push(call);
 		return respond(call);
 	};

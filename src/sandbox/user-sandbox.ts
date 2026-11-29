@@ -44,7 +44,17 @@ const TAIL = 9_000;
 const READ_LIMIT = 12_000;
 const READ_BYTES = READ_LIMIT * 4;
 const IN_WORKSPACE = { cwd: WORKSPACE };
-const COMMAND: ContainerExecOptions = { cwd: WORKSPACE, env: { HOME: "/root" }, stderr: "combined" };
+const CA = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
+const BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
+const IMAGE_BUNDLE = "/etc/ssl/certs/ca-certificates.image.crt";
+const TRUST = `[ -e ${IMAGE_BUNDLE} ] || { cp ${BUNDLE} ${IMAGE_BUNDLE}.tmp && mv ${IMAGE_BUNDLE}.tmp ${IMAGE_BUNDLE}; } || exit 1
+timeout 10 sh -c 'until [ -s ${CA} ]; do sleep 0.1; done' || { echo "${CA} did not appear within 10 s" >&2; exit 1; }
+cat ${IMAGE_BUNDLE} ${CA} >${BUNDLE}.tmp && mv ${BUNDLE}.tmp ${BUNDLE}`;
+const COMMAND: ContainerExecOptions = {
+	cwd: WORKSPACE,
+	env: { HOME: "/root", NODE_EXTRA_CA_CERTS: CA },
+	stderr: "combined",
+};
 const DRAIN = 'cat -- "$1"; rm -f -- "$1"';
 const BACKGROUND = 'mkdir -p /tmp/sandbox && setsid bash -lc "$1" >"$2" 2>&1 </dev/null & echo $!';
 
@@ -126,6 +136,7 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 	readonly #container: Container;
 	readonly #files: Files;
 	readonly #backups: DirectoryBackup;
+	readonly #egress: Fetcher;
 	#queue: Promise<unknown> = Promise.resolve();
 	#starting: Promise<Session> | undefined;
 	#inFlight = 0;
@@ -144,9 +155,10 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 			binding: "FILES",
 			prefix: `sandbox/${ownerId}/`,
 		});
+		this.#egress = ctx.exports.SandboxEgress({ props: { ownerId } });
 		if (container.running)
 			void ctx.blockConcurrencyWhile(async () => {
-				await this.#backups.intercept();
+				await this.#intercept();
 				await container.setInactivityTimeout(INACTIVITY_MS);
 			});
 	}
@@ -260,17 +272,19 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 	}
 
 	async #start(): Promise<Session> {
-		if (!this.#container.running) {
+		if (this.#container.running) {
+			const found = await this.#marker();
+			if (found !== null) return found;
+		} else {
 			const image = this.#container.images.sandbox;
 			if (image === undefined) throw new Error("wrangler.jsonc declares no sandbox image");
 			this.#container.start({ image, instance: "basic", enableInternet: false });
-			await this.#backups.intercept();
 			const saved = this.#saved();
 			if (saved.failed?.kind === "failing")
 				this.#store({ ...saved, failed: { ...saved.failed, kind: "lost" } });
 		}
-		const found = await this.#marker();
-		if (found !== null) return found;
+		await this.#intercept();
+		await this.#trust();
 		const { last } = this.#saved();
 		if (last === null) await this.#files.mkdir(WORKSPACE, { recursive: true });
 		else {
@@ -283,6 +297,18 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		await this.#files.writeFile(MARKER, `${session.id} ${session.startedAt}\n`);
 		await this.#container.setInactivityTimeout(INACTIVITY_MS);
 		return session;
+	}
+
+	async #intercept(): Promise<void> {
+		await this.#backups.intercept();
+		await this.#container.interceptAllOutboundHttp(this.#egress);
+		await this.#container.interceptOutboundHttps("*", this.#egress);
+	}
+
+	async #trust(): Promise<void> {
+		const child = await this.#container.exec(["sh", "-c", TRUST], { stderr: "combined" });
+		const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exitCode]);
+		if (exitCode !== 0) throw new Error(`The sandbox could not trust its egress CA: ${output.trim()}`);
 	}
 
 	async #marker(): Promise<Session | null> {

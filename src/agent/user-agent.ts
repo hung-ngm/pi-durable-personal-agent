@@ -17,6 +17,7 @@ import { linkedChatId } from "../auth/telegram-link";
 import { deliveryOutcome } from "../channels/channel";
 import { telegramClient } from "../channels/telegram";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/web-socket";
+import { sendOutbound } from "../integrations/egress";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
@@ -53,6 +54,7 @@ import { type ReplyInput, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import { failStaleRuns, listRoutines, nextDueAt, recordOutcome } from "./routines/routines";
 import { type RoutineStartDeps, startDueRuns } from "./routines/start";
+import { deniedHosts, egress } from "./sandbox/egress";
 import { logTiming } from "./tool-timing";
 import { Answer } from "./tools/owner";
 import {
@@ -101,6 +103,7 @@ export class UserAgent extends DurableObject<Env> {
 	#arming: Promise<void> = Promise.resolve();
 	#waiting: Promise<void> | undefined;
 	#wakeChanged: (() => void) | undefined;
+	readonly #denied = deniedHosts();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -407,6 +410,13 @@ export class UserAgent extends DurableObject<Env> {
 				},
 			},
 			inbound.channel === "telegram" ? inbound.chatId : undefined,
+		);
+	}
+
+	async egress(request: Request): Promise<Response> {
+		return egress(
+			{ db: this.#db, now: () => this.now(), send: sendOutbound, denied: (host) => this.#denied.add(host) },
+			request,
 		);
 	}
 

@@ -197,6 +197,7 @@ describe("conversation modes", () => {
 				await openDb(state.storage);
 				sql.exec("DROP TABLE conversation_modes");
 				sql.exec("DROP TABLE sandbox_sessions");
+				sql.exec("DROP TABLE sandbox_hosts");
 				sql.exec("ALTER TABLE browser_sessions DROP COLUMN vault_filled");
 				sql.exec("UPDATE app_schema SET version = 6");
 				sql.exec(

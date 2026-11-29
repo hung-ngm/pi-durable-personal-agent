@@ -81,7 +81,7 @@ const LAYERS: Layer[] = [
 	{
 		from: SANDBOX,
 		mayNotImport: ["src/agent/", "src/worker", "src/auth/", "src/channels/", "src/integrations/"],
-		why: "The sandbox owns the container and never reaches the agent, the vault or a secret.",
+		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/sandbox/egress.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
 	},
 	{
 		from: "src/",
@@ -263,6 +263,12 @@ const SITES: Site[] = [
 		only: ["src/agent/user-agent.ts", "src/worker.ts"],
 		why: "UserAgent reaches the owner's sandbox through one protected method, which the tests replace with a fake.",
 		matches: (node) => reads(node, (name) => name === "USER_SANDBOX"),
+	},
+	{
+		what: "the USER_AGENT binding",
+		only: ["src/worker.ts", `${SANDBOX}egress.ts`],
+		why: "The Worker routes each request to the owner's UserAgent. In the sandbox, only SandboxEgress may reach it, to hand over one outbound request.",
+		matches: (node) => reads(node, (name) => name === "USER_AGENT"),
 	},
 	{
 		what: "the R2 bucket",
@@ -691,6 +697,11 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		message: /USER_SANDBOX/,
 	},
 	{ file: "src/sandbox/t.ts", text: 'const name = "VAULT_MASTER_KEY";', message: /secret binding/ },
+	{
+		file: "src/sandbox/user-sandbox.ts",
+		text: "this.env.USER_AGENT.getByName(id);",
+		message: /USER_AGENT/,
+	},
 	{ file: "src/t.ts", text: 'import "@web/lib/me";', message: /may not import web\/src\/lib\/me/ },
 	{ file: "src/t.ts", text: 'const sql = "create table x (a text)";', message: /schema DDL/ },
 	{ file: "shared/t.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },
