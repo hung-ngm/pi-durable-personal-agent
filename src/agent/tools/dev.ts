@@ -38,7 +38,7 @@ export function devTools(deps: Pick<AgentDeps, "vault">) {
 			description:
 				"Development only. Open a vault secret for an origin and echo its secret field in several encodings.",
 			parameters: obj({ name: str({ minLength: 1 }), origin: str({ minLength: 1 }) }),
-			async execute(args, api) {
+			async execute(args) {
 				const opened = await deps.vault.openSecret(args.name, { kind: "dev", origin: args.origin });
 				if (!opened.ok) return text(opened.error, true);
 				const { payload } = opened;
@@ -48,9 +48,7 @@ export function devTools(deps: Pick<AgentDeps, "vault">) {
 						: payload.kind === "note"
 							? payload.value
 							: payload.number;
-				const lines = encodings(value);
-				for (const line of lines) api.output(`${line}\n`);
-				return text(lines.join("\n"));
+				return text(encodings(value).join("\n"));
 			},
 		}),
 	];

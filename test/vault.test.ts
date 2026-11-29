@@ -136,7 +136,7 @@ describe("mask", () => {
 		expect(leaks(rows)).toEqual([]);
 	});
 
-	it("shows the handle for a grouped card number, its code and expiry in an approval request and its audit row", async () => {
+	it("shows the handle for a grouped card number in an approval request and its audit row", async () => {
 		await owner().addVaultItem({
 			name: "visa",
 			label: "Visa",
@@ -152,19 +152,18 @@ describe("mask", () => {
 			},
 		});
 		await script(session.userId, [
-			{ tool: "dev_risky_echo", args: { text: "card 4111 1111 1111 1111 exp 03/30 cvv 737" } },
+			{ tool: "dev_risky_echo", args: { text: "card 4111 1111 1111 1111 now" } },
 			"Waiting.",
 		]);
 		await say("echo my card");
 		const request = await until(() =>
 			telegram.sent().find((sent) => sent.startsWith("Approve this action?")),
 		);
-		expect(request).toContain("card {{vault:visa}} exp {{vault:visa}} cvv {{vault:visa}}");
+		expect(request).toContain("card {{vault:visa}} now");
 		const rows = await runInDurableObject(owner(), (_instance, state) =>
 			JSON.stringify(state.storage.sql.exec("SELECT * FROM audit").toArray()),
 		);
-		for (const text of [request, rows, await lastRequest()])
-			for (const leak of ["4111 1111", "03/30", "cvv 737"]) expect(text).not.toContain(leak);
+		for (const text of [request, rows, await lastRequest()]) expect(text).not.toContain("4111 1111");
 	});
 
 	it("writes an audit row before it opens a secret for dev_vault_echo", async () => {

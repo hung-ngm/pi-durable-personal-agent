@@ -1,13 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import {
-	defineExtension,
-	hook,
-	type ToolExecutionApi,
-	type ToolExecutionResult,
-	type ToolRegistration,
-	ToolTask,
-	type Wrap,
-} from "@earendil-works/pi-durable";
+import { defineExtension, hook, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import type { Mask } from "./mask";
 
 function maskJson(value: JsonValue, mask: Mask): JsonValue {
@@ -37,56 +29,9 @@ function maskResult(result: ToolExecutionResult, mask: Mask): ToolExecutionResul
 	};
 }
 
-function maskedApi<D extends JsonValue, C extends JsonValue>(
-	api: ToolExecutionApi<D, C>,
-	mask: Mask,
-): { api: ToolExecutionApi<D, C>; flush(): void } {
-	const decoder = new TextDecoder();
-	const stream = mask.stream();
-	const flush = () => {
-		const rest = stream.push(decoder.decode()) + stream.end();
-		if (rest !== "") api.output(rest);
-	};
-	const output = (chunk: string | Uint8Array, skipped?: Parameters<typeof api.output>[1]) => {
-		if (skipped !== undefined) flush();
-		const text = typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
-		const masked = stream.push(text);
-		if (masked !== "" || skipped !== undefined) api.output(masked, skipped);
-	};
-	const proxy = new Proxy(api, {
-		get(target, property) {
-			if (property === "outputWindow") return undefined;
-			if (property === "output") return output;
-			if (property === "retainedOutput")
-				return () => {
-					const retained = target.retainedOutput();
-					return { ...retained, text: retained.text + stream.peek() };
-				};
-			const value: unknown = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-	return { api: proxy, flush };
-}
-
-export function maskExtension(mask: Mask, toolNames: readonly string[]) {
-	const wraps: Wrap[] = toolNames.map((name) => ({
-		tool: name,
-		wrap: (tool: ToolRegistration): ToolRegistration => ({
-			...tool,
-			execute: async (args, api, context) => {
-				const masked = maskedApi(api, mask);
-				try {
-					return await tool.execute(args, masked.api, context);
-				} finally {
-					masked.flush();
-				}
-			},
-		}),
-	}));
+export function maskExtension(mask: Mask) {
 	return defineExtension({
 		name: "vault-mask",
-		wraps,
 		hooks: [hook(ToolTask, { afterTool: (_call, result) => maskResult(result, mask) })],
 	});
 }

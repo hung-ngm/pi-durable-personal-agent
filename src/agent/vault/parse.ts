@@ -134,8 +134,8 @@ export function parsePayload(input: unknown): VaultPayload | null {
 
 export function secretValues(payload: VaultPayload): Secrets {
 	if (payload.kind === "card") {
-		const { number, code, expMonth, expYear } = payload;
-		return { values: [number].filter(long), card: { number, code, expMonth, expYear } };
+		const { number } = payload;
+		return { values: [number].filter(long), card: { number } };
 	}
 	return { values: [payload.kind === "login" ? payload.password : payload.value].filter(long) };
 }

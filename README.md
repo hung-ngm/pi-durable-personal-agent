@@ -190,7 +190,7 @@ Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](doc
 
 - The worker decides which actions are consequential, so asking you first is a prompt rule, not a code guard. A page that tricks the worker can make it act without asking.
 - `playwright_execute` runs code the model writes, so a hostile page can make the worker read a filled field. A vault value also passes through Kernel's API inside the fill script.
-- The vault mask catches a value in plain text and in its JSON, URL, hex, and base64 forms only.
+- The vault mask replaces a value in a tool result or a chat message only as plain text, JSON-escaped, URL-encoded, hex, base64, or base64url, and a card number only as digits split by spaces, dashes, or plus signs.
 - The filter that hides one-time codes in untrusted text also hides ordinary six-digit numbers, such as a byte count.
-- Replacing vault values with handles is a guard, not a proof. It misses a value split across two outputs, a value inside a longer base64 string, and values under 8 characters, such as card security codes and expiry dates.
+- Replacing vault values with handles is a guard, not a proof. It misses a value split across two tool results, a value in the middle of a longer base64 string, and values under 8 characters, such as card security codes and expiry dates.
 - While the OAuth consent screen is in **Testing** status, Google likely expires the refresh token after 7 days, and the agent then sends you the Settings link to link again. To avoid that, click **Publish app** on the consent screen. A personal app needs no verification, and Google keeps showing the unverified warning when you link.

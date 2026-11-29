@@ -38,9 +38,7 @@ export class Vault {
 		if (!this.#sinks.includes("dev")) this.#sinks.push("dev");
 	}
 
-	readonly mask: Mask = Object.assign((text: string) => this.#mask(text), {
-		stream: () => this.#mask.stream(),
-	});
+	readonly mask: Mask = (text: string) => this.#mask(text);
 
 	async #rebuild(): Promise<void> {
 		if (this.#key === null) return;

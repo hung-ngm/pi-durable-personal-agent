@@ -1,6 +1,5 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { type Db, openDb } from "../src/agent/db";
 import { importMasterKey, open, seal } from "../src/agent/vault/crypto";
@@ -200,96 +199,50 @@ describe("parseAddVaultItem", () => {
 });
 
 describe("mask", () => {
-	it("replaces the value and its encodings with the handle", () => {
-		const mask = compileMask([{ name: "github", values: ["p@ss word/+?"] }]);
-		const bytes = new TextEncoder().encode("p@ss word/+?");
-		const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-		const base64 = btoa("p@ss word/+?");
-		for (const form of [
-			"p@ss word/+?",
-			JSON.stringify("p@ss word/+?").slice(1, -1),
-			encodeURIComponent("p@ss word/+?"),
-			hex,
-			hex.toUpperCase(),
-			base64,
-			base64.replaceAll("+", "-").replaceAll("/", "_"),
-		])
-			expect(mask(`before ${form} after`)).toBe("before {{vault:github}} after");
-		expect(mask("nothing here")).toBe("nothing here");
-	});
-
-	it("masks lowercase, mixed-case, form, HTML-entity and JSON unicode encodings", () => {
-		const value = "p@ss word/+?&";
+	it("replaces the value and its JSON, URL, hex and base64 forms with the handle", () => {
+		const value = "p@ss word/+?";
 		const mask = compileMask([{ name: "github", values: [value] }]);
 		const hex = [...new TextEncoder().encode(value)]
 			.map((byte) => byte.toString(16).padStart(2, "0"))
 			.join("");
 		for (const form of [
-			encodeURIComponent(value).toLowerCase(),
-			new URLSearchParams({ value }).toString().slice("value=".length),
-			"p@ss word/+?&amp;",
-			"p&#64;ss word&#x2F;+?&",
-			"p@ss word/+?\\u0026",
+			value,
+			JSON.stringify(value).slice(1, -1),
+			encodeURIComponent(value),
+			hex,
+			hex.toUpperCase(),
 			hex.replace(/[a-f]/, (letter) => letter.toUpperCase()),
+			btoa(value),
+			btoa(value).replaceAll("+", "-").replaceAll("/", "_"),
 		])
 			expect(mask(`before ${form} after`)).toBe("before {{vault:github}} after");
+		expect(mask("nothing here")).toBe("nothing here");
 	});
 
-	it("masks a value inside base64 at any byte offset, as in a Basic authorization header", () => {
-		const value = "correct-horse-battery";
-		const mask = compileMask([{ name: "github", values: [value] }]);
-		for (const encoded of [btoa(`u:${value}`), btoa(`${value}x`), btoa(`ab${value}yz`)]) {
-			expect(mask(`Authorization: Basic ${encoded}`)).toMatch(
-				/^Authorization: Basic [A-Za-z0-9+/]{0,3}\{\{vault:github\}\}[A-Za-z0-9+/=]{0,6}$/,
-			);
-		}
+	it("masks padded base64 and a base64 value at the start of a longer encoding", () => {
+		const padded = compileMask([{ name: "github", values: ["twenty-byte-password"] }]);
+		expect(padded(`token ${btoa("twenty-byte-password")} end`)).toBe("token {{vault:github}} end");
+		const mask = compileMask([{ name: "github", values: [PASSWORD] }]);
+		expect(mask(`blob ${btoa(`${PASSWORD}tail`)}`)).toMatch(/^blob \{\{vault:github\}\}[A-Za-z0-9+/=]+$/);
 	});
 
-	it("masks a card number grouped with spaces or dashes, and its code and expiry next to it or a label", () => {
+	it("masks a card number grouped with spaces, dashes or plus signs", () => {
 		const mask = compileMask([
-			{
-				name: "visa",
-				values: ["4111111111111111"],
-				card: { number: "4111111111111111", code: "737", expMonth: 3, expYear: 2030 },
-			},
+			{ name: "visa", values: ["4111111111111111"], card: { number: "4111111111111111" } },
 		]);
-		expect(mask("card 4111 1111 1111 1111 03/30 737")).toBe(
-			"card {{vault:visa}} {{vault:visa}} {{vault:visa}}",
-		);
-		expect(mask("4111-1111-1111-1111")).toBe("{{vault:visa}}");
-		expect(mask('{"cvc":"737","expiry":"3/2030"}')).toBe(
-			'{"cvc":"{{vault:visa}}","expiry":"{{vault:visa}}"}',
-		);
-		expect(mask("Order 737 ships 03/30")).toBe("Order 737 ships 03/30");
-	});
-
-	it("masks a value that a tool streams across two output chunks, as text or split UTF-8 bytes", async () => {
-		const value = "p\u00e4ssword-0123";
-		const mask = compileMask([{ name: "github", values: [value] }]);
-		const bytes = new TextEncoder().encode(`b ${value} b`);
-		const split = bytes.indexOf(0xc3) + 1;
-		const tool = {
-			name: "leaky",
-			execute: async (_args: unknown, api: ToolExecutionApi) => {
-				api.output(`a ${value.slice(0, 6)}`);
-				api.output(`${value.slice(6)} a\n`);
-				api.output(bytes.slice(0, split));
-				api.output(bytes.slice(split));
-				return {};
-			},
-		} as unknown as ToolRegistration;
-		const chunks: string[] = [];
-		const api = { output: (chunk: string) => chunks.push(chunk) } as unknown as ToolExecutionApi;
-		const wrap = maskExtension(mask, ["leaky"]).wraps?.[0] as {
-			wrap: (tool: ToolRegistration) => ToolRegistration;
-		};
-		await wrap.wrap(tool).execute({}, api, {} as never);
-		expect(chunks.join("")).toBe("a {{vault:github}} a\nb {{vault:github}} b");
+		for (const form of [
+			"4111111111111111",
+			"4111 1111 1111 1111",
+			"4111-1111-1111-1111",
+			"4111+1111+1111+1111",
+		])
+			expect(mask(`card ${form} ok`)).toBe("card {{vault:visa}} ok");
+		expect(mask("order 4111 ships")).toBe("order 4111 ships");
 	});
 
 	it("masks a value used as an object key in structured output", () => {
 		const mask = compileMask([{ name: "github", values: [PASSWORD] }]);
-		const handlers = maskExtension(mask, []).hooks?.[0]?.handlers as {
+		const handlers = maskExtension(mask).hooks?.[0]?.handlers as {
 			afterTool: (call: unknown, result: unknown) => unknown;
 		};
 		const masked = handlers.afterTool({}, { structuredOutput: { [PASSWORD]: "x" } });

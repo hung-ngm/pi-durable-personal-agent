@@ -183,12 +183,7 @@ export function buildRegistry(deps: AgentDeps) {
 			],
 		}),
 	);
-	registry.install(
-		maskExtension(
-			deps.vault.mask,
-			tools.map((tool) => tool.name),
-		),
-	);
+	registry.install(maskExtension(deps.vault.mask));
 	registry.install(approvalGate({ ...deps, mask: deps.vault.mask, riskOf: manifest.riskOf }));
 	return { registry, toolsFor: manifest.inMode };
 }
