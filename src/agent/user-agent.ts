@@ -25,7 +25,6 @@ import { type EntryPageQuery, parseClientFrame, parseFrom, serverFrame } from ".
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
-import { type Actor, signalAs } from "./actor";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import {
 	APPROVAL_TTL_MS,
@@ -176,9 +175,7 @@ export class UserAgent extends DurableObject<Env> {
 		return devToolsEnabled(this.env);
 	}
 
-	get #ownerId(): string {
-		return this.ctx.id.name ?? "";
-	}
+	#ownerId!: string;
 
 	async #retryOpenOnFailure(): Promise<void> {
 		const retryAt = this.now() + HEARTBEAT_MS;
@@ -187,6 +184,8 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async #open(): Promise<void> {
+		if (!this.ctx.id.name) throw new Error("A UserAgent must be addressed by its owner's user id");
+		this.#ownerId = this.ctx.id.name;
 		await this.#retryOpenOnFailure();
 		this.#db = await openDb(this.ctx.storage);
 		await settleInterruptedEffects(this.#db, this.now());
@@ -292,7 +291,7 @@ export class UserAgent extends DurableObject<Env> {
 
 	async #sendToOwner(key: string, text: string): Promise<SendOutcome> {
 		const chatId = await this.#ownerChat();
-		if (chatId === null) return "telegram_not_linked";
+		if (chatId === null) return { kind: "not_sent", reason: "telegram_not_linked" };
 		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN).channel;
 		const chunks = telegram.chunk(this.#vault.mask(text));
 		for (const [index, chunk] of chunks.entries()) {
@@ -308,15 +307,18 @@ export class UserAgent extends DurableObject<Env> {
 			);
 			if (!effect.ran) {
 				if (effect.status === "succeeded") continue;
-				return `${part}the send was already ${effect.status}`;
+				return { kind: "not_sent", reason: `${part}the send was already ${effect.status}` };
 			}
 			const result = effect.value;
 			if (result.kind === "sent") continue;
 			if (result.kind === "retry")
-				return `${part}Telegram is rate limiting; try again in ${result.afterSeconds} s`;
-			return `${part}${result.detail}`;
+				return {
+					kind: "not_sent",
+					reason: `${part}Telegram is rate limiting; try again in ${result.afterSeconds} s`,
+				};
+			return { kind: "not_sent", reason: `${part}${result.detail}` };
 		}
-		return "sent";
+		return { kind: "sent" };
 	}
 
 	async #admit(conversation: Conversation, input: ReplyInput): Promise<void> {
@@ -383,25 +385,26 @@ export class UserAgent extends DurableObject<Env> {
 		}
 	}
 
-	async receive(actor: Actor, inbound: Inbound): Promise<string | undefined> {
+	async receive(senderId: string, inbound: Inbound): Promise<string | undefined> {
+		if (senderId !== this.#ownerId)
+			return inbound.kind === "decision" ? "Only the owner can decide." : undefined;
 		await this.#arm({ beforeWork: true });
-		if (inbound.kind === "decision") return this.#decide(actor, inbound);
-		await this.#message(actor, inbound);
+		if (inbound.kind === "decision") return this.#decide(inbound);
+		await this.#message(inbound);
 		return undefined;
 	}
 
-	async #decide(actor: Actor, decision: Extract<Inbound, { kind: "decision" }>): Promise<string> {
+	async #decide(decision: Extract<Inbound, { kind: "decision" }>): Promise<string> {
 		const approval = await getApproval(this.#db, decision.approvalId);
 		if (approval === undefined) return "That request no longer exists.";
 		if (approval.status !== "pending") return `Already decided: ${CLOSED_LABEL[approval.status]}`;
-		const result = await signalAs(
-			actor,
-			this.#ownerId,
-			this.#harness,
-			{ taskId: approval.taskId, token: Decision, key: approval.hash, value: { allow: decision.allow } },
+		const result = await this.#harness.signal(
+			approval.taskId,
+			Decision,
+			approval.hash,
+			{ allow: decision.allow },
 			context,
 		);
-		if (result === "refused") return "Only the owner can decide.";
 		if (result === "closed") return CLOSED_LABEL.expired;
 		if (result !== "delivered") return "Already decided.";
 		const closed = await closeApproval(
@@ -455,7 +458,7 @@ export class UserAgent extends DurableObject<Env> {
 				await this.#broadcastApprovals();
 				return retryAt;
 			}
-			if (sent.ran && "messageId" in sent.value && sent.value.messageId !== null)
+			if (sent.ran && sent.value.kind === "sent" && sent.value.messageId !== null)
 				telegram = { chat: chatId, message: sent.value.messageId };
 		}
 		await markNotified(this.#db, approval.id, telegram);
@@ -520,20 +523,15 @@ export class UserAgent extends DurableObject<Env> {
 		}
 	}
 
-	async #message(actor: Actor, inbound: MessageInbound): Promise<void> {
+	async #message(inbound: MessageInbound): Promise<void> {
 		const question =
 			inbound.channel === "web" ? undefined : await questionAnsweredBy(this.#db, inbound.id, this.now());
 		if (question !== undefined) {
-			const result = await signalAs(
-				actor,
-				this.#ownerId,
-				this.#harness,
-				{
-					taskId: question.taskId,
-					token: Answer,
-					key: question.id,
-					value: { text: this.#vault.mask(modelText(inbound)) },
-				},
+			const result = await this.#harness.signal(
+				question.taskId,
+				Answer,
+				question.id,
+				{ text: this.#vault.mask(modelText(inbound)) },
 				context,
 			);
 			if (question.replay || (result !== "closed" && result !== "not_found")) return;
@@ -718,7 +716,7 @@ export class UserAgent extends DurableObject<Env> {
 			socket.close(1003, "Malformed frame");
 			return;
 		}
-		await this.receive({ kind: "owner", userId: this.#ownerId, via: "web" }, inbound);
+		await this.receive(this.#ownerId, inbound);
 	}
 
 	override async webSocketClose(socket: WebSocket): Promise<void> {

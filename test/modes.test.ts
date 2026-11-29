@@ -100,7 +100,6 @@ describe("conversation modes", () => {
 			"list_routines",
 			"delete_routine",
 			"resume_routine",
-			"ask_user",
 			"send_message",
 			"vault_list",
 			"request_vault_setup",

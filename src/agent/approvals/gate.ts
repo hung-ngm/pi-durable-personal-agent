@@ -78,30 +78,18 @@ export function approvalGate(deps: GateDeps) {
 					const status: Decided = "expired" in state ? "expired" : state.value.allow ? "approved" : "denied";
 					const closed = await closeApproval(deps.db, id, hash, status, deps.now());
 					if (closed !== undefined) await deps.approvalClosed(closed);
-					if (status !== "approved") return { block: BLOCKED[status] };
+					if (status !== "approved") {
+						await recordBlocked(deps.db, { ...start, approvalId: id }, BLOCKED[status]);
+						return { block: BLOCKED[status] };
+					}
 					await startAudit(deps.db, { ...start, approvalId: id });
 					return undefined;
 				},
-				afterTool: async (call, result, api, context) => {
+				afterTool: async (call, result, api) => {
 					if (deps.riskOf(call.name) === undefined) return undefined;
 					const key = auditKey(api.taskId);
 					const codes = (result.diagnostics ?? []).map((diagnostic) => diagnostic.code);
-					if (codes.includes("blocked")) {
-						const hash = await actionHash(call.name, call.arguments);
-						const approvalId = await api.memo<string>(`approval.id.${hash}`, context);
-						await recordBlocked(
-							deps.db,
-							{
-								key,
-								action: call.name,
-								detail: deps.mask(canonicalJson(call.arguments)),
-								startedAt: deps.now(),
-								...(approvalId === undefined ? {} : { approvalId }),
-							},
-							deps.mask(outcome(result)),
-						);
-						return undefined;
-					}
+					if (codes.includes("blocked")) return undefined;
 					const status = codes.some((code) => code !== undefined && CUT_OFF.has(code))
 						? "outcome_unknown"
 						: result.isError

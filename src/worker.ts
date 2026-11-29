@@ -21,7 +21,6 @@ import { parseEntryQuery } from "./channels/web-socket";
 import { googleClient } from "./integrations/google";
 
 export { UserAgent } from "./agent/user-agent";
-export { Sandbox } from "./sandbox/sandbox-do";
 
 type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 409 | 503;
 
@@ -205,16 +204,13 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 	if (tap !== null) {
 		const userId = await linkedUser(env.DB, { telegramUserId: tap.userId, chatId: tap.chatId });
 		if (userId === null) return new Response(null, { status: 200 });
-		const note = await env.USER_AGENT.getByName(userId).receive(
-			{ kind: "owner", userId, via: "telegram" },
-			{
-				id: `telegram:${tap.updateId}`,
-				channel: "telegram",
-				kind: "decision",
-				approvalId: tap.approvalId,
-				allow: tap.allow,
-			},
-		);
+		const note = await env.USER_AGENT.getByName(userId).receive(userId, {
+			id: `telegram:${tap.updateId}`,
+			channel: "telegram",
+			kind: "decision",
+			approvalId: tap.approvalId,
+			allow: tap.allow,
+		});
 		await telegram.answerTap(tap.callbackId, note ?? "");
 		return new Response(null, { status: 200 });
 	}
@@ -257,7 +253,7 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 		chatId: message.chatId,
 		images,
 	};
-	await env.USER_AGENT.getByName(userId).receive({ kind: "owner", userId, via: "telegram" }, inbound);
+	await env.USER_AGENT.getByName(userId).receive(userId, inbound);
 	await telegram.typing(message.chatId);
 	return new Response(null, { status: 200 });
 }

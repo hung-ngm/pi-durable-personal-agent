@@ -62,7 +62,7 @@ export function browserModel(env: Pick<Env, "BROWSER_MODEL">, access: ModelAcces
 
 export type BrowserModel = { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
-export type SendOutcome = "sent" | "telegram_not_linked" | string;
+export type SendOutcome = { kind: "sent" } | { kind: "not_sent"; reason: string };
 
 export type AgentDeps = {
 	db: Db;

@@ -2,8 +2,6 @@ export type ChannelId = "web" | "telegram";
 
 export type ChannelLimits = {
 	perChatPerSecond: number;
-	perGroupPerMinute: number;
-	totalPerSecond: number;
 	maxTextLength: number;
 };
 

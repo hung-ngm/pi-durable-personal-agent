@@ -116,10 +116,11 @@ describe("approval gate", () => {
 		await until(() => telegram.sent().includes("Not done."));
 
 		expect(answers()).toEqual(["Denied."]);
-		expect((await approvals()).map((row) => row.status)).toEqual(["denied"]);
+		const [denied] = await approvals();
+		expect(denied?.status).toBe("denied");
 		expect(await echoResults()).toBe(0);
 		expect(await toolAudit()).toMatchObject([
-			{ status: "blocked", outcome: expect.stringContaining("denied") },
+			{ status: "blocked", approvalId: denied?.id, outcome: expect.stringContaining("denied") },
 		]);
 	});
 
@@ -180,16 +181,13 @@ describe("approval gate", () => {
 		const [pending] = await approvals();
 
 		const note = await runInDurableObject(owner(), (instance: UserAgent) =>
-			instance.receive(
-				{ kind: "owner", userId: "someone-else", via: "web" },
-				{
-					id: "web:decision:x",
-					channel: "web",
-					kind: "decision",
-					approvalId: pending?.id ?? "",
-					allow: true,
-				},
-			),
+			instance.receive("someone-else", {
+				id: "web:decision:x",
+				channel: "web",
+				kind: "decision",
+				approvalId: pending?.id ?? "",
+				allow: true,
+			}),
 		);
 		expect(note).toBe("Only the owner can decide.");
 		await webhook(tap(STRANGER_TG, message.approve ?? ""));
@@ -303,7 +301,7 @@ describe("audited sends", () => {
 		const calls: string[] = [];
 		const channel = {
 			id: "telegram" as const,
-			limits: { perChatPerSecond: 1, perGroupPerMinute: 20, totalPerSecond: 30, maxTextLength: 4096 },
+			limits: { perChatPerSecond: 1, maxTextLength: 4096 },
 			chunk: () => [],
 			send: async () => {
 				calls.push("send");

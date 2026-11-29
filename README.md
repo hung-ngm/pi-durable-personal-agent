@@ -24,7 +24,6 @@ web app ──WebSocket──┐
                      ├─> Worker ──> UserAgent DO (Pi harness, SQLite, alarm)
 Telegram ──webhook───┘      │          ├─> AI Gateway ──> model
                             │          ├─> Kernel browser
-                            │          ├─> Sandbox DO ──> container
                             │          └─> R2 (files and images)
                             └─> D1 (Better Auth, Telegram link)
 ```
@@ -48,7 +47,6 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Language | TypeScript | 5.9.3 | In use |
 | Lint and format | Biome | 2.6.9 | In use |
 | Tests | Vitest with `@cloudflare/vitest-plugin`, on workerd | 4.1.12, 1.9.2 | In use |
-| Sandbox | A container per user, started from the `Sandbox` Durable Object | | In use |
 | Agent runtime | `@earendil-works/pi-durable` | 1.6.0 | In use |
 | Models | GPT-6.2 Sol through Cloudflare AI Gateway and Pi's `cloudflare-ai-gateway` provider | | In use |
 | Web app | Vite and React, served as Workers static assets | 8.1.7, 19.2.9 | In use |
@@ -58,12 +56,11 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Web search | Exa over `fetch` | | In use |
 | Google | Gmail, Calendar and People REST APIs over `fetch`, tokens from Better Auth | | In use |
 | Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | In use |
-| Sandbox files | `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
+| Sandbox | A container per user, with `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
 
 | Binding | Type | Purpose |
 |---|---|---|
 | `USER_AGENT` | Durable Object, SQLite | One per user. Owns the user's state and the Pi harness. |
-| `SANDBOX` | Durable Object with a container | One Linux sandbox per user. The image is built from `src/sandbox/Dockerfile`. |
 | `DB` | D1 | The Better Auth tables and the Telegram link. |
 | `FILES` | R2 | Private storage for uploaded images and files. |
 | `EMAIL` | `send_email` | Sends the sign-in code. |
@@ -71,7 +68,7 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 
 ## Run it locally
 
-You need Bun 1.4.4 and Docker. Docker must be running, because `wrangler dev` builds the sandbox image. The tests skip that build: `vitest.config.ts` points them at `.wrangler.test.json`, a copy of `wrangler.jsonc` with containers off.
+You need Bun 1.4.4.
 
 1. Install the dependencies:
 
@@ -130,7 +127,6 @@ bun run check
 | `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |
 | `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
 | `web/` | The web app: sign-in, Chat, Memory, Vault and Settings, built from shadcn/ui components. |
-| `src/sandbox/` | The `Sandbox` Durable Object and its Dockerfile. |
 | `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. Each file starts its own workerd and applies the D1 migrations, about 3s, so add a new test to the file that covers its area rather than a new file. |
 | `test/durations.json` | Seconds per test file, which balance the CI shards. `bun scripts/test-durations.ts` re-records it. |
 | `.github/workflows/ci.yml` | CI and the production deploy. |

@@ -1,8 +1,8 @@
 import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { sendJson } from "@web/lib/http";
-import { me, meWhileLinking } from "@web/lib/me";
-import { clock, useStore } from "@web/lib/store";
+import { me } from "@web/lib/me";
+import { clock, store, useStore } from "@web/lib/store";
 import { ErrorAlert } from "@web/shell/page";
 import { useState } from "react";
 import type { LinkCode } from "../../../shared/contracts";
@@ -49,8 +49,13 @@ function TelegramLink() {
 	return <LinkCodeShown link={link} />;
 }
 
+const pollWhileLinking = store(undefined, () => {
+	const timer = setInterval(() => void me.refresh(), 3000);
+	return () => clearInterval(timer);
+});
+
 function LinkCodeShown({ link }: { link: LinkCode }) {
-	useStore(meWhileLinking);
+	useStore(pollWhileLinking);
 	return (
 		<div className="flex flex-wrap items-center gap-2">
 			<Button nativeButton={false} render={<a href={link.url} target="_blank" rel="noreferrer" />}>

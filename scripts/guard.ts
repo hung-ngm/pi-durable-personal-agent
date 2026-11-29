@@ -36,7 +36,6 @@ const PURE_RULES_MAY_NOT_IMPORT = [
 	"src/worker",
 	"src/auth/",
 	"src/channels/",
-	"src/sandbox/",
 	"src/agent/user-agent",
 	"src/agent/harness",
 	"src/agent/reply",
@@ -80,7 +79,7 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: "src/agent/",
-		mayNotImport: ["src/worker", "src/sandbox/", "src/agent/user-agent"],
+		mayNotImport: ["src/worker", "src/agent/user-agent"],
 		why: "Only the Worker entry loads a Durable Object class.",
 	},
 	{
@@ -151,8 +150,8 @@ const mentions = (node: ts.Node, names: string[]) =>
 const SITES: Site[] = [
 	{
 		what: "a signal() call",
-		only: ["src/agent/actor.ts"],
-		why: "Pi does not check who sends a signal. Send it through signalAs.",
+		only: ["src/agent/user-agent.ts"],
+		why: "Pi does not check who sends a signal. UserAgent.receive refuses anyone but the owner before it signals.",
 		matches: (node) => calls(node, ["signal"]),
 	},
 	{

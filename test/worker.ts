@@ -9,7 +9,6 @@ import {
 import type { ModelAccess } from "../src/agent/harness";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
 
-export { Sandbox } from "../src/sandbox/sandbox-do";
 export { default } from "../src/worker";
 
 export type ToolCall = { tool: string; args: JsonObject };

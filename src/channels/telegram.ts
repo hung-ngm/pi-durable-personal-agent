@@ -20,8 +20,6 @@ const API = "https://api.telegram.org";
 
 const TELEGRAM_LIMITS: ChannelLimits = {
 	perChatPerSecond: 1,
-	perGroupPerMinute: 20,
-	totalPerSecond: 30,
 	maxTextLength: 4096,
 };
 
@@ -178,7 +176,7 @@ export function telegramClient(token: string) {
 	const deliver = async (
 		method: string,
 		body: object | FormData,
-	): Promise<SendResult | { kind: "sent"; messageId: number | null }> => {
+	): Promise<Exclude<SendResult, { kind: "sent" }> | { kind: "sent"; messageId: number | null }> => {
 		let reply: { status: number; data: ApiResponse<unknown> };
 		try {
 			reply = await call(method, body, AnyReply);

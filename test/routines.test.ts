@@ -177,10 +177,12 @@ describe("routines", () => {
 		await afterDowntime(MINUTE + 1_000);
 		await until(() => telegram.sent().some((sent) => sent.startsWith("Toast or fruit?")));
 		await runInDurableObject(owner(), (instance: UserAgent) =>
-			instance.receive(
-				{ kind: "owner", userId: session.userId, via: "web" },
-				{ id: `web:${crypto.randomUUID()}`, channel: "web", kind: "message", text: "what is on today?" },
-			),
+			instance.receive(session.userId, {
+				id: `web:${crypto.randomUUID()}`,
+				channel: "web",
+				kind: "message",
+				text: "what is on today?",
+			}),
 		);
 		for (let tries = 0; ; tries++) {
 			const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
