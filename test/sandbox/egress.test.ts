@@ -87,6 +87,16 @@ describe("sandbox egress", () => {
 		]);
 	});
 
+	it("still trusts the egress CA after a command runs update-ca-certificates", async () => {
+		const { run, allow } = sandbox();
+		origin();
+		await run("true");
+		await allow(ORIGIN);
+
+		await run("update-ca-certificates >/dev/null 2>&1", 60);
+		expect(await run(status(`https://${ORIGIN}/after-update`))).toBe("200");
+	}, 90_000);
+
 	it("refuses an IP address and passes no byte over raw TCP", async () => {
 		const { run } = sandbox();
 		expect(await run(status("http://1.1.1.1/"))).toBe("403");
