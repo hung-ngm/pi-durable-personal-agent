@@ -96,6 +96,7 @@ describe("sandbox commands", () => {
 		});
 		expect(await stub.read("/workspace/notes/a.txt")).toMatchObject({ ok: true, text: "hello\n" });
 		expect(await stub.read("missing.txt")).toMatchObject({ ok: false });
+		expect(await stub.read("notes")).toEqual({ ok: false, error: "notes is a directory, not a file." });
 		await run("head -c 5000000 /dev/zero | tr '\\0' 'x' >big.txt");
 		expect(await stub.read("big.txt")).toEqual({
 			ok: true,

@@ -28,6 +28,7 @@ const MAX_SECONDS = 600;
 const HEAD = 3_000;
 const TAIL = 9_000;
 const READ_LIMIT = 12_000;
+const READ_BYTES = READ_LIMIT * 4;
 const IN_WORKSPACE = { cwd: WORKSPACE };
 const COMMAND: ContainerExecOptions = { cwd: WORKSPACE, env: { HOME: "/root" }, stderr: "combined" };
 const BACKGROUND = 'mkdir -p /tmp/sandbox && setsid bash -lc "$1" >"$2" 2>&1 </dev/null & echo $!';
@@ -92,22 +93,6 @@ async function headAndTail(stream: ReadableStream | null): Promise<Omit<Ran, "ex
 	return { output: cutBytes > 0 ? `${head}\n[${cutBytes} bytes cut]\n${tail}` : head + tail, cutBytes };
 }
 
-async function firstCharacters(body: ReadableStream | null, limit: number): Promise<string> {
-	if (body === null) return "";
-	const reader = body.getReader();
-	const decoder = new TextDecoder();
-	let text = "";
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) return (text + decoder.decode()).slice(0, limit);
-		text += decoder.decode(bytes(value), { stream: true });
-		if (text.length >= limit) {
-			await reader.cancel();
-			return text.slice(0, limit);
-		}
-	}
-}
-
 async function fileResult<T extends object>(
 	run: () => Promise<{ session: Session } & T>,
 ): Promise<FileResult<T>> {
@@ -152,14 +137,19 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		});
 	}
 
-	read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>> {
-		return fileResult(async () => {
-			const session = await this.#session();
-			const { size } = await this.#files.stat(path, IN_WORKSPACE);
-			const file = await this.#files.readFile(path, IN_WORKSPACE);
-			const text = await firstCharacters(file.body, READ_LIMIT);
-			return { session, text, cutBytes: Math.max(0, Number(size) - utf8Length(text)) };
-		});
+	async read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>> {
+		const found = await fileResult(async () => ({
+			session: await this.#session(),
+			stat: await this.#files.stat(path, IN_WORKSPACE),
+		}));
+		if (!found.ok) return found;
+		const { session, stat } = found;
+		if (stat.type !== "file") return { ok: false, error: `${path} is a ${stat.type}, not a file.` };
+		const child = await this.#container.exec(["head", "-c", String(READ_BYTES), "--", path], COMMAND);
+		const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exitCode]);
+		if (exitCode !== 0) return { ok: false, error: output.trim() || `head exited with code ${exitCode}` };
+		const text = output.slice(0, READ_LIMIT);
+		return { ok: true, session, text, cutBytes: Math.max(0, Number(stat.size) - utf8Length(text)) };
 	}
 
 	write(path: string, content: string): Promise<FileResult<object>> {
