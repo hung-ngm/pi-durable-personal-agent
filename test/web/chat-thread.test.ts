@@ -71,11 +71,13 @@ describe("chat thread", () => {
 		expect(html).toContain("<strong>answer</strong>");
 	});
 
-	it("anchors the owner's turns, pending ones included, and keeps content-visibility off", () => {
-		const html = render(items, {}, [{ id: "w1", text: "Still sending" }]);
-		const anchors = [...html.matchAll(/data-scroll-anchor="(\w+)"/g)].map(([, value]) => value);
-		expect(anchors).toEqual(["true", "false", "false", "true", "false", "true"]);
-		expect(html).not.toContain("content-visibility");
+	it("anchors only the message being sent, never the history, and keeps content-visibility off", () => {
+		const anchorsOf = (html: string) =>
+			[...html.matchAll(/data-scroll-anchor="(\w+)"/g)].map(([, value]) => value);
+		expect(anchorsOf(render(items))).toEqual(["false", "false", "false", "false", "false"]);
+		const sending = render(items, {}, [{ id: "w1", text: "Still sending" }]);
+		expect(anchorsOf(sending)).toEqual(["false", "false", "false", "false", "false", "true"]);
+		expect(sending).not.toContain("content-visibility");
 	});
 
 	it("puts the load trigger before the content when older messages exist", () => {

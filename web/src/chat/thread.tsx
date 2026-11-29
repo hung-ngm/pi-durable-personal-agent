@@ -120,11 +120,7 @@ export function Thread({
 							</Item>
 						)}
 						{rows.map((row) => (
-							<Item
-								key={keyOf(row)}
-								id={row.kind === "gap" ? undefined : String(row.id)}
-								anchor={row.kind === "message" && row.role === "user"}
-							>
+							<Item key={keyOf(row)} id={row.kind === "gap" ? undefined : String(row.id)}>
 								<RowView row={row} />
 							</Item>
 						))}
