@@ -31,7 +31,6 @@ const memory: MemoryResponse = {
 	workstreams: [
 		{
 			id: "w1",
-			revision: 3,
 			updatedAt: "2026-11-28T00:00:00Z",
 			content: {
 				title: "Plan the trip",

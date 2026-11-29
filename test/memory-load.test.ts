@@ -20,7 +20,6 @@ it("builds the three memory sections with 100 workstreams and 100 facts", async 
 				db,
 				{
 					id: `load-${i}`,
-					expectedRevision: 0,
 					content: {
 						title: `Workstream ${i}`,
 						objective: "A realistic objective for this piece of ongoing work.",
@@ -30,7 +29,6 @@ it("builds the three memory sections with 100 workstreams and 100 facts", async 
 						sources: [],
 					},
 				},
-				`load:${i}`,
 				i,
 			);
 		}

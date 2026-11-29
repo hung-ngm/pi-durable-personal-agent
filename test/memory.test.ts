@@ -193,7 +193,6 @@ describe("memory hygiene", () => {
 				tool: "workstreams_save",
 				args: {
 					id: "bank-login",
-					expectedRevision: 0,
 					content: {
 						title: "Bank",
 						objective: "Log in",
@@ -230,7 +229,7 @@ describe("memory routes", () => {
 		expect((await memory()).profile.map((fact) => fact.text)).not.toContain("x");
 	});
 
-	it("returns 409 for a stale workstream revision", async () => {
+	it("saves a workstream without an Idempotency-Key, forgets it, then returns 404", async () => {
 		const content = {
 			title: "Garden",
 			objective: "Plant tomatoes.",
@@ -240,14 +239,14 @@ describe("memory routes", () => {
 			sources: [],
 		};
 		const path = "/api/memory/workstreams/garden";
-		const save = (key: string) =>
-			write("PUT", path, { expectedRevision: 0, content }, { "Idempotency-Key": key }).then((r) => r.status);
-		expect(await save("op-1")).toBe(200);
-		expect(await save("op-1")).toBe(200);
-		expect(await save("op-2")).toBe(409);
-		expect((await write("DELETE", `${path}?expectedRevision=0`, undefined)).status).toBe(409);
-		expect((await write("DELETE", path, undefined)).status).toBe(400);
-		expect((await write("DELETE", `${path}?expectedRevision=1`, undefined)).status).toBe(204);
+		const save = () => write("PUT", path, { content }).then((r) => r.status);
+		expect(await save()).toBe(200);
+		expect(await save()).toBe(200);
+		const gardens = async () => (await memory()).workstreams.filter((record) => record.id === "garden");
+		expect(await gardens()).toHaveLength(1);
+		expect((await write("DELETE", path, undefined)).status).toBe(204);
+		expect((await write("DELETE", path, undefined)).status).toBe(404);
+		expect(await gardens()).toEqual([]);
 	});
 });
 

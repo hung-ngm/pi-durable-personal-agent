@@ -59,10 +59,8 @@ beforeAll(async () => {
 			Cookie: session.cookie,
 			Origin: ORIGIN,
 			"Content-Type": "application/json",
-			"Idempotency-Key": "tea-order",
 		},
 		body: JSON.stringify({
-			expectedRevision: 0,
 			content: {
 				title: "Tea order",
 				objective: "Reorder tea.",

@@ -111,7 +111,7 @@ function WorkstreamEditor({
 }
 
 function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: OnReply }) {
-	const [draft, setDraft] = useState<{ content: WorkstreamContent; revision: number; key: string }>();
+	const [draft, setDraft] = useState<WorkstreamContent>();
 	const [busy, run] = useBusy();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
@@ -123,21 +123,10 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 		return (
 			<Item variant="outline" role="listitem">
 				<WorkstreamEditor
-					draft={draft.content}
+					draft={draft}
 					busy={busy}
-					onChange={(content) => setDraft({ ...draft, content, key: crypto.randomUUID() })}
-					onSave={() =>
-						void run(async () =>
-							finish(
-								await sendAction(
-									"PUT",
-									path,
-									{ expectedRevision: draft.revision, content: draft.content },
-									draft.key,
-								),
-							),
-						)
-					}
+					onChange={setDraft}
+					onSave={() => void run(async () => finish(await sendAction("PUT", path, { content: draft })))}
 					onCancel={() => setDraft(undefined)}
 				/>
 			</Item>
@@ -158,23 +147,14 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 				)}
 			</ItemContent>
 			<ItemActions className="basis-full justify-end">
-				<Button
-					size="sm"
-					variant="ghost"
-					disabled={busy}
-					onClick={() => setDraft({ content, revision: workstream.revision, key: crypto.randomUUID() })}
-				>
+				<Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(content)}>
 					Edit
 				</Button>
 				<Button
 					size="sm"
 					variant="ghost"
 					disabled={busy}
-					onClick={() =>
-						void run(async () =>
-							finish(await sendAction("DELETE", `${path}?expectedRevision=${workstream.revision}`)),
-						)
-					}
+					onClick={() => void run(async () => finish(await sendAction("DELETE", path)))}
 				>
 					Forget
 				</Button>

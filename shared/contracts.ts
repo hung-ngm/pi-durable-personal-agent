@@ -108,7 +108,6 @@ export type WorkstreamContent = {
 
 export type WorkstreamRecord = {
 	id: string;
-	revision: number;
 	content: WorkstreamContent;
 	updatedAt: string;
 };

@@ -4,7 +4,7 @@ import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
 import { parsePersonalInfo } from "./agent/memory/personal-info";
 import { type FactResult, parseFact } from "./agent/memory/profile";
-import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/workstreams";
+import { parseWorkstreamSave } from "./agent/memory/workstreams";
 import type { UserAgent } from "./agent/user-agent";
 import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
 import type { VaultError } from "./agent/vault/types";
@@ -141,22 +141,16 @@ const ROUTES: Route[] = [
 	route(
 		"PUT",
 		"/api/memory/workstreams/:id([a-z0-9\\-]{1,80})",
-		withJson(async ({ request, agent, id }, body) => {
-			const key = idempotencyKey(request);
-			if (key === null) return missingKey();
+		withJson(async ({ agent, id }, body) => {
 			const input = parseWorkstreamSave({ ...body, id });
 			if (!input.ok) return badRequest(input);
-			const saved = await agent.saveWorkstream(input.value, key);
+			const saved = await agent.saveWorkstream(input.value);
 			return saved.ok ? Response.json(saved.record) : errorResponse(409, saved.error);
 		}),
 	),
-	route("DELETE", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ url, agent, id }) => {
-		const expectedRevision = Number(url.searchParams.get("expectedRevision") ?? Number.NaN);
-		const input = parseWorkstreamForget({ id, expectedRevision });
-		if (!input.ok) return badRequest(input);
-		const forgotten = await agent.forgetWorkstream(input.value);
-		return forgotten.ok ? noContent() : errorResponse(409, forgotten.error);
-	}),
+	route("DELETE", "/api/memory/workstreams/:id([a-z0-9\\-]{1,80})", async ({ agent, id }) =>
+		(await agent.forgetWorkstream(id)) ? noContent() : notFound(),
+	),
 	route("GET", "/api/vault/items", async ({ agent }) => Response.json(await agent.vaultItems())),
 	route(
 		"POST",

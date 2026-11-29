@@ -42,8 +42,6 @@ import { updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
 import { readMemory } from "./memory/recall";
 import {
-	type ForgetWorkstreamInput,
-	type ForgetWorkstreamResult,
 	forgetWorkstream,
 	type SaveWorkstreamInput,
 	type SaveWorkstreamResult,
@@ -440,12 +438,12 @@ export class UserAgent extends DurableObject<Env> {
 		return forgetFact(this.#db, id);
 	}
 
-	async saveWorkstream(input: SaveWorkstreamInput, idempotencyKey: string): Promise<SaveWorkstreamResult> {
-		return saveWorkstream(this.#db, input, `web:${idempotencyKey}`, this.now());
+	async saveWorkstream(input: SaveWorkstreamInput): Promise<SaveWorkstreamResult> {
+		return saveWorkstream(this.#db, input, this.now());
 	}
 
-	async forgetWorkstream(input: ForgetWorkstreamInput): Promise<ForgetWorkstreamResult> {
-		return forgetWorkstream(this.#db, input, `web:${crypto.randomUUID()}`, this.now());
+	async forgetWorkstream(id: string): Promise<boolean> {
+		return forgetWorkstream(this.#db, id);
 	}
 
 	async routines(): Promise<Routine[]> {
