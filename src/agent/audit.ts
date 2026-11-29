@@ -1,4 +1,3 @@
-import type { SendResult } from "../channels/channel";
 import type { Db } from "./db";
 
 export type AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown";
@@ -126,17 +125,12 @@ export async function settleInterruptedEffects(db: Db, now: number): Promise<voi
 	);
 }
 
-export function deliveryOutcome(result: SendResult): EffectOutcome {
-	switch (result.kind) {
-		case "sent":
-			return { status: "succeeded", outcome: null };
-		case "retry":
-			return { status: "failed", outcome: `rate limited, retry after ${result.afterSeconds} s` };
-		case "rejected":
-			return { status: "failed", outcome: result.detail };
-		case "unknown":
-			return { status: "outcome_unknown", outcome: result.detail };
-	}
+export async function telegramSendStatuses(db: Db, approvalId: string): Promise<AuditStatus[]> {
+	const rows = await db.all<{ status: AuditStatus }>(
+		"SELECT status FROM audit WHERE approval_id = ? AND action = 'telegram_send'",
+		approvalId,
+	);
+	return rows.map((row) => row.status);
 }
 
 export async function auditRows(db: Db, limit = 100): Promise<AuditRow[]> {

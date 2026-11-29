@@ -56,6 +56,14 @@ export async function linkedUser(
 	return row?.user_id ?? null;
 }
 
+export async function linkedChatId(db: D1Database, userId: string): Promise<string | null> {
+	const row = await db
+		.prepare("select chat_id from telegram_links where user_id = ?")
+		.bind(userId)
+		.first<{ chat_id: string }>();
+	return row?.chat_id ?? null;
+}
+
 export async function isLinked(db: D1Database, userId: string): Promise<boolean> {
-	return (await db.prepare("select 1 from telegram_links where user_id = ?").bind(userId).first()) !== null;
+	return (await linkedChatId(db, userId)) !== null;
 }

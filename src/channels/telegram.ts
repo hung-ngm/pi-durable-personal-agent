@@ -277,3 +277,5 @@ export function telegramClient(token: string) {
 		},
 	};
 }
+
+export type TelegramClient = ReturnType<typeof telegramClient>;

@@ -6,9 +6,8 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { cancelConversationApprovals } from "../approvals/approvals";
+import { cancelBrowserTask, closeTaskBrowsers, STOPPED } from "../browser/control";
 import { findImages, imageReference } from "../browser/images";
-import { closeSession, openSessions } from "../browser/sessions";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
 import { setMode } from "../modes";
@@ -25,7 +24,6 @@ export type RunBrowserDeps = Pick<
 
 const SETTLED = "worker";
 const TITLE_WORDS = 10;
-const STOPPED = "The owner stopped this task.";
 
 function titleOf(message: string): string | undefined {
 	const first = message.split("\n", 1)[0] ?? "";
@@ -33,13 +31,6 @@ function titleOf(message: string): string | undefined {
 	const title = match?.[1]?.trim();
 	if (title === undefined || title === "" || title.split(/\s+/u).length > TITLE_WORDS) return undefined;
 	return title;
-}
-
-export async function closeTaskBrowsers(deps: Pick<AgentDeps, "db" | "now" | "browsers">, taskId: string) {
-	for (const session of await openSessions(deps.db, taskId)) {
-		const deleted = await deps.browsers.delete(session.id);
-		if (deleted.ok) await closeSession(deps.db, session.id, deps.now());
-	}
 }
 
 export function runBrowserTools(deps: RunBrowserDeps) {
@@ -142,18 +133,8 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 			async cancel(_args, api, context) {
 				const id = await api.memo<string>("task", context);
 				const task = id === undefined ? undefined : await getTask(deps.db, id);
-				if (id === undefined || task === undefined) return;
-				await completeTask(deps.db, id, { status: "cancelled", message: STOPPED, images: [] }, deps.now());
-				const closed = await cancelConversationApprovals(
-					deps,
-					async (taskId) => (await api.getTask(taskId, context))?.conversationId,
-					task.conversationId,
-				);
-				const worker = await api.conversation(task.conversationId, context);
-				await worker?.abort(context);
-				await closeTaskBrowsers(deps, id);
-				await Promise.allSettled(closed.map((approval) => deps.approvalClosed(approval)));
-				await deps.browserChanged();
+				if (task === undefined) return;
+				await cancelBrowserTask(deps, api, task, context);
 			},
 		}),
 	];

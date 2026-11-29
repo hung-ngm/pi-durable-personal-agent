@@ -18,7 +18,6 @@ export type Inbound =
 	  };
 
 export const MESSAGE_ENTRY = "app.message";
-export type MessageEntryData = { inbound: InboundId; channel: ChannelId };
 
 export type MessageInbound = Extract<Inbound, { kind: "message" }>;
 

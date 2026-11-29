@@ -1,9 +1,8 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
-import type { Channel, ReplyImage, SendResult } from "../channels/channel";
-import { deliveryOutcome, type Effects } from "./audit";
+import { type Channel, deliveryOutcome, type ReplyImage, type SendResult } from "../channels/channel";
+import type { Effects } from "./audit";
 import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "./browser/images";
-import { MESSAGE_ENTRY, type MessageEntryData } from "./intake";
 
 export type RoutineRun = { routineId: string; scheduledAt: number };
 
@@ -11,7 +10,7 @@ export type ReplyInput = {
 	requestId: string;
 	content: string;
 	chatId: string | null;
-	entry?: MessageEntryData | { kind: string; data: JsonValue };
+	entry?: { kind: string; data: JsonValue };
 	routine?: RoutineRun;
 };
 
@@ -68,9 +67,7 @@ export function replyTask(
 						content,
 						requestId,
 						notify: { taskId: task.id, key: SETTLED },
-						...(entry === undefined
-							? {}
-							: { entry: "kind" in entry ? entry : { kind: MESSAGE_ENTRY, data: entry } }),
+						...(entry === undefined ? {} : { entry }),
 					});
 					return {
 						status: "sleeping",

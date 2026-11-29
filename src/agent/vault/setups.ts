@@ -1,7 +1,9 @@
-import type { ConversationId } from "@earendil-works/pi-durable";
-import type { VaultSetup } from "../../../shared/contracts";
+import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
+import type { VaultItem, VaultSetup } from "../../../shared/contracts";
 import type { ChannelId } from "../../channels/channel";
 import type { Db } from "../db";
+import type { ReplyInput } from "../reply";
+import { handle } from "./types";
 
 export type SetupStatus = "pending" | "saved" | "dismissed";
 
@@ -80,4 +82,49 @@ export async function dismissSetup(
 			id,
 		);
 	});
+}
+
+export type FollowUp = Required<Pick<ReplyInput, "requestId" | "content" | "entry">>;
+
+export type SetupFollowUpDeps = {
+	conversation(id: ConversationId): Promise<Conversation | undefined>;
+	submitInput(conversation: Conversation, channel: ChannelId, input: FollowUp): Promise<void>;
+};
+
+async function setupFollowUp(
+	deps: SetupFollowUpDeps,
+	setup: SetupRow,
+	kind: string,
+	name: string,
+	content: string,
+): Promise<void> {
+	const conversation = await deps.conversation(setup.conversationId);
+	if (conversation === undefined) return;
+	await deps.submitInput(conversation, setup.channel, {
+		requestId: `vault-setup:${setup.id}`,
+		content,
+		entry: { kind, data: { setupId: setup.id, name, channel: setup.channel } },
+	});
+}
+
+export function setupSaved(deps: SetupFollowUpDeps, setup: SetupRow, item: VaultItem): Promise<void> {
+	const origins =
+		item.origins.length === 0 ? "no origins, so it cannot be used yet" : item.origins.join(", ");
+	return setupFollowUp(
+		deps,
+		setup,
+		"app.vault_saved",
+		item.name,
+		`The owner saved ${handle(item.name)} for ${origins}.`,
+	);
+}
+
+export function setupDismissed(deps: SetupFollowUpDeps, setup: SetupRow & { name: string }): Promise<void> {
+	return setupFollowUp(
+		deps,
+		setup,
+		"app.vault_dismissed",
+		setup.name,
+		`The owner dismissed the request to store ${handle(setup.name)}. Do not ask for it again unless the owner asks.`,
+	);
 }
