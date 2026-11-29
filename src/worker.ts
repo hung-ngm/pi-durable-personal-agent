@@ -7,6 +7,7 @@ import { type FactResult, parseFact } from "./agent/memory/profile";
 import { parseWorkstreamForget, parseWorkstreamSave } from "./agent/memory/workstreams";
 import type { UserAgent } from "./agent/user-agent";
 import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
+import type { VaultError } from "./agent/vault/types";
 import { getAuth, sessionOwner } from "./auth/auth";
 import { AUTH_ROUTES, isOwnerEmail, ownerEmail } from "./auth/options";
 import { isLinked, issueLinkCode, linkedUser, redeemLinkCode } from "./auth/telegram-link";
@@ -29,6 +30,8 @@ function errorResponse(status: ErrorStatus, error: string, headers: HeadersInit 
 }
 
 const notFound = () => errorResponse(404, "Not found");
+
+const VAULT_STATUS: Record<VaultError, ErrorStatus> = { locked: 503, conflict: 409, invalid: 400 };
 const noContent = () => new Response(null, { status: 204 });
 
 function crossOrigin(request: Request, url: URL): boolean {
@@ -162,7 +165,7 @@ const ROUTES: Route[] = [
 			const input = parseAddVaultItem(body);
 			if (!input.ok) return badRequest(input);
 			const added = await agent.addVaultItem(input.value);
-			if (!added.ok) return errorResponse(added.status, added.error);
+			if (!added.ok) return errorResponse(VAULT_STATUS[added.code], added.error);
 			return Response.json(added.item, { status: added.created ? 201 : 200 });
 		}),
 	),
@@ -196,7 +199,7 @@ const ROUTES: Route[] = [
 	route("GET", "/api/chat", ({ request, agent }) => agent.fetch(request)),
 ];
 
-async function telegramWebhook(request: Request, env: Env): Promise<Response> {
+async function telegramWebhook(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 	if (!webhookAuthorized(request, env.TELEGRAM_WEBHOOK_SECRET)) return errorResponse(401, "Unauthorized");
 	const body: unknown = await request.json().catch(() => null);
 	const telegram = telegramClient(env.TELEGRAM_BOT_TOKEN);
@@ -254,7 +257,7 @@ async function telegramWebhook(request: Request, env: Env): Promise<Response> {
 		images,
 	};
 	await env.USER_AGENT.getByName(userId).receive(userId, inbound);
-	await telegram.typing(message.chatId);
+	ctx.waitUntil(telegram.typing(message.chatId));
 	return new Response(null, { status: 200 });
 }
 
@@ -273,11 +276,11 @@ async function artifactImage(env: Env, userId: string, id: string): Promise<Resp
 }
 
 export default {
-	async fetch(request, env) {
+	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		if (url.pathname === "/health") return Response.json({ ok: true });
 		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
-			return telegramWebhook(request, env);
+			return telegramWebhook(request, env, ctx);
 		if (crossOrigin(request, url)) return errorResponse(403, "Forbidden");
 		if (url.pathname.startsWith("/api/auth/")) {
 			if (!AUTH_ROUTES.has(url.pathname)) return notFound();

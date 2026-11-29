@@ -1,15 +1,22 @@
-import { arr, compile, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, compile, obj, opt, str, type Validator } from "@earendil-works/pi-schema";
 import type { Account } from "better-auth";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { refreshAccessToken } from "better-auth/oauth2";
 import type { GoogleLink } from "../../shared/contracts";
 import { getAuth } from "../auth/auth";
 import { GOOGLE_SCOPES } from "../auth/options";
-import type { GoogleResult } from "./google-types";
+
+export type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
+
+export type GoogleFailure = { ok: false; error: GoogleError; status?: number; detail: string };
+
+export type GoogleResult<T> = { ok: true; value: T } | GoogleFailure;
+
+export type JsonPost = { method: "POST"; body: unknown };
 
 export type Google = {
 	link(): Promise<GoogleLink>;
-	call(url: string, init?: RequestInit): Promise<GoogleResult>;
+	call<T>(url: string, response: Validator<T>, init?: JsonPost): Promise<GoogleResult<T>>;
 };
 
 const RATE_REASONS = new Set([
@@ -113,15 +120,20 @@ export function googleClient(env: Env, userId: string): Google {
 		return refreshing;
 	}
 
-	const send = (url: string, init: RequestInit, token: string) =>
+	const send = (url: string, init: JsonPost | undefined, token: string) =>
 		fetch(url, {
-			...init,
-			headers: { ...Object.fromEntries(new Headers(init.headers)), Authorization: `Bearer ${token}` },
+			...(init === undefined
+				? { headers: { Authorization: `Bearer ${token}` } }
+				: {
+						method: init.method,
+						headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+						body: JSON.stringify(init.body),
+					}),
 			signal: AbortSignal.timeout(30_000),
 		});
 
-	const relink = (detail: string): GoogleResult => ({ ok: false, error: "relink", detail });
-	const failure = ({ kind, detail }: Exclude<Token, { kind: "ok" }>): GoogleResult =>
+	const relink = (detail: string): GoogleFailure => ({ ok: false, error: "relink", detail });
+	const failure = ({ kind, detail }: Exclude<Token, { kind: "ok" }>): GoogleFailure =>
 		kind === "relink"
 			? relink(detail)
 			: { ok: false, error: kind === "unlinked" ? "unlinked" : "failed", detail };
@@ -138,20 +150,23 @@ export function googleClient(env: Env, userId: string): Google {
 				missingScopes: GOOGLE_SCOPES.filter((scope) => !granted.has(scope)),
 			};
 		},
-		async call(url, init = {}) {
+		async call(url, response, init) {
 			const first = await accessToken();
 			if (first.kind !== "ok") return failure(first);
-			let response = await send(url, init, first.token).catch(() => undefined);
-			if (response?.status === 401) {
+			let reply = await send(url, init, first.token).catch(() => undefined);
+			if (reply?.status === 401) {
 				const second = await accessToken(first.token);
 				if (second.kind !== "ok") return failure(second);
-				response = await send(url, init, second.token).catch(() => undefined);
-				if (response?.status === 401) return relink("Google rejected a fresh token");
+				reply = await send(url, init, second.token).catch(() => undefined);
+				if (reply?.status === 401) return relink("Google rejected a fresh token");
 			}
-			if (response === undefined) return { ok: false, error: "failed", detail: "network error" };
-			const body: unknown = response.status === 204 ? null : await response.json().catch(() => undefined);
-			if (response.ok) return { ok: true, value: body };
-			const status = response.status;
+			if (reply === undefined) return { ok: false, error: "failed", detail: "network error" };
+			const body: unknown = reply.status === 204 ? null : await reply.json().catch(() => undefined);
+			if (reply.ok)
+				return response.check(body)
+					? { ok: true, value: body }
+					: { ok: false, error: "failed", detail: "unexpected response" };
+			const status = reply.status;
 			const why = reasons(body);
 			if (status === 403 && why.some((reason) => SCOPE_REASONS.has(reason)))
 				return relink("a scope is missing");

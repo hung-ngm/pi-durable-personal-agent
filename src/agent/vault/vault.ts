@@ -55,8 +55,8 @@ export class Vault {
 		input: AddVaultItem,
 		id: string,
 		now: number,
-	): Promise<Added | { ok: false; status: 503; error: string }> {
-		if (this.#key === null) return { ok: false, status: 503, error: NO_KEY };
+	): Promise<Added | { ok: false; code: "locked"; error: string }> {
+		if (this.#key === null) return { ok: false, code: "locked", error: NO_KEY };
 		const added = await addItem(this.#db, this.#key, input, id, now);
 		if (added.ok && added.created) await this.#rebuild();
 		return added;

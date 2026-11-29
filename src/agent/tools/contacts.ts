@@ -1,6 +1,6 @@
 import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { googleFailure, googleValue } from "./google-result";
+import { googleFailure } from "./google-result";
 import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
@@ -52,12 +52,17 @@ export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 			}),
 			replay: "safe",
 			async execute({ query, pageSize }) {
-				const warm = await deps.google.call(
-					`${SEARCH}?${new URLSearchParams({ query: "", readMask: READ_MASK })}`,
-				);
-				if (!warm.ok) return googleFailure(warm, deps.appUrl);
 				const params = new URLSearchParams({ query, readMask: READ_MASK, pageSize: String(pageSize ?? 10) });
-				const found = googleValue(await deps.google.call(`${SEARCH}?${params}`), SearchResponse);
+				const search = () => deps.google.call(`${SEARCH}?${params}`, SearchResponse);
+				let found = await search();
+				if (found.ok && (found.value.results ?? []).length === 0) {
+					const warm = await deps.google.call(
+						`${SEARCH}?${new URLSearchParams({ query: "", readMask: READ_MASK })}`,
+						SearchResponse,
+					);
+					if (!warm.ok) return googleFailure(warm, deps.appUrl);
+					found = await search();
+				}
 				if (!found.ok) return googleFailure(found, deps.appUrl);
 				const contacts = (found.value.results ?? []).map(({ person = {} }) => ({
 					names: (person.names ?? []).flatMap((item) => present(item.displayName)),

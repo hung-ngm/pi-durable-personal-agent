@@ -3,9 +3,11 @@ import type { AddVaultItem, VaultPayload } from "./parse";
 
 export type { AddVaultItem, VaultPayload };
 
+export type VaultError = "locked" | "conflict" | "invalid";
+
 export type AddResult =
 	| { ok: true; item: VaultItem; created: boolean }
-	| { ok: false; status: 400 | 409 | 503; error: string };
+	| { ok: false; code: VaultError; error: string };
 
 export type SinkKind = "browser" | "sandbox" | "dev";
 

@@ -410,8 +410,7 @@ export class UserAgent extends DurableObject<Env> {
 	async addVaultItem(input: AddVaultItem): Promise<AddResult> {
 		await this.#arm({ beforeWork: true });
 		const added = await this.#vault.add(input, crypto.randomUUID(), this.now());
-		if (!added.ok)
-			return { ok: false, status: added.status === 404 ? 400 : added.status, error: added.error };
+		if (!added.ok) return added;
 		if (added.setup !== undefined) {
 			await setupSaved(this.#followUps, added.setup, added.item);
 			await this.#hub.broadcast("setups");

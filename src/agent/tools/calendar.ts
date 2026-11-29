@@ -1,6 +1,6 @@
 import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { ADDRESS, googleFailure, googleValue } from "./google-result";
+import { ADDRESS, googleFailure } from "./google-result";
 import { appTool } from "./manifest";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
@@ -69,8 +69,8 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 					fields: EVENT_FIELDS,
 				});
 				const calendar = encodeURIComponent(calendarId ?? "primary");
-				const listed = googleValue(
-					await deps.google.call(`${CALENDAR}/calendars/${calendar}/events?${params}`),
+				const listed = await deps.google.call(
+					`${CALENDAR}/calendars/${calendar}/events?${params}`,
 					EventList,
 				);
 				if (!listed.ok) return googleFailure(listed, deps.appUrl);
@@ -93,19 +93,10 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 			replay: "safe",
 			async execute({ calendars, timeMin, timeMax, timezone }) {
 				const ids = calendars ?? ["primary"];
-				const busy = googleValue(
-					await deps.google.call(`${CALENDAR}/freeBusy`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
-							timeMin,
-							timeMax,
-							timeZone: timezone ?? "UTC",
-							items: ids.map((id) => ({ id })),
-						}),
-					}),
-					FreeBusy,
-				);
+				const busy = await deps.google.call(`${CALENDAR}/freeBusy`, FreeBusy, {
+					method: "POST",
+					body: { timeMin, timeMax, timeZone: timezone ?? "UTC", items: ids.map((id) => ({ id })) },
+				});
 				if (!busy.ok) return googleFailure(busy, deps.appUrl);
 				const found = Object.entries(busy.value.calendars ?? {}).map(([id, entry]) => ({
 					calendar: id,
@@ -141,10 +132,9 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 				const attendees = args.attendees ?? [];
 				const zone = args.timezone ?? "UTC";
 				const params = new URLSearchParams({ sendUpdates: attendees.length > 0 ? "all" : "none" });
-				let event = await deps.google.call(`${events}?${params}`, {
+				let created = await deps.google.call(`${events}?${params}`, CreatedEvent, {
 					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
+					body: {
 						id,
 						summary: args.summary,
 						description: args.description,
@@ -154,10 +144,10 @@ export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
 						attendees: attendees.map((email) => ({ email })),
 						status: "confirmed",
 						visibility: "private",
-					}),
+					},
 				});
-				if (!event.ok && event.status === 409) event = await deps.google.call(`${events}/${id}`);
-				const created = googleValue(event, CreatedEvent);
+				if (!created.ok && created.status === 409)
+					created = await deps.google.call(`${events}/${id}`, CreatedEvent);
 				if (!created.ok) return googleFailure(created, deps.appUrl);
 				const { id: eventId, status, summary, start, end, htmlLink } = created.value;
 				return text(

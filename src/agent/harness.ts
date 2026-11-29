@@ -1,6 +1,7 @@
 import { createModels, type Message, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import {
+	type ConversationId,
 	createRegistry,
 	defineExtension,
 	GenerationTask,
@@ -17,7 +18,7 @@ import { browserCardsExtension } from "./browser/cards";
 import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
-import { type MemorySection, modeOf, SECTIONS } from "./modes";
+import { type MemorySection, type Mode, modeOf, SECTIONS } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
@@ -110,9 +111,19 @@ const PERSONA = [
 const WORKER_PERSONA = [WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n");
 
 export function buildRegistry(deps: AgentDeps) {
+	const modes = new Map<ConversationId, Promise<Mode>>();
+	const mode = (conversationId: ConversationId) => {
+		let found = modes.get(conversationId);
+		if (found === undefined) {
+			found = modeOf(deps.db, conversationId);
+			modes.set(conversationId, found);
+			found.catch(() => modes.delete(conversationId));
+		}
+		return found;
+	};
 	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
 		section(key, async (input) =>
-			SECTIONS[await modeOf(deps.db, input.conversationId)].includes(key) ? render(deps.db) : undefined,
+			SECTIONS[await mode(input.conversationId)].includes(key) ? render(deps.db) : undefined,
 		);
 
 	const registry = createRegistry();
@@ -123,7 +134,7 @@ export function buildRegistry(deps: AgentDeps) {
 				section(
 					"persona",
 					async (input) =>
-						(await modeOf(deps.db, input.conversationId)) === "browser"
+						(await mode(input.conversationId)) === "browser"
 							? WORKER_PERSONA
 							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
 					{ tag: false },
@@ -132,7 +143,7 @@ export function buildRegistry(deps: AgentDeps) {
 				modeSection("profile", profileSection),
 				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
 				section("routine", async (input) => {
-					if ((await modeOf(deps.db, input.conversationId)) !== "routine") return undefined;
+					if ((await mode(input.conversationId)) !== "routine") return undefined;
 					const routine = await routineForConversation(deps.db, input.conversationId);
 					const name =
 						routine === undefined

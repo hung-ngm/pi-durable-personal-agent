@@ -1,8 +1,8 @@
 import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earendil-works/pi-schema";
-import { base64 } from "../../base64";
 import type { AgentDeps } from "../harness";
-import { ADDRESS, googleFailure, googleValue } from "./google-result";
+import { ADDRESS, googleFailure } from "./google-result";
 import { appTool } from "./manifest";
+import { decodeBase64Url, rfc822 } from "./mime";
 import { text } from "./result";
 import { untrusted } from "./untrusted";
 
@@ -10,25 +10,6 @@ const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const HEADERS = ["From", "To", "Subject", "Date", "Message-ID"];
 const BODY_LIMIT = 12_000;
 const THREAD_MESSAGES = 20;
-
-const decoder = new TextDecoder();
-const encoder = new TextEncoder();
-
-function encodeBase64(value: string): string {
-	return base64(encoder.encode(value));
-}
-
-const encodeBase64Url = (value: string) =>
-	encodeBase64(value).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-
-function decodeBase64Url(data: string): string {
-	try {
-		const binary = atob(data.replaceAll("-", "+").replaceAll("_", "/"));
-		return decoder.decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-	} catch {
-		return "";
-	}
-}
 
 type GmailPart = {
 	mimeType?: string;
@@ -65,7 +46,7 @@ const GmailMessageSchema = obj(
 type GmailMessage = Static<typeof GmailMessageSchema>;
 
 const MessageList = compile(
-	obj({ messages: opt(arr(obj({ id: opt(str()) }, { open: true }))) }, { open: true }),
+	obj({ messages: opt(arr(obj({ id: str({ minLength: 1 }) }, { open: true }))) }, { open: true }),
 );
 
 const MessageSummary = compile(GmailMessageSchema);
@@ -132,31 +113,6 @@ const MessageParameters = obj({
 	),
 });
 
-type Outgoing = Omit<Static<typeof MessageParameters>, "threadId">;
-
-const oneLine = (value: string) => value.replace(/[\r\n]+/gu, " ").trim();
-
-const encodedWord = (value: string) =>
-	/^[\x20-\x7e]*$/u.test(value) ? value : `=?UTF-8?B?${encodeBase64(value)}?=`;
-
-function rfc822(message: Outgoing, messageId: string): string {
-	const addresses = (name: string, values: readonly string[] | undefined) =>
-		values === undefined || values.length === 0 ? [] : [`${name}: ${values.map(oneLine).join(", ")}`];
-	const reply = message.inReplyTo === undefined ? undefined : oneLine(message.inReplyTo);
-	const headers = [
-		...addresses("To", message.to),
-		...addresses("Cc", message.cc),
-		...addresses("Bcc", message.bcc),
-		`Subject: ${encodedWord(oneLine(message.subject))}`,
-		`Message-ID: ${messageId}`,
-		...(reply === undefined ? [] : [`In-Reply-To: ${reply}`, `References: ${reply}`]),
-		"MIME-Version: 1.0",
-		'Content-Type: text/plain; charset="UTF-8"',
-		"Content-Transfer-Encoding: 8bit",
-	];
-	return encodeBase64Url(`${headers.join("\r\n")}\r\n\r\n${message.body}`);
-}
-
 const thread = (threadId: string | undefined) => (threadId === undefined ? {} : { threadId });
 
 export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDomain">) {
@@ -174,18 +130,15 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 			replay: "safe",
 			async execute({ query, maxResults }) {
 				const params = new URLSearchParams({ q: query, maxResults: String(maxResults ?? 10) });
-				const listed = googleValue(await deps.google.call(`${GMAIL}/messages?${params}`), MessageList);
+				const listed = await deps.google.call(`${GMAIL}/messages?${params}`, MessageList);
 				if (!listed.ok) return googleFailure(listed, deps.appUrl);
-				const ids = (listed.value.messages ?? []).map((item) => item.id ?? "");
+				const ids = (listed.value.messages ?? []).map((item) => item.id);
 				if (ids.length === 0) return text("No messages match.");
 				const metadata = new URLSearchParams({ format: "metadata" });
 				for (const name of HEADERS) metadata.append("metadataHeaders", name);
 				const messages = await Promise.all(
-					ids.map(async (id) =>
-						googleValue(
-							await deps.google.call(`${GMAIL}/messages/${encodeURIComponent(id)}?${metadata}`),
-							MessageSummary,
-						),
+					ids.map((id) =>
+						deps.google.call(`${GMAIL}/messages/${encodeURIComponent(id)}?${metadata}`, MessageSummary),
 					),
 				);
 				const failed = messages.find((message) => !message.ok);
@@ -203,8 +156,8 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 			parameters: obj({ threadId: str({ minLength: 1, maxLength: 200 }) }),
 			replay: "safe",
 			async execute({ threadId }) {
-				const thread = googleValue(
-					await deps.google.call(`${GMAIL}/threads/${encodeURIComponent(threadId)}?format=full`),
+				const thread = await deps.google.call(
+					`${GMAIL}/threads/${encodeURIComponent(threadId)}?format=full`,
 					Thread,
 				);
 				if (!thread.ok) return googleFailure(thread, deps.appUrl);
@@ -229,14 +182,10 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 			async execute(args, api, context) {
 				const id = await api.memo("message", crypto.randomUUID(), context);
 				const raw = rfc822(args, `<pda-${id}@${deps.mailDomain}>`);
-				const created = googleValue(
-					await deps.google.call(`${GMAIL}/drafts`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ message: { raw, ...thread(args.threadId) } }),
-					}),
-					Draft,
-				);
+				const created = await deps.google.call(`${GMAIL}/drafts`, Draft, {
+					method: "POST",
+					body: { message: { raw, ...thread(args.threadId) } },
+				});
 				if (!created.ok) return googleFailure(created, deps.appUrl);
 				const { id: draftId, message } = created.value;
 				return text(
@@ -258,14 +207,10 @@ export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDoma
 			async execute(args, api, context) {
 				const id = await api.memo("message", crypto.randomUUID(), context);
 				const raw = rfc822(args, `<pda-${id}@${deps.mailDomain}>`);
-				const sent = googleValue(
-					await deps.google.call(`${GMAIL}/messages/send`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ raw, ...thread(args.threadId) }),
-					}),
-					Sent,
-				);
+				const sent = await deps.google.call(`${GMAIL}/messages/send`, Sent, {
+					method: "POST",
+					body: { raw, ...thread(args.threadId) },
+				});
 				if (!sent.ok) return googleFailure(sent, deps.appUrl);
 				const { id: messageId, threadId } = sent.value;
 				return text(JSON.stringify({ messageId: messageId ?? "", threadId: threadId ?? "" }));

@@ -1,5 +1,6 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { compile, obj, str } from "@earendil-works/pi-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
 import { auditRows } from "../src/agent/audit";
@@ -33,6 +34,7 @@ const GOOGLE_HOSTS = [
 ];
 const PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 const OWNER_TG = 7171;
+const Profile = compile(obj({ emailAddress: str() }, { open: true }));
 
 const base64url = (value: unknown) =>
 	btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -106,7 +108,7 @@ async function linkGoogle(): Promise<Response> {
 
 const owner = () => env.USER_AGENT.getByName(session.userId);
 const callFromObject = (url: string) =>
-	runInDurableObject(owner(), () => googleClient(env, session.userId).call(url));
+	runInDurableObject(owner(), () => googleClient(env, session.userId).call(url, Profile));
 
 describe("Google link", () => {
 	it("gets a token inside the Durable Object with no session", async () => {
@@ -156,7 +158,7 @@ describe("Google link", () => {
 
 		const results = await runInDurableObject(owner(), () => {
 			const client = googleClient(env, session.userId);
-			return Promise.all(Array.from({ length: 10 }, () => client.call(PROFILE_URL)));
+			return Promise.all(Array.from({ length: 10 }, () => client.call(PROFILE_URL, Profile)));
 		});
 
 		expect(results.every((result) => result.ok)).toBe(true);
@@ -334,7 +336,7 @@ describe("Google read tools", () => {
 		expect(results.find((result) => result.name === "contacts_search")?.text).toContain("alice@example.com");
 		expect(results.find((result) => result.name === "calendar_list_events")?.text).toContain("Standup");
 		const contactSearches = google.calls.filter((call) => call.url.hostname === "people.googleapis.com");
-		expect(contactSearches.map((call) => call.url.searchParams.get("query"))).toEqual(["", "alice"]);
+		expect(contactSearches.map((call) => call.url.searchParams.get("query"))).toEqual(["alice"]);
 		const approvals = await withDb(session.userId, (db) => db.all<Approval>("SELECT id FROM approvals"));
 		expect(approvals).toEqual([]);
 		const rows = await withDb(session.userId, (db) => auditRows(db));
@@ -368,6 +370,36 @@ describe("Google read tools", () => {
 		const [result] = await lastToolResults(session.userId);
 		expect(result?.text).toContain(`[cut at ${UNTRUSTED_LIMIT} characters]`);
 		expect(result?.text.length).toBeLessThan(UNTRUSTED_LIMIT + 200);
+	});
+
+	it("warms up contacts and searches again only when the first search is empty", async () => {
+		let warmed = false;
+		routes.push((call) => {
+			if (call.url.hostname !== "people.googleapis.com") return undefined;
+			const query = call.url.searchParams.get("query");
+			if (query === "") warmed = true;
+			const bob = { person: { names: [{ displayName: "Bob" }] } };
+			return Response.json({ results: warmed && query !== "" ? [bob] : [] });
+		});
+		await linkGoogle();
+		await turn([{ tool: "contacts_search", args: { query: "bob" } }]);
+
+		const [result] = await lastToolResults(session.userId);
+		expect(result).toMatchObject({ isError: false, text: expect.stringContaining("Bob") });
+		const searches = google.calls.filter((call) => call.url.hostname === "people.googleapis.com");
+		expect(searches.map((call) => call.url.searchParams.get("query"))).toEqual(["bob", "", "bob"]);
+	});
+
+	it("rejects a message list with an empty id without fetching it", async () => {
+		routes.push((call) =>
+			call.url.pathname.endsWith("/messages") ? Response.json({ messages: [{ id: "" }] }) : undefined,
+		);
+		await linkGoogle();
+		await turn([{ tool: "gmail_search", args: { query: "from:alice" } }]);
+
+		const [result] = await lastToolResults(session.userId);
+		expect(result).toMatchObject({ isError: true, text: expect.stringContaining("unexpected response") });
+		expect(google.calls.filter((call) => call.url.pathname.includes("/messages/"))).toEqual([]);
 	});
 
 	it("gives the model the settings link after two 401 responses", async () => {

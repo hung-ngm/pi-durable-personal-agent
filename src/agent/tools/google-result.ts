@@ -1,12 +1,9 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
-import { str, type Validator } from "@earendil-works/pi-schema";
-import type { GoogleResult } from "../../integrations/google-types";
+import { str } from "@earendil-works/pi-schema";
+import type { GoogleFailure } from "../../integrations/google";
 import { text } from "./result";
 
-export function googleFailure(
-	result: Extract<GoogleResult, { ok: false }>,
-	appUrl: string,
-): ToolExecutionResult {
+export function googleFailure(result: GoogleFailure, appUrl: string): ToolExecutionResult {
 	const settings = `${appUrl}/settings`;
 	switch (result.error) {
 		case "unlinked":
@@ -21,15 +18,6 @@ export function googleFailure(
 		case "failed":
 			return text(`The Google request failed: ${result.detail}.`, true);
 	}
-}
-
-export function googleValue<T>(
-	result: GoogleResult,
-	response: Validator<T>,
-): { ok: true; value: T } | Extract<GoogleResult, { ok: false }> {
-	if (!result.ok) return result;
-	if (!response.check(result.value)) return { ok: false, error: "failed", detail: "unexpected response" };
-	return { ok: true, value: result.value };
 }
 
 export const ADDRESS = str({ minLength: 3, maxLength: 320, pattern: '^[^\\s@,;<>"]+@[^\\s@,;<>"]+$' });

@@ -137,19 +137,19 @@ describe("vault store", () => {
 		expect(masked).toBe("pw {{vault:github}}");
 	});
 
-	it("refuses a taken name with 409", async () => {
+	it("refuses a taken name as a conflict", async () => {
 		const second = await withVault(async (vault) => {
 			await vault.add(login(), "id-1", 1);
 			return vault.add(login(), "id-2", 2);
 		});
-		expect(second).toMatchObject({ ok: false, status: 409 });
+		expect(second).toMatchObject({ ok: false, code: "conflict" });
 	});
 
 	it("is locked without a valid master key", async () => {
 		const added = await runInDurableObject(env.USER_AGENT.getByName("vault-locked"), async (_i, state) =>
 			(await Vault.open(await openDb(state.storage), "short")).add(login(), "id-1", 1),
 		);
-		expect(added).toMatchObject({ ok: false, status: 503 });
+		expect(added).toMatchObject({ ok: false, code: "locked" });
 	});
 });
 
