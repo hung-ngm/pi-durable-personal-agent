@@ -36,6 +36,7 @@ web, Telegram ─> Worker ─> UserAgent ───── exec, read, write, stop
 - `UserSandbox` (`src/sandbox/`) is a Durable Object named by the owner's user id. It owns the container, the start sequence, the command queue, the saves, and the idle alarm. It stores only the record of its last save and the error of a save that is failing.
 - `UserAgent` owns everything the owner can see: the tools (`src/agent/tools/sandbox.ts`), and in `src/agent/sandbox/` the allowed hosts, the egress decision, the header swap, the mask, the session history, and the preview tokens.
 - `SandboxEgress` (`src/sandbox/egress.ts`) is a `WorkerEntrypoint`. It forwards each request from the container to `UserAgent.egress()` and holds no policy.
+- A preview request arrives on its own hostname, `<token>.<PREVIEW_DOMAIN>`. The Worker asks `UserAgent` which port and session the token names, then forwards the request to `UserSandbox.fetch` (S9e).
 
 The container starts with no Internet access. `UserSandbox` runs this start sequence, and every step can run twice:
 
@@ -51,7 +52,7 @@ A new `UserSandbox` instance that finds the container running repeats steps 2, 3
 
 ## Decisions for the steps left
 
-D9 to D14 are from earlier commits. D33 to D45 are the sandbox design. D46 to D48 come from the review of S9a, and D49 from the review of S9c.
+D9 to D14 are from earlier commits. D33 to D45 are the sandbox design. D46 to D48 come from the review of S9a, D49 from the review of S9c, and D50 and D51 from the review of S9d.
 
 | # | Decision | Why | Rejected |
 | --- | --- | --- | --- |
@@ -78,6 +79,8 @@ D9 to D14 are from earlier commits. D33 to D45 are the sandbox design. D46 to D4
 | D47 | `stop` ends the running foreground command with signal 15, then saves and calls `destroy()` as one unit in the queue. The idle alarm runs the same unit. | Since S9a, `stop` skips the queue so that it can end a runaway command. A save is consistent only inside the queue (D42). `timeout` passes signal 15 on to the command, and its `--kill-after` still applies. | A stop that waits behind the command for up to 600 s. A save outside the queue. Signal 9, which kills `timeout` and leaves the command running. |
 | D48 | When a save has failed for 6 hours, `UserSandbox` stops the container anyway. The next `sandbox_exec` reports once that the work since the last good save is lost. | Each alarm run makes the Durable Object active, so the 30-minute timeout never ends a container whose save keeps failing (inferred, not measured). Six hours is also the longest inactivity timeout. | Retrying without end, at about $0.03 an hour. Stopping at the first failure, which loses work to one R2 error (open decision 14). |
 | D49 | `UserAgent` rebuilds a request that carries a secret before it leaves. It reads the host only from the request URL. It sets `Accept-Encoding: gzip, br`, drops `Range` and `If-Range`, refuses an `Upgrade`, and gives the request 600 s. It answers 502 to a response whose `Content-Encoding` the runtime does not decode. | The mask needs the whole decoded body, and a command controls its own request headers. It could ask an origin for `zstd`, which the runtime hands over still compressed, or for the repeated value a few bytes at a time. Frames on an upgraded connection never pass the mask. A response that never ends would hold its buffer open, and 600 s is the longest a foreground command runs. | Sending the command's headers unchanged. Masking compressed bytes. |
+| D50 | The Worker runs before the static assets on every request and checks the hostname first. A hostname on the preview domain goes only to the preview handler, and every other hostname only to the app. The owner adds the route on the zone in the dashboard, and `wrangler.jsonc` holds no `routes` entry. | With `run_worker_first` as a list, the app's own page answered `/` on a preview hostname, and the Worker never ran. With a `routes` entry, `wrangler dev` 4.168.0 rewrote the host of every request to the route's zone, so the app saw each local request as a preview and no preview hostname could be reached locally. Both were measured (Facts, Previews). A route in the config would also need **Workers Routes: Edit** on the CI token, and it would fail a deploy from any other account. | A `routes` entry with `dev.host`, which pins one port and still hides preview hostnames locally. A second Worker for previews, which the deploy button cannot ship. |
+| D51 | A link carries a token of 40 lowercase hex characters as its hostname label. It works while its session runs, for at most 24 hours. One port has one link per session. A preview request moves the idle alarm 10 minutes ahead when it arrives, never starts the container, and is not counted as a call in flight. A WebSocket passes through and does not keep the sandbox running. | A hostname ignores case and a label holds 63 characters, so base64 does not fit. Each request with the link keeps the sandbox running, so without a limit the holder of a link decides when the session ends. A request that never answers would hold off the idle alarm for as long as it stays open (D46). | A token in the path, which breaks absolute asset paths (D43). Sign-in on the preview hostname. A link with no time limit (open decision 16). The WebSocket bridge from the docs, which keeps the sandbox running for as long as a tab stays open. A `Content-Security-Policy` that blocks other origins, which breaks a page that loads a CDN and cannot stop a navigation. |
 
 ## Shapes
 
@@ -100,8 +103,14 @@ export type Sandbox = {
 	write(path: string, content: string): Promise<FileResult<object>>;
 	stop(): Promise<{ savedBytes: number | null; error: string | null }>;
 	status(): Promise<{ session: Session | null; savedAt: number | null }>;
-	fetch(request: Request): Promise<Response>; // S9e: one preview request
+	fetch(request: Request): Promise<Response>; // S9e: one preview request, built by previewRequest()
 };
+
+// src/agent/sandbox/ports.ts: the pure half of a preview (S9e).
+export function previewDomain(configured: string | undefined, appUrl: string): string | null; // null turns previews off
+export type PreviewHost = { kind: "app" } | { kind: "preview"; token: string | null }; // a null token is a 404
+export function previewHost(hostname: string, domain: string | null): PreviewHost;
+export function previewRequest(request: Request, port: number, sessionId: string): Request; // http scheme, own headers set
 
 // src/agent/sandbox/egress.ts: the pure half of the decision.
 export type Egress =
@@ -178,6 +187,25 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 - `update-ca-certificates` writes the bundle again from `/usr/share/ca-certificates` and `/usr/local/share/ca-certificates`, so it drops a CA that was only appended. Run in the sandbox image with `docker run` on 2026-11-30: 149 certificates became 148, and `openssl verify` then failed for the appended one. With a copy in `/usr/local/share/ca-certificates/`, the bundle kept 149 and the check passed. The command took 11 s under Rosetta.
 - `new TextDecoder("latin1")` decodes windows-1252. Node 24 turned byte 0x80 into U+20AC and 0x9F into U+0178, as the Encoding standard says. Bytes become characters one for one only through `String.fromCharCode`.
 - Both probes ran once each against a real container from the container pool. The probe files were not kept.
+
+**Previews**
+- The docs forward a preview from the `fetch()` of the Durable Object with `container.getTcpPort(port).fetch(request)`. The Worker changes the URL scheme to `http:` first, and the server gets the full path with the preview hostname in `Host`. A dev server that checks `Host`, such as Vite, must allow that hostname (the previews page and the page on separate hostnames, read 2026-11-30).
+- The same pages say that the server must listen on `0.0.0.0`, that a WebSocket upgrade passes through, and that a connection which only passes through does not keep the sandbox running. They say to use a domain the app does not use, because a cookie set with `Domain=` reaches every hostname under it.
+- A route can be added in the dashboard: the Worker, then Settings, Domains & Routes, Add, Route (the routes page, read 2026-11-30). That page does not say whether `wrangler deploy` removes a route the config does not list.
+- A container probe on 2026-11-30 ran a Node server in the sandbox and called `getTcpPort()` from inside `UserSandbox`. One run, and the probe file was not kept.
+  - A GET and a POST with a body answered in 3 to 4 ms. The server saw the path, the query, the cookie and `host: abc.preview.test`, and the runtime added no header.
+  - An `https:` URL threw at once: "Connecting to a container using HTTPS is not currently supported; use HTTP instead."
+  - A port with no listener threw in 2 ms: "Container is not listening to port 8003".
+  - A server bound only to `127.0.0.1` answered 200. The docs say `getTcpPort()` cannot reach one, so local and production differ here (inferred), and a local test cannot catch a wrong bind.
+  - A WebSocket upgrade returned 101 and the first message arrived in 20 ms.
+  - Two `Set-Cookie` headers came back as two entries, from `getSetCookie()` and from iterating the headers.
+  - `AbortSignal.timeout(1500)` ended a request that never answered after 1,502 ms. It also ended a body that never finished: the read was rejected 1,507 ms after the fetch began, though the headers had arrived at 222 ms.
+  - Before any command started a server, the container already had two listeners, on `127.0.0.3:41209` and on `[::]:39001`. No command of ours opened them. They are likely the local egress helper (inferred, not checked).
+- A throwaway Worker on `wrangler dev` 4.168.0 showed how the static assets and the hostname behave, on 2026-11-30. The files were not kept.
+  - With `run_worker_first` as a list, a path outside the list never reached the Worker on any hostname. `GET /` with `Host: abc.preview.test` returned the app's `index.html`, and so did a path with no matching file.
+  - With `run_worker_first: true`, every request reached the Worker, and `env.ASSETS.fetch()` still returned `index.html` for a deep link.
+  - With a `routes` entry for `*.preview.test/*`, the Worker saw `http://preview.test/…` as the URL and `preview.test` as `Host` for every request, whatever host the client sent. `--host` and `dev.host` replaced that value with another fixed one. No setting passed the client's host through.
+  - With no `routes` entry, the client's host passed through. A request to `http://abc.localhost:8799/` arrived with that URL.
 
 **Local numbers from the prototype.** A Mac running the amd64 image under Rosetta, two runs each, local R2. They show the overhead of our code, not production speed, and no run named what limits them.
 
@@ -345,19 +373,71 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
   - One 10 MiB response holds about 40 MiB while it is masked: the bytes, the characters, the masked text and the bytes that go back (estimated, not measured). Three at once could pass the 128 MB limit of the isolate. The Perf run checks it. If it fails, mask one response at a time or lower the limit, and say which.
   - An origin that has the value can return it later, in a response to a request with no handle. That response is not masked. The origin list is the owner's trust in the origin (D13).
   - A handle anywhere but a header value, such as a URL or a body, is sent as plain text. The origin then sees the handle and answers 401.
+  - Found by the review of S9d: no kept test covers the 600 s limit. A probe showed that a fetch signal ends a request that never answers and also a body that never finishes (Facts, Previews). It ran on `getTcpPort().fetch`, so the same holds for `sendOutbound` only by inference.
+  - Found by the review of S9d: the mask copies response headers one by one. A probe showed that the runtime hands over each `Set-Cookie` on its own, so two cookies stay two headers. No kept test sends two.
+  - Found by the review of S9d: the production Live check never showed a 200 from `/basic-auth`, because the stored login was a placeholder. The swap itself is proved there by `/headers` and `/gzip`, and the 200 is proved on `wrangler dev`.
+  - Found by the review of S9d: `maskMs` is always 0 in production, so the log line cannot show a slow mask. The tail's `cpuTime` is the only measure.
 
 ## S9e. Ports
 
-- [ ] Depends on: S9c, and on open decision 10. The owner adds a proxied `AAAA * 100::` record on the preview domain before the push.
-- [ ] Files: `wrangler.jsonc` (`PREVIEW_DOMAIN`, a route `*.<domain>/*`, `workers_dev: true`), `src/worker.ts`, `src/sandbox/user-sandbox.ts`, `src/agent/sandbox/ports.ts`, `src/agent/db.ts`, `src/agent/user-agent.ts`, `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `README.md`, `test/sandbox-ports.test.ts`, `test/sandbox/ports.test.ts`.
-- [ ] Change: `sandbox_expose_port` takes a port, stores a random 160-bit token for the current session in `sandbox_ports`, and returns `https://<token>.<PREVIEW_DOMAIN>/`. The manifest leaves the tool out when `PREVIEW_DOMAIN` is empty.
-- [ ] Change: `src/worker.ts` checks the hostname first. A request for a preview hostname never reaches the app's routes. The Worker finds the owner's user id as `scheduled()` does, asks `UserAgent` for the token's port and session, then calls `UserSandbox.fetch`, which returns `container.getTcpPort(port).fetch(request)`. An unknown token returns 404. A stopped sandbox or an ended session returns 503. A preview request resets the idle alarm.
+- [ ] Depends on: S9c, and on open decision 10. Before the first push the owner names the preview domain and sets two things on that zone in the dashboard. One is a proxied DNS record: type `AAAA`, name `*`, content `100::`. The other is a route `*.<domain>/*` to the Worker `pi-durable-personal-agent` (D50). The domain must serve no other site, and the app must not run on it or under it.
+- [ ] Files: `wrangler.jsonc` (`vars.PREVIEW_DOMAIN`, `assets.binding`, `run_worker_first: true`, and no `routes` entry), `worker-configuration.d.ts`, `.dev.vars.example`, `src/worker.ts`, `src/sandbox/user-sandbox.ts`, `src/agent/sandbox/ports.ts`, `src/agent/sandbox/sessions.ts`, `src/agent/db.ts`, `scripts/guard-allow.json` (the hash of migration 11), `src/agent/user-agent.ts`, `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `README.md`, `test/bindings.ts`, `test/worker.ts`, `test/sandbox-ports.test.ts`, `test/sandbox/ports.test.ts`, `test/modes.test.ts` and `test/memory.test.ts` (both migration tests drop the new table, and the first pins the tool list), `test/durations.json`.
+- [ ] Change, first and as its own commit: the Worker runs before the static assets. `wrangler.jsonc` sets `run_worker_first: true` and gives the assets the binding `ASSETS`. `src/worker.ts` answers `/health` and `/api/*` as today and hands every other request to `env.ASSETS.fetch(request)`. Nothing else changes in this commit, and its Prod check is that the app loads and signs in as before. The `test` CI job does not build `dist/web`, so check on this push whether the pool still starts with the binding.
+- [ ] Change: `previewDomain` and `previewHost` in `src/agent/sandbox/ports.ts` (Shapes). `previewDomain` returns the configured domain in lower case. It returns null when the value is empty, and when the host of `BETTER_AUTH_URL` is that domain or sits under it. `previewHost` calls a hostname a preview when it equals the domain or ends with `.<domain>`. Its token is the one label in front, when that label is 40 lowercase hex characters. Every other hostname is the app, and with a null domain every hostname is the app.
+- [ ] Change: `src/worker.ts` checks the hostname before anything else, `/health` included. A preview hostname never reaches the app's routes, the session check, the origin check or the assets.
+  - A hostname with no token returns 404.
+  - For a token, the Worker finds the owner's user id as `scheduled()` does and asks `UserAgent` for the token's port and session. An unknown token, a closed session and a link over 24 hours old return 404.
+  - It forwards `previewRequest(request, port, sessionId)` to `env.USER_SANDBOX.getByName(ownerId).fetch`. `previewRequest` sets the scheme to `http:` and keeps the host, the path, the query, the method, the body and the visitor's headers. It sets `x-sandbox-port` and `x-sandbox-session` over anything the visitor sent.
+  - It adds `Referrer-Policy: no-referrer` to a response that is not a WebSocket upgrade, because the hostname is the link.
+  - It logs `sandbox_preview` with the status and the milliseconds of the owner lookup, the token lookup and the forward. The line never holds the token, the path or the query.
+- [ ] Change: `UserSandbox.fetch` reads the two headers and removes them. It answers 503 when the container is not running or when the session is not the running one, and it never starts the container. Otherwise it sets the idle alarm 10 minutes ahead and returns `container.getTcpPort(port).fetch(request)`. A throw becomes 502. It skips the queue and is not counted as a call in flight (D51). The 404, 502 and 503 bodies are one line of plain text that says what the owner can do.
+- [ ] Change: `UserSandbox` keeps the running session in a field. `#start()` sets it and a stop clears it, so a preview request reads the marker at most once per instance. Today each read of the marker runs a process in the container, which is too much for a page that loads a hundred files (inferred, not measured).
+- [ ] Change: migration 11 adds `sandbox_ports`. `sandbox_expose_port` takes a port from 1 to 65535. It asks `sandbox.status()` for the running session and never starts the container. With no session it returns an error and stores nothing. When that session already has a link for that port under 24 hours old, it returns that link. Otherwise it stores a new token, which is 20 random bytes as hex. The link is `https://<token>.<PREVIEW_DOMAIN>/`. Closing a session row deletes its port rows in the same transaction. The manifest leaves the tool out when `previewDomain` is null.
+- [ ] Change, added by the review of S9d: before it answers, `sandbox_expose_port` sends one `GET /` through `sandbox.fetch(previewRequest(…))` with a 5 s limit. Its result says what came back: the status, that nothing listens on the port, or that nothing answered in time. This is the path the owner's browser takes, so in production it also catches a server bound to `127.0.0.1`.
+- [ ] Change: the `sandbox` prompt section and the README. A server runs with `background: true` and listens on `0.0.0.0`. A dev server that checks `Host` must allow the preview hostname. The link opens with no sign-in for anyone who has it. It ends when the sandbox stops, which is 10 minutes after the last command or page request, and 24 hours after it was made at the latest. `sandbox_stop` ends every link. The README also names the two settings on the zone and lists the limits under Risk.
 - [ ] Result: the agent starts a web server in the sandbox and sends a link that opens in the owner's browser.
-- [ ] Unit, default pool: a token maps to its port only while its session is open. A request for `/api/me` on a preview hostname goes to the sandbox and never to the session check. A request on the app's hostname is never routed to the sandbox. `sandbox_expose_port` is absent with no `PREVIEW_DOMAIN`.
-- [ ] Unit, container pool: a background `python3 -m http.server 8000 --bind 0.0.0.0` answers through `fetch`. A WebSocket upgrade passes through.
-- [ ] Live, in production: ask the agent to serve `/workspace` on port 8000 and to share it. Open the link in a browser with no session. In the page's console, run `fetch("https://<the app's hostname>/api/me", { credentials: "include" })`. Stop the sandbox and reload. Pass: the link shows the directory listing. The `fetch` does not return the owner's email. The reload returns 503.
-- [ ] Perf: `curl -s -o /dev/null -w '%{time_starttransfer}'` on the preview link, five runs, with the sandbox running. Measure first and record it here. Fail: over 1 s at the median.
-- [ ] Risk: the route `*.<domain>/*` takes every subdomain of that domain that has no more specific route. Universal SSL covers only the first level of subdomains. A link works for anyone who has it until the session ends.
+- [ ] Unit, default pool. `UserSandbox` cannot be built there, because containers are off. So the preview handler takes the sandbox stub as an argument, and these tests pass a fake that records the request.
+  - `previewHost` over a table: a token, the bare domain, `www`, a label of 39 and of 41 characters, capital letters, two labels in front, `evil<domain>` with no dot, and the app's hostname.
+  - `previewDomain` is null for an empty value and for a domain that holds the app's own host.
+  - A request for `/api/me` and one for `/health` on a preview hostname reach the fake with the same path, the scheme `http:`, the visitor's cookie, and the port and session of the token. Neither gets the app's answer.
+  - A visitor's own `x-sandbox-port` and `x-sandbox-session` do not change where the request goes.
+  - A POST from a preview page to its own hostname reaches the fake. The same POST to the app's hostname with the preview's `Origin` returns 403.
+  - An unknown token, the bare domain, a closed session and a link 25 hours old each return 404, and the fake sees nothing.
+  - A response carries `Referrer-Policy: no-referrer`. The `sandbox_preview` log line holds no token and no path.
+  - A request on the app's hostname is never sent to the sandbox, and `/api/me` returns 401 as before.
+  - `sandbox_expose_port` returns an error with no session, returns the same link twice, returns a new link for a new session, and reports what `GET /` answered. It is absent when `previewDomain` is null.
+  - `bun run guard` still fails on `ctx.container` outside `src/sandbox/`.
+- [ ] Unit, container pool, through `SELF.fetch` on a preview hostname. Use an `https:` URL in every test, because production always sends one and `getTcpPort()` refuses it (Facts, Previews).
+  - A background `python3 -m http.server 8000 --bind 0.0.0.0 --directory /workspace` answers with the directory listing.
+  - A WebSocket upgrade returns 101 and a message arrives. The image has no WebSocket package and the tests have no network. So the server is about 20 lines of Node: an `upgrade` handler that answers with `Sec-WebSocket-Accept` and writes one text frame.
+  - A port with no listener returns 502.
+  - After `stop()` the link returns 503 and `status()` still reports no session, so the request did not start the container.
+  - After a stop and a new command, the old link returns 404 or 503 and never reaches the new session.
+  - A preview request moves the alarm. While a request that never answers is open, firing the alarm with `runDurableObjectAlarm` still stops the sandbox.
+  - Do not assert that a server on `127.0.0.1` fails. Locally it answers.
+- [ ] Live, on `wrangler dev` and then in production, through the verify-personal-agent skill. Locally, set `PREVIEW_DOMAIN=preview.localhost` and open the link as `http://<token>.preview.localhost:8787/`. A browser treats `localhost` and `preview.localhost` as two sites (inferred). Ask the agent to write a word to `/workspace/hello.txt`, to serve `/workspace` on port 8000, and to share it. Then, in order:
+  1. Open the link in the driver's browser, which is signed in to the app. Pass: the directory listing with `hello.txt`.
+  2. From a shell with no cookie, run `curl -s -o /dev/null -w '%{http_code}'` on the link, on the link with `/api/me`, on a hostname with a made-up token, and on `www.<domain>`. Pass: 200, then the sandbox server's own 404 and not the app's JSON, then 404 twice.
+  3. In the console of the preview page, run `fetch("<the app's origin>/api/me", { credentials: "include", mode: "no-cors" })`, then the same with `method: "POST"`. Read the status of both requests in the Worker's log, not in the page. Pass: 401 and 403. Then run the first line in the app's own tab. Pass: 200. The page gets an opaque answer either way, so only the log shows whether the owner's cookie went along. The third request shows that the check can fail.
+  4. In production only, ask the agent to start a second server on `127.0.0.1:8001` and to share it. Pass: the tool reports that nothing answers, and the link returns 502. Record what happened, because the docs and the local run disagree.
+  5. Ask the agent to stop the sandbox, then reload the link. Pass: 503, and the log shows no start.
+  6. Check that the app still works: `/health` answers, the page loads, and a chat message gets a reply.
+
+  The production run comes after the last deploy of the step, so it also shows that the dashboard route survived every `wrangler deploy`. Save a screenshot of the listing, of the 503, and of the agent's message with the link in web chat and in Telegram. Erase the test chat afterwards. Then stop. The owner approves the screenshots before S10 starts.
+- [ ] Perf: with the sandbox running and `python3 -m http.server` on port 8000, from a laptop. First, five runs of `curl -s -o /dev/null -w '%{time_appconnect} %{time_starttransfer}'` on the link. Then one burst of 20 at once, because a page loads many files together. Measure production first. Report the median and range of the time from `appconnect` to `starttransfer`. Beside it, report the three parts from the `sandbox_preview` lines, and name the part that limits it. Fail: over 1 s at the median, for the single runs or for the burst. The local figure for the forward alone is 3 to 4 ms. If the owner lookup or the token lookup limits it, cache that answer in the Worker's isolate. That is safe, because `UserSandbox` checks the session itself.
+- [ ] Risk: the route `*.<domain>/*` takes every subdomain of that domain that has no more specific route. Universal SSL covers only the first level of subdomains, so the preview domain is the zone itself. More risks that the review of S9d found:
+  - The link is the hostname. A preview page that calls another site with a script module, a font or `fetch` sends that site its `Origin`, which is the link. `Referrer-Policy` covers only the `Referer` header.
+  - A preview page runs in the owner's browser, which reaches the whole Internet. A page that the agent was tricked into writing can send what the sandbox holds to any site once the owner opens it. The allowed hosts do not cover this path. Vault values and model keys never enter the sandbox, so they cannot leave this way.
+  - A page on the preview domain can imitate the app's sign-in page.
+  - A link opened more than 10 minutes after the last command shows 503, because the sandbox stopped and its server with it. The agent has to start the server again.
+  - Anyone with a link can keep the sandbox running for up to 24 hours, at about $0.03 an hour.
+  - The visitor's headers reach code in the sandbox, the IP address in `cf-connecting-ip` included.
+  - A cookie that a preview sets with `Domain=<domain>` reaches every other preview.
+  - The route exists only in the dashboard. Whether `wrangler deploy` leaves a route alone when the config lists none is inferred, not read or run. If a deploy removes it, every link fails while the tool is still offered. Then pass the route at deploy time in CI, and still keep it out of `wrangler.jsonc`.
+  - With `run_worker_first: true`, a Worker that throws also breaks the page load, and each asset request is a Worker request.
+  - `sandbox_expose_port` does not check what listens on the port. The local container had two listeners of its own (Facts, Previews).
+  - Each preview request reads D1 and wakes `UserAgent`.
+  - A chat app that builds a link card fetches the link once, which moves the idle alarm.
 
 ## S10. Activity page, README, deploy button
 
@@ -366,7 +446,7 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 - [ ] The README covers every secret, token scope, and limit.
 - [ ] Live: the Done-means walk in SPEC.md.
 - [ ] Perf: the page loads in under 500 ms with 10,000 audit rows.
-- [ ] Risk: the deploy button has built a Dockerfile container for Cloudflare's own Sandbox templates, but not for this repo.
+- [ ] Risk: the deploy button has built a Dockerfile container for Cloudflare's own Sandbox templates, but not for this repo. `wrangler.jsonc` holds the owner's own `BETTER_AUTH_URL`, `EMAIL_FROM` and, from S9e, `PREVIEW_DOMAIN`. A deploy from the button must replace all three, or the agent offers links on a domain the new owner does not have.
 
 ## Open decisions for the owner
 
@@ -379,12 +459,13 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 7. Syntax highlighting. Recommendation: skip it.
 8. Brand fonts and colors. Recommendation: keep the shadcn defaults.
 9. The chat lags one frame behind new messages. Recommendation: accept it.
-10. Where previews are served (D43). Recommendation: a wildcard hostname on a Cloudflare domain that serves no other site. The domain added for Email Service works when it has no website. The other choices are a path on `workers.dev` that breaks most built apps, or no ports at all.
+10. Where previews are served (D43). Recommendation: a wildcard hostname on a Cloudflare domain that serves no other site. The domain added for Email Service works when it has no website. The other choices are a path on `workers.dev` that breaks most built apps, or no ports at all. S9e cannot start until the owner names the domain and adds the DNS record and the route on it (D50).
 11. Which hosts start out allowed (D36). Recommendation: none. The other choice approves the package registries in advance: `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, and `deb.debian.org`.
 12. The instance size. Recommendation: `basic`, at most about $0.03 for each hour the sandbox runs, with a stop after 10 idle minutes. `standard-1` has 1/2 vCPU and 4 GiB for about $0.07.
 13. `UserSandbox` keeps the record of its last save (D41). Recommendation: accept it, and add that exception to the first rule in SPEC.md.
 14. What happens when a save keeps failing (D48). Recommendation: stop the container after 6 hours and tell the owner that the work since the last good save is lost. The other choices are to keep the container running at about $0.03 an hour until a save works, or to stop at the first failure.
 15. A save record that cannot be restored blocks every start (found in S9b). `BACKUP_NOT_FOUND` and `BACKUP_INTEGRITY` fail the same way on each try. Recommendation: start with an empty `/workspace`, tell the owner once that the saved files could not be restored, and leave the object in R2. The other choice leaves the sandbox unusable until someone edits the stored record by hand.
+16. How long a preview link works (D51). Recommendation: while its session runs, for at most 24 hours. The sandbox still stops after 10 idle minutes, so a link first opened later than that shows 503. The other choices are one hour, as in the docs' example, which cuts a working session short. Or no limit, which lets anyone with the link keep the sandbox running. Or keeping the sandbox up for an hour while a link exists, at about $0.03 for each link that nobody opens.
 
 ## Unproven
 
@@ -425,3 +506,9 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 - `requests` from PyPI reaches an approved host through the intercept (S9d). Shown on `wrangler dev` on 2026-11-30, only after each command got `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` (D45). Before that, it failed with `CERTIFICATE_VERIFY_FAILED`. `apt-get` and `pip` worked without them. Not run in production, where no package host is approved.
 - Three 10 MiB responses to requests with a secret, masked at once, stay under the isolate's 128 MB (S9d). On `wrangler dev`, three at once each returned 200 and 10 MiB, and the isolate stayed up. Not run in production. Whether local workerd enforces the 128 MB limit was not checked, so production may still differ. Five in a row in production raised no memory error.
 - The wildcard route and Universal SSL serve a preview hostname on the owner's domain (S9e).
+- A route added in the dashboard survives `wrangler deploy` when the config lists no route (S9e). Inferred, not read or run.
+- In production `getTcpPort()` cannot reach a server bound to `127.0.0.1` (S9e). The docs say so. Locally such a server answered 200.
+- `env.ASSETS.fetch` serves the app in production as the asset router did before the Worker ran first (S9e). Shown on `wrangler dev` with a throwaway Worker only.
+- A WebSocket through a preview hostname in production (S9e). Shown locally on `getTcpPort()` only.
+- The owner's session cookie does not travel from a preview page to the app (S9e). It rests on the cookie's `SameSite` default, which no test has checked.
+- The 600 s limit of a request that carries a secret also ends a body that never finishes (S9d). Shown on `getTcpPort().fetch` in a local probe, not on the outbound `fetch`.
