@@ -1,34 +1,255 @@
 # Implementation plan
 
-[SPEC.md](../SPEC.md) has the requirements. This file covers the steps left, S9 and S10. The owner's reviews of S5 (approvals) and S6 (vault) are still open.
+[SPEC.md](../SPEC.md) has the requirements. This file covers the steps left: S9 in five parts, then S10. The owner's reviews of S5 (approvals) and S6 (vault) are still open.
+
+`refs/notes/sandbox/` (gitignored) holds the evidence behind S9: three research reports, and a throwaway prototype with its results in `prototype/RESULTS.md`.
 
 ## Delivery
 
-Each step lands on `main`, deploys through CI, and passes its Live check in production. A failed Prod check stops other work. S10 waits for the owner to approve its Live screenshots.
+Each step lands on `main`, deploys through CI, and passes its Live check in production. A failed Prod check stops other work. S9e and S10 wait for the owner to approve their Live screenshots.
+
+From S9a on, `wrangler dev` and `wrangler deploy` need Docker, because both build the sandbox image. `bun run check` does not. A step that adds a test file runs `bun scripts/test-durations.ts` again.
+
+## Order of work
+
+| Step | What it builds | Depends on | Review |
+| --- | --- | --- | --- |
+| S9a | The container and commands | Nothing | No |
+| S9b | A workspace that survives a stop | S9a | No |
+| S9c | The egress allowlist and host approval | S9b | No |
+| S9d | The vault header swap and the response mask | S9c | No |
+| S9e | Ports | S9c | Review |
+| S10 | Activity page, README, deploy button | S9d | Review |
+
+S9b and S9c both edit the start sequence in `src/sandbox/user-sandbox.ts`, so S9c waits for S9b. S9d and S9e do not depend on each other. S9 touches no file under `web/`.
+
+## How the sandbox works
+
+```text
+web, Telegram ─> Worker ─> UserAgent ───── exec, read, write, stop ────> UserSandbox ─> container
+                           (all owner state)                             (one per owner)  /workspace
+                               ^                                                           │
+                               └── egress(request) ── SandboxEgress <── every HTTP and HTTPS request
+                                                      DirectoryBackupGateway <── save, restore ──> R2
+```
+
+- `UserSandbox` (`src/sandbox/`) is a Durable Object named by the owner's user id. It owns the container, the start sequence, the command queue, the saves, and the idle alarm. It stores only the record of its last save.
+- `UserAgent` owns everything the owner can see: the tools (`src/agent/tools/sandbox.ts`), and in `src/agent/sandbox/` the allowed hosts, the egress decision, the header swap, the mask, the session history, and the preview tokens.
+- `SandboxEgress` (`src/sandbox/egress.ts`) is a `WorkerEntrypoint`. It forwards each request from the container to `UserAgent.egress()` and holds no policy.
+
+The container starts with no Internet access. `UserSandbox` runs this start sequence, and every step can run twice:
+
+1. `container.start({ image: container.images.sandbox, instance: "basic", enableInternet: false })`, with no `env`.
+2. `backups.intercept()` (S9b). It must come before step 3, or every save fails with `BACKUP_TRANSFER`.
+3. `interceptAllOutboundHttp(egress)` and `interceptOutboundHttps("*", egress)`, where `egress` is `ctx.exports.SandboxEgress({ props: { ownerId } })` (S9c).
+4. The trust script appends `/etc/cloudflare/certs/cloudflare-containers-ca.crt` to `/etc/ssl/certs/ca-certificates.crt` (S9c).
+5. `backups.restore(record)` when a save exists, otherwise `mkdir -p /workspace` (S9b).
+6. Write `/run/sandbox/session` with a new session id and the start time.
+7. `setInactivityTimeout()` with 30 minutes.
+
+A new `UserSandbox` instance that finds the container running repeats steps 2, 3 and 7, then reads the marker from step 6. A missing marker means the start did not finish, so the instance runs steps 4 to 6 again.
 
 ## Decisions for the steps left
 
-- D9. Vault values never enter the sandbox. The outbound Worker swaps a header handle for its value only for an allowed origin, and masks the response.
-- D10. The owner approves each new sandbox host. A request to an unapproved host fails with 403.
-- D11. The sandbox backs up `/workspace` to R2.
-- D12. `openSecret` is the only function that decrypts a secret for use.
-- D13. A secret's origin list is the approval for its use. Each use is audited.
-- D14. Each secret allows a list of exact `https` origins.
+D9 to D14 are from earlier commits. D33 to D45 are new.
 
-## S9. Sandbox
+| # | Decision | Why | Rejected |
+| --- | --- | --- | --- |
+| D9 | Vault values never enter the sandbox. Sandbox code sends the handle in an `https` request header. `UserAgent` swaps in the value only for an origin on that secret's list, and masks the headers and body of that response. | A host that echoes headers would otherwise put the value in stdout, `/workspace`, and the R2 save. | Secrets as sandbox environment variables. |
+| D10 | The owner approves each new sandbox host through the gated tool `sandbox_allow_host`. A request to an unapproved host fails at once with 403, and the agent runs the command again after the approval. | One approval mechanism, the one S5 built. | Holding the request open until the owner answers. The prototype held one for 150 s, but a restart loses a held request and the command's own time limit ends first. |
+| D11 | Sandbox files persist by `DirectoryBackup` of `/workspace` to R2, under `sandbox/<ownerId>/` in `FILES`. | Disk is wiped at every stop. The container needs no Internet access and no R2 key for it. | Container snapshots, which expire after 30 days and belong to one image version. An R2 mount, which needs S3 keys and is not a POSIX filesystem. |
+| D12 | `openSecret` is the only function that decrypts a secret for use. S9d adds one caller, `src/agent/sandbox/egress.ts`. | A handle swapped into any tool argument would let an injected call carry a secret out. | Swapping `{{vault:name}}` in every tool argument. |
+| D13 | A secret's origin list is the approval for its use. Each use writes an `audit` row before the request is sent. | An approval per use would stop unattended routines. | A tap for every use. |
+| D14 | Each secret allows a list of exact `https` origins. The sandbox compares the origin of the request. | One rule for the browser and the sandbox. | Host suffix matching. |
+| D33 | A separate `UserSandbox` Durable Object owns the container. | A container runs while its Durable Object is active, and `UserAgent` is active on every message and alarm. `UserSandbox` also gets its own alarm, so the alarm path of `UserAgent`, which the routine lifecycle model covers, does not change. | The container on `UserAgent`. |
+| D34 | `UserAgent` makes the egress decision. `SandboxEgress` only forwards. | The allowed hosts, the vault, the mask and the audit log are in one object, and a newly approved host works on the next request. The prototype measured no deadlock while `UserAgent` waits on the command. | Policy passed to the entrypoint as props, which needs a new registration on each change and a second mask outside `UserAgent`. |
+| D35 | One catch-all intercept with Internet access off. | An intercept cannot be removed while the container runs, and a container allows 64 host entries. The platform drops traffic that is not HTTP or HTTPS. | One intercept per approved host. |
+| D36 | An approved host is an exact DNS name and stays approved. One approval covers up to five names. The owner removes a name on the Activity page (S10). | SPEC asks before a new host. A grant that ended with the 30-minute approval window would ask again in the middle of each install. | Wildcards. Grants that expire. Registries approved in advance (open decision 11). |
+| D37 | Only a `note` secret of 8 or more printable ASCII characters goes into a header, and only over `https`. `UserAgent` sends every sandbox request with `redirect: "manual"`. | A header value is ASCII. A login holds two values. The mask skips a value under `MIN_SECRET_LENGTH`, so an echo of a shorter one would reach the sandbox. A followed redirect would carry the header to another origin. | Rebuilding a Basic auth header. Swapping in a URL or a body. |
+| D38 | `UserAgent` reads the whole response to a request that carried a secret, up to 10 MiB, and masks it before one byte returns. A larger response fails with 502. Every other response streams through unchanged. | The mask is a pure function over whole text since `dd1e371`. Only a response to a request that carried the value can repeat it. The prototype masked 20 MiB in 14 to 24 ms. | A streaming mask with a carry-over window. Masking every response, which buffers every download. |
+| D39 | `UserSandbox` saves the workspace when the sandbox has been idle for 10 minutes, when `sandbox_stop` runs, and after a command when the last save is over 15 minutes old. It restores on start. | Nothing wakes a Durable Object when its container stops, so the save must come first. A save cost 1.8 s per 100 MiB locally. | A save after every command. A save only at idle, which loses hours of work when the platform stops the container. |
+| D40 | The session marker is a file in the container, `/run/sandbox/session`, written last in the start sequence. | `/run` is memory, so the marker ends with the instance and cannot disagree with it. A start that died before the restore is finished by the next call, and never saves an empty workspace over the last save. | A `ready` flag in Durable Object storage. |
+| D41 | `UserSandbox` stores one value: the record of its last save, plus the older records it still has to delete. | The idle save runs on the alarm of `UserSandbox` with no caller to hand the record to. A lost callback to `UserAgent` would lose the save. This bends the SPEC rule that `UserAgent` owns all state (open decision 13). | `UserAgent` drives the idle save from its own alarm. |
+| D42 | One command at a time. `exec`, `write` and a save share one queue. `read`, `status` and preview requests skip it. | A save is consistent only when no process writes to the directory, and the backup allows one operation at a time. | Commands in parallel with a lock around the save. |
+| D43 | A preview is served on its own hostname, `<token>.<PREVIEW_DOMAIN>`. `sandbox_expose_port` exists only when `PREVIEW_DOMAIN` is set. | SPEC says no model HTML reaches the web page. A preview on the app's origin would run sandbox JavaScript with the owner's session. | A path on the app's origin. A path with `Content-Security-Policy: sandbox`, which breaks absolute asset paths and drops the session cookie on every asset. |
+| D44 | The tools and the egress decision are tested in the default pool against a fake `Sandbox`, with no Docker. The container is tested in its own Vitest config with Docker. | The prototype drove a real container from `@cloudflare/vitest-plugin` 1.9.2. With containers on, every test file builds the image first, which cost 7.6 s per shard (`a2101cf`). | A fake only. Containers on for every test. |
+| D45 | Nothing secret goes into the image, the `start()` options, or a command's environment. A command gets `HOME=/root` and `NODE_EXTRA_CA_CERTS`, and runs in `/workspace`. | Locally a command inherits the whole environment of PID 1, though the docs say production passes only `PATH`. | Trusting the documented behaviour. |
 
-- [ ] One sandbox per owner, with exec, read, write, expose port, backup (D11), and egress (D9, D10).
-- [ ] Live: a file survives a stop and start, `env` shows no key, and an unlisted host gets 403.
-- [ ] Perf: cold start and restore of a 100 MB workspace.
-- [ ] Risk: tests that start the sandbox need containers, and CI needs Docker.
+## Shapes
+
+```ts
+// src/sandbox/user-sandbox.ts: what UserAgent calls over RPC. Tests replace it with a fake.
+export type Session = { id: string; startedAt: number };
+export type ExecInput = { command: string; timeoutSeconds: number; background: boolean };
+export type ExecResult = {
+	session: Session;
+	exitCode: number; // 124 after the time limit, 137 when the command ignored it
+	output: string; // stdout and stderr together: the first 3,000 and the last 9,000 characters
+	cutBytes: number;
+	saveError: string | null; // set while the last save has failed
+};
+export type FileResult<T> = ({ ok: true; session: Session } & T) | { ok: false; error: string };
+export type Sandbox = {
+	exec(input: ExecInput): Promise<ExecResult>;
+	read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>>;
+	write(path: string, content: string): Promise<FileResult<object>>;
+	stop(): Promise<{ savedBytes: number | null; error: string | null }>;
+	status(): Promise<{ session: Session | null; savedAt: number | null }>;
+	fetch(request: Request): Promise<Response>; // S9e: one preview request
+};
+
+// src/agent/sandbox/egress.ts: the pure half of the decision.
+export type Egress =
+	| { kind: "deny"; code: "host" | "scheme" | "secret"; reason: string }
+	| { kind: "forward"; secrets: readonly string[] }; // names of the handles found in header values
+export function planEgress(url: URL, headers: Headers, allowed: ReadonlySet<string>): Egress;
+
+// UserSandbox storage, one key.
+type Saved = { last: { record: DirectoryBackupRecord; at: number } | null; stale: DirectoryBackupRecord[] };
+```
+
+```sql
+CREATE TABLE sandbox_sessions (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER);
+CREATE TABLE sandbox_hosts (host TEXT PRIMARY KEY, approved_at INTEGER NOT NULL);
+CREATE TABLE sandbox_ports (token TEXT PRIMARY KEY, session_id TEXT NOT NULL, port INTEGER NOT NULL, created_at INTEGER NOT NULL);
+```
+
+| Tool | Step | Risk | Pi may run it again |
+| --- | --- | --- | --- |
+| `sandbox_exec` | S9a | `audit` | No |
+| `sandbox_read` | S9a | `none` | Yes |
+| `sandbox_write` | S9a | `none` | Yes |
+| `sandbox_stop` | S9a | `none` | Yes |
+| `sandbox_allow_host` | S9c | `approve` | Yes |
+| `sandbox_expose_port` | S9e | `audit` | Yes |
+
+Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser` mode.
+
+## Facts S9 relies on
+
+**The SDK**
+- S9 uses `@cloudflare/sandbox` 1.0.3, the SDK that the pages under `developers.cloudflare.com/sandbox/` describe. `UserSandbox` is a plain `DurableObject` that drives `this.ctx.container`. The package exports only helpers: `Files`, `DirectoryBackup`, and `DirectoryBackupGateway`.
+- The `cloudflare:sandbox-stable` skill describes SDK 0.x (`getSandbox()`), which gets fixes only until 2026-12-31. The `sandbox-next` skill describes a 0.13 line that 1.0 did not ship. Follow neither.
+- The Dockerfile copies `sandbox-shim` from `docker.io/cloudflare/sandbox:1.0.3`. The tag must match the npm version. The docs' example pins 1.0.1.
+- The `durable_object` scheduling policy is in public beta and cannot be changed after the container application exists.
+
+**Lifetime**
+- A container runs while its Durable Object is active, then for the inactivity timeout, at most 6 hours. Code inside the container does not count as activity.
+- A new Durable Object instance starts with no timeout, so the constructor sets it again when the container runs.
+- A deploy restarts the Durable Object and not the container. A command keeps running after the call that started it ends.
+- Out of memory stops the container. `basic` has 1/4 vCPU, 1 GiB of memory and 4 GB of disk.
+
+**Commands and files**
+- `container.exec(argv)` runs no shell and has no time limit. `output()` holds all output in Durable Object memory, so `UserSandbox` reads the stream and keeps the head and the tail.
+- A restore swaps the directory in one step and needs disk room for both copies. Locally it fails with `EXDEV` for a directory that the image contains, so the image has no `/workspace`.
+
+**Egress**
+- With `enableInternet: false`, only traffic that an intercept handles can leave. DNS lookups get a placeholder address.
+- A local `wrangler dev` reload drops every intercept and leaves the container running. An abort of the Durable Object keeps them. Registering them again takes about 8 ms, which is why a new instance repeats step 3.
+- After the trust script, `curl`, `git` and Python need no variable. Node needs `NODE_EXTRA_CA_CERTS`.
+
+**Local numbers from the prototype.** A Mac running the amd64 image under Rosetta, two runs each, local R2. They show the overhead of our code, not production speed, and no run named what limits them.
+
+| What | Local result |
+| --- | --- |
+| `start()` to the first command | 410 to 441 ms |
+| The same with intercepts, trust and an empty restore | 633 to 642 ms |
+| A command on a running container | 41 to 47 ms |
+| A command that makes one HTTPS request through `UserAgent` | 188 to 204 ms |
+| Save 100 MiB of random files, then restore them | 1.8 to 1.9 s, then 1.8 to 2.9 s |
+| A 200 MiB response streamed through | 0.40 to 0.42 s |
+| A 300 MB command output, cut to head and tail | 2.2 to 2.7 s |
+
+## S9a. The container and commands
+
+- [ ] Depends on: nothing. Before the first push, check that the CI token has **Containers: Edit** and that the account is on Workers Paid. List stale container applications with `bunx wrangler containers list`. The S0 scaffold may have left `pi-durable-personal-agent-sandbox`, and the owner decides whether to delete it.
+- [ ] Files: `package.json` and `bun.lock` (`@cloudflare/sandbox@1.0.3`, script `test:sandbox`), `wrangler.jsonc`, `worker-configuration.d.ts`, `src/sandbox/Dockerfile`, `src/sandbox/user-sandbox.ts`, `src/worker.ts`, `src/agent/sandbox/sessions.ts`, `src/agent/tools/sandbox.ts`, `src/agent/db.ts`, `src/agent/harness.ts`, `src/agent/user-agent.ts`, `scripts/guard.ts`, `vitest.config.ts`, `vitest.sandbox.config.ts`, `.gitignore`, `biome.json`, `test/worker.ts`, `test/modes.test.ts`, `test/sandbox-tools.test.ts`, `test/sandbox/commands.test.ts`, `.github/workflows/ci.yml`, `README.md`.
+- [ ] Change: `wrangler.jsonc` gains the `USER_SANDBOX` binding, migration `v3` with `new_sqlite_classes: ["UserSandbox"]`, and a `containers` entry named `pi-durable-personal-agent-user-sandbox` with `scheduling_policy: "durable_object"`. The class name is new because `v2` deleted `Sandbox`.
+- [ ] Change: the image is `node:24-trixie-slim` with `curl`, `git`, `python3`, `ca-certificates`, `procps` and `tini`, plus `sandbox-shim`. `tini` is PID 1, because `sleep infinity` as PID 1 left a zombie after each killed command.
+- [ ] Change: `UserSandbox` runs steps 1, 6 and 7 of the start sequence and `mkdir -p /workspace`. `exec` runs `timeout --kill-after=5 <seconds> bash -lc <command>` through the queue (D42). The time limit defaults to 60 s and is capped at 600 s on the server. With `background: true`, the command runs under `setsid` with its output in `/tmp/sandbox/<id>.log`, and `exec` returns at once.
+- [ ] Change: `AgentDeps` gains `sandbox: Sandbox`. `UserAgent` builds it from `env.USER_SANDBOX.getByName(ownerId)` in a protected method that `test/worker.ts` overrides with a fake.
+- [ ] Change: `sandbox_exec` returns the exit line, then the output wrapped by `untrusted("sandbox", …)`. Each sandbox tool records the returned session in `sandbox_sessions` and closes any other open row.
+- [ ] Change: a `sandbox` prompt section appears in `chat` and `routine` mode. It says what the sandbox is for, that only `/workspace` survives a stop, and that the network is blocked.
+- [ ] Change: `scripts/guard.ts` allows `ctx.container` only in `src/sandbox/`, allows `USER_SANDBOX` only in `src/agent/user-agent.ts` and `src/worker.ts`, and refuses the name of a secret binding anywhere in `src/sandbox/`.
+- [ ] Change: `vitest.config.ts` reads a copy of `wrangler.jsonc` with `dev.enable_containers` off, as `a2101cf` did. `vitest.sandbox.config.ts` reads `wrangler.jsonc` itself and includes only `test/sandbox/`. CI gains a `sandbox` job that runs `bun run test:sandbox`, and `deploy` needs it.
+- [ ] Result: the owner asks the agent to run a command and reads its output in the reply.
+- [ ] Unit, default pool: `sandbox_exec` reports the exit code, a timeout, and a cut output. It writes its `audit` row before the command runs. A command cut off by a restart ends as `outcome_unknown`, the owner is told once, and the model does not run it again. `test/modes.test.ts` pins the sandbox tools and the `sandbox` section to `chat` and `routine`. `bun run guard` fails on each of the three new rules.
+- [ ] Unit, container pool: a command returns its output and exit code. `sleep 30` with a 3 s limit exits 124. `yes | head -c 300000000` returns the head, the tail and the right count. `env` and `/proc/1/environ` hold no value from `TEST_BINDINGS`. A background command returns at once and still runs. After a killed command, `ps` shows no defunct process.
+- [ ] Live, on `wrangler dev` with Docker and then in production. Ask the agent to run four commands in turn: `uname -sm`, `env`, `curl -m 5 https://example.com`, and `sleep 120` with a 5 second limit. Pass: the first reply has `Linux x86_64`. The `env` output has no name or value of a Worker secret. The `curl` fails. The `sleep` ends with exit 124 in about 5 s.
+- [ ] Perf: the `tool-timing` line for `sandbox_exec` in Workers Logs, for the first command after `sandbox_stop` and for the next one. Measure production first, five runs each, and record the median and range here. The local figures are 410 to 441 ms and 41 to 47 ms. Fail: a first command over 5 s or a next command over 1 s at the median.
+- [ ] Risk: `wrangler deploy` puts the Worker live before it builds the image, so a failed build leaves a Worker whose sandbox tools fail. The Prod check catches it. This step cannot be rolled back with `wrangler rollback`, because it adds a Durable Object class and a container application.
+
+## S9b. A workspace that survives a stop
+
+- [ ] Depends on: S9a.
+- [ ] Files: `src/sandbox/user-sandbox.ts`, `src/sandbox/workspace.ts`, `src/worker.ts` and `test/worker.ts` (both export `DirectoryBackupGateway`), `src/agent/tools/sandbox.ts`, `test/sandbox/workspace.test.ts`, `test/sandbox-tools.test.ts`.
+- [ ] Change: steps 2 and 5 of the start sequence. A save runs `backups.backup({ dir: "/workspace" })`, stores the new record with the old one added to `stale`, then deletes each stale record from R2 and removes it from the list.
+- [ ] Change: each call sets the alarm to 10 minutes ahead. The alarm saves, then calls `destroy()`. A failed save keeps the container, stores the error, and sets the alarm again. `sandbox_stop` does the same save and `destroy()`. After `exec` or `write`, a save runs when the last one is over 15 minutes old (D39). A save never runs without the marker (D40).
+- [ ] Change: `sandbox_exec` appends the save error to its result while one is stored. `sandbox_stop` reports the saved size. `UserSandbox` logs `sandbox_save` and `sandbox_restore` with bytes and milliseconds, and `sandbox_stop` with its reason.
+- [ ] Result: a file the agent wrote yesterday is still in `/workspace` today.
+- [ ] Unit, default pool: the pure rule that decides when a save is due. A stored save error appears in the next `sandbox_exec` result.
+- [ ] Unit, container pool: a file survives `stop()` and the next command. A restore replaces a `/workspace` that is not empty. With the marker removed from a running container, the next call restores the last save and does not save over it. The alarm saves and then stops the container. A save that fails leaves the container running. A second save deletes the first record from R2.
+- [ ] Live, on `wrangler dev` and then in production: ask the agent to write a random word to `notes/a.txt` and to stop the sandbox, then to read the file. Then write a second word, send nothing for 11 minutes, and read it. Pass: both reads return the word. Workers Logs show a save and a stop with reason `idle` before the second read.
+- [ ] Perf: the `sandbox_save` and `sandbox_restore` log lines. Fill `/workspace` with `head -c 100M /dev/urandom`, then stop and read. Measure production first, five runs. The local figures are 1.8 to 1.9 s to save and 1.8 to 2.9 s to restore. Fail: either over 20 s at the median.
+- [ ] Risk: a restore needs free disk for the restored files, and for both copies when `/workspace` is not empty. `basic` has 4 GB of disk, and the image uses part of it. A process that writes during a save can leave a torn file in that save.
+
+## S9c. The egress allowlist and host approval
+
+- [ ] Depends on: S9b.
+- [ ] Files: `src/sandbox/egress.ts`, `src/sandbox/user-sandbox.ts`, `src/worker.ts` and `test/worker.ts` (both export `SandboxEgress`), `src/agent/sandbox/egress.ts`, `src/agent/sandbox/hosts.ts`, `src/agent/db.ts`, `src/agent/user-agent.ts`, `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `wrangler.jsonc`, `scripts/guard.ts`, `test/sandbox-egress.test.ts`, `test/sandbox/egress.test.ts`.
+- [ ] Change: steps 3 and 4 of the start sequence. A new `UserSandbox` instance registers the intercepts again when the container runs. Each command gets `NODE_EXTRA_CA_CERTS`.
+- [ ] Change: `UserAgent.egress(request)` calls `planEgress`. It denies a host that is not in `sandbox_hosts`, an IP address, and a port other than 80 or 443. A denial is a 403 with the header `x-sandbox-denied` and a body that names the host and `sandbox_allow_host`. An allowed request goes out with `redirect: "manual"`, and the response returns without an `x-sandbox-denied` header from the origin.
+- [ ] Change: `sandbox_allow_host` takes one to five exact DNS names and a reason. It refuses an IP address, a wildcard, a port, and a name with no dot. It is `approve`, so the gate parks it, and it inserts the rows once the owner approves.
+- [ ] Change: `UserAgent` remembers each denied host in memory. `sandbox_exec` lists the hosts denied while its command ran. The `sandbox` prompt section lists the allowed hosts and says to ask with `sandbox_allow_host` after a 403.
+- [ ] Change: `wrangler.jsonc` gains the `global_fetch_strictly_public` flag, so a request to an approved host on the owner's own zone goes through Cloudflare and not straight to the origin. `wrangler dev` ignores the flag.
+- [ ] Result: a command that needs a new host fails with 403, the owner gets an approval card that names the host, and the command works after a tap.
+- [ ] Unit, default pool: `planEgress` over a table of URLs. `UserAgent.egress` against `fakeHost` returns the origin's body for an allowed host, returns a redirect without following it, and drops a forged `x-sandbox-denied`. `sandbox_allow_host` parks, inserts on approve, and inserts nothing on deny or expiry. It refuses each bad name. A denied host appears in the `sandbox_exec` result.
+- [ ] Unit, container pool: `curl` to an unlisted host prints 403. After the host is allowed, `curl`, Node `fetch`, Python `urllib` and `git ls-remote` all reach the fake origin with no TLS error. `curl http://1.1.1.1/` prints 403. A raw TCP connection receives no byte. After `ctx.abort()` on `UserSandbox`, a request still reaches `UserAgent.egress`.
+- [ ] Live, on `wrangler dev` and then in production: ask the agent to fetch `https://example.com` with `curl` in the sandbox. Approve on the web card locally and on Telegram in production. Then ask for a second host and deny it. Pass: the first run reports 403 and names `example.com`. The card shows `sandbox_allow_host` with that host. The run after the approval prints the page. The denied host still returns 403.
+- [ ] Perf: `curl -s -o /dev/null -w '%{time_total}' https://example.com/` in the sandbox. Measure production first, five runs. The local figure is 0.18 s. Fail: over 2 s at the median.
+- [ ] Risk: an approved host receives whatever a command sends to it. Approving `github.com` lets a command push to any repository there.
+
+## S9d. The vault header swap and the response mask
+
+- [ ] Depends on: S9c.
+- [ ] Files: `src/agent/sandbox/egress.ts`, `src/lib/encoding.ts`, `src/agent/harness.ts`, `scripts/guard.ts`, `README.md`, `test/sandbox-egress.test.ts`, `test/sandbox/vault.test.ts`.
+- [ ] Change: `planEgress` returns the names of the handles in header values, and denies a handle on an `http` request. For each name, `UserAgent.egress` calls `vault.openSecret(name, { kind: "sandbox", origin })`. It answers 403 with the reason when the secret is missing, the origin is not on its list, the secret is not a `note`, or the value is not 8 or more printable ASCII characters (D37).
+- [ ] Change: before the request goes out, one `audit` row with action `sandbox_secret` records the names, the origin, the method and the path. The row settles with the HTTP status.
+- [ ] Change: for a request that carried a secret, `UserAgent.egress` reads the response up to 10 MiB and converts bytes to characters one for one. It runs `vault.mask` over the body and each header value, and returns the result without `content-length` and `content-encoding`. A larger response returns 502 (D38).
+- [ ] Change: `scripts/guard.ts` adds `src/agent/sandbox/egress.ts` to the callers of `openSecret`. The `sandbox` prompt section says to send `{{vault:name}}` in an `https` header, and that only a note secret works.
+- [ ] Result: a script in the sandbox calls an API with the owner's token, and the token never appears in the sandbox.
+- [ ] Unit, default pool: a fake origin answers 200 only for the real value and echoes it in the body and in a header. The sandbox side sees the handle in both. A binary body keeps every other byte. A response over 10 MiB returns 502 with no part of the body. An origin off the list, an `http` URL, a login, a card, a value that is not ASCII, and a value under 8 characters each return 403 and send nothing. The `audit` row exists before the fetch and settles as `succeeded` or `failed`.
+- [ ] Unit, container pool: `curl -H "Authorization: Bearer {{vault:demo}}" … -o /workspace/out.json` against the echoing origin. Pass: the file read back through `read` holds the handle and not the value.
+- [ ] Live, on `wrangler dev` and then in production. Store a note secret `github` with a read-only token for `https://api.github.com`, and a note secret `echo-test` with a random value for `https://postman-echo.com`. Approve both hosts. Then ask the agent to run three commands in turn:
+  1. `curl -s https://api.github.com/user -H "Authorization: Bearer {{vault:github}}"`
+  2. `curl -s https://postman-echo.com/headers -H "x-token: {{vault:echo-test}}" | tee /workspace/echo.json`
+  3. `grep -rF "<first 8 characters of the echo-test value>" /workspace /tmp`
+
+  Pass: the first reply has the owner's GitHub login. The second shows `{{vault:echo-test}}`. The `grep` finds nothing. This is the first Done-means line in SPEC.md.
+- [ ] Perf: `UserAgent` logs `sandbox_mask` with bytes and milliseconds. Request a 10 MiB body with a handle in a header. Measure production first, five runs. The local figure is 14 to 24 ms for 20 MiB. Fail: over 2 s at the median, or any memory error.
+- [ ] Risk: the mask misses a value that an origin returns in a form it does not know, such as an HTML entity or a value inside a compressed file. README Limits lists the forms the mask knows.
+
+## S9e. Ports
+
+- [ ] Depends on: S9c, and on open decision 10. The owner adds a proxied `AAAA * 100::` record on the preview domain before the push.
+- [ ] Files: `wrangler.jsonc` (`PREVIEW_DOMAIN`, a route `*.<domain>/*`, `workers_dev: true`), `src/worker.ts`, `src/sandbox/user-sandbox.ts`, `src/agent/sandbox/ports.ts`, `src/agent/db.ts`, `src/agent/user-agent.ts`, `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `README.md`, `test/sandbox-ports.test.ts`, `test/sandbox/ports.test.ts`.
+- [ ] Change: `sandbox_expose_port` takes a port, stores a random 160-bit token for the current session in `sandbox_ports`, and returns `https://<token>.<PREVIEW_DOMAIN>/`. The manifest leaves the tool out when `PREVIEW_DOMAIN` is empty.
+- [ ] Change: `src/worker.ts` checks the hostname first. A request for a preview hostname never reaches the app's routes. The Worker finds the owner's user id as `scheduled()` does, asks `UserAgent` for the token's port and session, then calls `UserSandbox.fetch`, which returns `container.getTcpPort(port).fetch(request)`. An unknown token returns 404. A stopped sandbox or an ended session returns 503. A preview request resets the idle alarm.
+- [ ] Result: the agent starts a web server in the sandbox and sends a link that opens in the owner's browser.
+- [ ] Unit, default pool: a token maps to its port only while its session is open. A request for `/api/me` on a preview hostname goes to the sandbox and never to the session check. A request on the app's hostname is never routed to the sandbox. `sandbox_expose_port` is absent with no `PREVIEW_DOMAIN`.
+- [ ] Unit, container pool: a background `python3 -m http.server 8000 --bind 0.0.0.0` answers through `fetch`. A WebSocket upgrade passes through.
+- [ ] Live, in production: ask the agent to serve `/workspace` on port 8000 and to share it. Open the link in a browser with no session. In the page's console, run `fetch("https://<the app's hostname>/api/me", { credentials: "include" })`. Stop the sandbox and reload. Pass: the link shows the directory listing. The `fetch` does not return the owner's email. The reload returns 503.
+- [ ] Perf: `curl -s -o /dev/null -w '%{time_starttransfer}'` on the preview link, five runs, with the sandbox running. Measure first and record it here. Fail: over 1 s at the median.
+- [ ] Risk: the route `*.<domain>/*` takes every subdomain of that domain that has no more specific route. Universal SSL covers only the first level of subdomains. A link works for anyone who has it until the session ends.
 
 ## S10. Activity page, README, deploy button
 
 - [ ] `/activity` lists audit rows, pending approvals, routines, browser tasks, and sandbox sessions, and never a secret.
+- [ ] `/activity` lists the sandbox's allowed hosts with a remove button, and its open ports. It closes a session row when `UserSandbox.status()` reports no running session.
 - [ ] The README covers every secret, token scope, and limit.
 - [ ] Live: the Done-means walk in SPEC.md.
 - [ ] Perf: the page loads in under 500 ms with 10,000 audit rows.
-- [ ] Risk: the deploy button cannot build the container image.
+- [ ] Risk: the deploy button has built a Dockerfile container for Cloudflare's own Sandbox templates, but not for this repo.
 
 ## Open decisions for the owner
 
@@ -41,6 +262,10 @@ Each step lands on `main`, deploys through CI, and passes its Live check in prod
 7. Syntax highlighting. Recommendation: skip it.
 8. Brand fonts and colors. Recommendation: keep the shadcn defaults.
 9. The chat lags one frame behind new messages. Recommendation: accept it.
+10. Where previews are served (D43). Recommendation: a wildcard hostname on a Cloudflare domain that serves no other site. The domain added for Email Service works when it has no website. The other choices are a path on `workers.dev` that breaks most built apps, or no ports at all.
+11. Which hosts start out allowed (D36). Recommendation: none. The other choice approves the package registries in advance: `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, and `deb.debian.org`.
+12. The instance size. Recommendation: `basic`, at most about $0.03 for each hour the sandbox runs, with a stop after 10 idle minutes. `standard-1` has 1/2 vCPU and 4 GiB for about $0.07.
+13. `UserSandbox` keeps the record of its last save (D41). Recommendation: accept it, and add that exception to the first rule in SPEC.md.
 
 ## Unproven
 
@@ -60,10 +285,15 @@ Each step lands on `main`, deploys through CI, and passes its Live check in prod
 - `update_id` alone is a safe Telegram dedupe key.
 - An approval message hit by a Telegram 429 reaches the owner.
 - One-click deploy with a container.
-- The outbound Worker masks a streamed body without buffering.
 - Telegram answers malformed HTML with a 400.
 - The chat holds still in iOS Safari.
 - Approving over Telegram removes the web approval card.
 - `InputOTP` accepts iOS's one-time-code suggestion.
 - Stop and Live view on a live Kernel browser in production.
 - Linking Telegram from the Settings button in production.
+- A command in a deployed container inherits only `PATH`. Locally it inherits the environment of PID 1 (S9a).
+- CI builds and pushes the sandbox image, and the token's scope is enough (S9a).
+- Production times for a cold start, a save, and a restore (S9a, S9b).
+- The intercepts and the inactivity timeout survive a real deploy. Locally an abort kept the intercepts and a `wrangler dev` reload dropped them (S9c).
+- A raw TCP connection carries no data in production. Locally the connect succeeded and no byte passed (S9c).
+- The wildcard route and Universal SSL serve a preview hostname on the owner's domain (S9e).
