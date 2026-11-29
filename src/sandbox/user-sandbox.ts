@@ -55,7 +55,7 @@ mkdir -p ${LOCAL_CAS} && cp ${CA} ${LOCAL_CA}.tmp && mv ${LOCAL_CA}.tmp ${LOCAL_
 cat ${IMAGE_BUNDLE} ${CA} >${BUNDLE}.tmp && mv ${BUNDLE}.tmp ${BUNDLE}`;
 const COMMAND: ContainerExecOptions = {
 	cwd: WORKSPACE,
-	env: { HOME: "/root", NODE_EXTRA_CA_CERTS: CA },
+	env: { HOME: "/root", NODE_EXTRA_CA_CERTS: CA, REQUESTS_CA_BUNDLE: BUNDLE, SSL_CERT_FILE: BUNDLE },
 	stderr: "combined",
 };
 const DRAIN = 'cat -- "$1"; rm -f -- "$1"';
