@@ -10,6 +10,7 @@
 		"typecheck": "tsc --noEmit && tsc --noEmit -p web",
 		"lint": "biome check . --error-on-warnings",
 		"test": "vitest run",
+		"test:sandbox": "vitest run --config vitest.sandbox.config.ts",
 		"check": "bun run check:static && bun run test && bun scripts/checked-tree.ts record",
 		"check:static": "bun run typecheck && bun run lint && bun run guard && bun run build",
 		"guard": "bun scripts/guard.ts && { [ ! -f .claude/skills/verify-routine-lifecycle/sync.ts ] || bun .claude/skills/verify-routine-lifecycle/sync.ts; } && bun test ./.claude/hooks",
@@ -32,6 +33,7 @@
 	},
 	"dependencies": {
 		"@base-ui/react": "1.9.0",
+		"@cloudflare/sandbox": "1.0.3",
 		"@earendil-works/chord": "1.6.0",
 		"@earendil-works/pi-ai": "1.6.0",
 		"@earendil-works/pi-durable": "1.6.0",

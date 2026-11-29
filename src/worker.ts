@@ -22,6 +22,7 @@ import { parseEntryQuery } from "./channels/web-socket";
 import { googleClient } from "./integrations/google";
 
 export { UserAgent } from "./agent/user-agent";
+export { UserSandbox } from "./sandbox/user-sandbox";
 
 type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 409 | 503;
 

@@ -282,6 +282,7 @@ describe("migration", () => {
 				"browser_images",
 				"browser_sessions",
 				"browser_tasks",
+				"sandbox_sessions",
 			])
 				sql.exec(`DROP TABLE IF EXISTS ${table}`);
 			sql.exec(MEMORY_BEFORE_SLOTS);
@@ -300,7 +301,7 @@ describe("migration", () => {
 					.map((row) => row.name);
 			expect(tables()).not.toContain("profile");
 			expect(tables()).not.toContain("memory_proposals");
-			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 8 });
+			expect(sql.exec("SELECT version FROM app_schema").one()).toEqual({ version: 9 });
 			expect(sql.exec("SELECT text, updated_at FROM profile_facts").toArray()).toEqual([
 				{ text: "Drinks tea. Lives in Hanoi.", updated_at: 10 },
 			]);

@@ -112,10 +112,20 @@ describe("conversation modes", () => {
 			"calendar_create_event",
 			"contacts_search",
 			"run_browser",
+			"sandbox_exec",
+			"sandbox_read",
+			"sandbox_write",
+			"sandbox_stop",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
-		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "workstreams"]);
+		expect(Object.keys(view.sections).sort()).toEqual([
+			"persona",
+			"personal_info",
+			"profile",
+			"sandbox",
+			"workstreams",
+		]);
 	});
 
 	it("offers a routine run no memory tool and no workstreams, and refuses its profile_save", async () => {
@@ -158,8 +168,18 @@ describe("conversation modes", () => {
 			"calendar_create_event",
 			"contacts_search",
 			"run_browser",
+			"sandbox_exec",
+			"sandbox_read",
+			"sandbox_write",
+			"sandbox_stop",
 		]);
-		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
+		expect(Object.keys(view.sections).sort()).toEqual([
+			"persona",
+			"personal_info",
+			"profile",
+			"routine",
+			"sandbox",
+		]);
 		const legacyRows = await runInDurableObject(owner(), (_instance, state) =>
 			state.storage.sql.exec("SELECT * FROM conversation_modes").toArray(),
 		);
@@ -176,6 +196,7 @@ describe("conversation modes", () => {
 				const sql = state.storage.sql;
 				await openDb(state.storage);
 				sql.exec("DROP TABLE conversation_modes");
+				sql.exec("DROP TABLE sandbox_sessions");
 				sql.exec("ALTER TABLE browser_sessions DROP COLUMN vault_filled");
 				sql.exec("UPDATE app_schema SET version = 6");
 				sql.exec(
@@ -207,7 +228,11 @@ describe("conversation modes", () => {
 		await agent.receive(name, { id: "web:fallback-1", channel: "web", kind: "message", text: "hello" });
 		await vi.waitFor(
 			async () =>
-				expect(Object.keys((await lastModelView(name)).sections).sort()).toEqual(["persona", "routine"]),
+				expect(Object.keys((await lastModelView(name)).sections).sort()).toEqual([
+					"persona",
+					"routine",
+					"sandbox",
+				]),
 			{ timeout: 4_000, interval: 100 },
 		);
 	});
@@ -237,6 +262,12 @@ describe("conversation modes", () => {
 		await until(() => telegram.sent().includes("Coffee is done."));
 
 		const view = await lastModelView(session.userId);
-		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
+		expect(Object.keys(view.sections).sort()).toEqual([
+			"persona",
+			"personal_info",
+			"profile",
+			"routine",
+			"sandbox",
+		]);
 	});
 });

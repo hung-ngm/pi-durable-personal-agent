@@ -8,8 +8,9 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelAccess } from "../src/agent/harness";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
+import type { Sandbox, Session } from "../src/sandbox/user-sandbox";
 
-export { default } from "../src/worker";
+export { default, UserSandbox } from "../src/worker";
 
 export type ToolCall = { tool: string; args: JsonObject };
 export type ScriptStep =
@@ -19,6 +20,20 @@ export type ScriptStep =
 	| { hangUntilAborted: true }
 	| { providerError: true };
 type Script = { responses: ScriptStep[]; next: number };
+
+export type SandboxStep =
+	| { exitCode: number; output: string; cutBytes?: number; session?: string }
+	| { hang: true }
+	| { fail: string };
+export type SandboxCall = {
+	command: string;
+	timeoutSeconds: number;
+	background: boolean;
+	auditStatus: string | null;
+};
+type SandboxScript = { steps: SandboxStep[]; next: number };
+
+const fakeSession = (id = "fake-1"): Session => ({ id, startedAt: 1_000 });
 
 function lastResult(messages: readonly Message[]): string {
 	const result = messages.findLast((message) => message.role === "toolResult");
@@ -88,6 +103,53 @@ export class UserAgent extends ProductionUserAgent {
 
 	protected override wakeBudgetMs(): number {
 		return this.ctx.storage.kv.get<number>("wake-budget") ?? 0;
+	}
+
+	protected override sandbox(): Sandbox {
+		const { kv, sql } = this.ctx.storage;
+		const files = () => kv.get<Record<string, string>>("sandbox-files") ?? {};
+		return {
+			exec: async (input) => {
+				const [audit] = sql
+					.exec<{ status: string }>(
+						"SELECT status FROM audit WHERE action = 'sandbox_exec' ORDER BY rowid DESC LIMIT 1",
+					)
+					.toArray();
+				kv.put("sandbox-calls", [...this.sandboxCalls(), { ...input, auditStatus: audit?.status ?? null }]);
+				const script = kv.get<SandboxScript>("sandbox-script") ?? { steps: [], next: 0 };
+				const step = script.steps[script.next] ?? { exitCode: 0, output: "" };
+				kv.put("sandbox-script", { ...script, next: script.next + 1 });
+				if ("hang" in step) return new Promise(() => undefined);
+				if ("fail" in step) throw new Error(step.fail);
+				return {
+					session: fakeSession(step.session),
+					exitCode: step.exitCode,
+					output: step.output,
+					cutBytes: step.cutBytes ?? 0,
+					saveError: null,
+				};
+			},
+			read: async (path) => {
+				const text = files()[path];
+				return text === undefined
+					? { ok: false, error: `ENOENT: no such file, ${path}` }
+					: { ok: true, session: fakeSession(), text, cutBytes: 0 };
+			},
+			write: async (path, content) => {
+				kv.put("sandbox-files", { ...files(), [path]: content });
+				return { ok: true, session: fakeSession() };
+			},
+			stop: async () => ({ savedBytes: null, error: null }),
+			status: async () => ({ session: null, savedAt: null }),
+		};
+	}
+
+	sandboxScript(steps: SandboxStep[]): void {
+		this.ctx.storage.kv.put("sandbox-script", { steps, next: 0 } satisfies SandboxScript);
+	}
+
+	sandboxCalls(): SandboxCall[] {
+		return this.ctx.storage.kv.get<SandboxCall[]>("sandbox-calls") ?? [];
 	}
 
 	waitBudget(ms: number): void {

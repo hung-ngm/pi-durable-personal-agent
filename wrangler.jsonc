@@ -20,12 +20,24 @@
 		"EMAIL_FROM": "agent@pidurableagent.app"
 	},
 	"durable_objects": {
-		"bindings": [{ "name": "USER_AGENT", "class_name": "UserAgent" }],
+		"bindings": [
+			{ "name": "USER_AGENT", "class_name": "UserAgent" },
+			{ "name": "USER_SANDBOX", "class_name": "UserSandbox" }
+		],
 		"code_update_strategy": { "mode": "immediate" }
 	},
 	"migrations": [
 		{ "tag": "v1", "new_sqlite_classes": ["UserAgent", "Sandbox"] },
-		{ "tag": "v2", "deleted_classes": ["Sandbox"] }
+		{ "tag": "v2", "deleted_classes": ["Sandbox"] },
+		{ "tag": "v3", "new_sqlite_classes": ["UserSandbox"] }
+	],
+	"containers": [
+		{
+			"class_name": "UserSandbox",
+			"name": "pi-durable-personal-agent-user-sandbox",
+			"scheduling_policy": "durable_object",
+			"images": { "sandbox": { "dockerfile": "./src/sandbox/Dockerfile" } }
+		}
 	],
 	"d1_databases": [
 		{

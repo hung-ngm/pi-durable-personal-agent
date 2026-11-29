@@ -56,11 +56,12 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 | Web search | Exa over `fetch` | | In use |
 | Google | Gmail, Calendar and People REST APIs over `fetch`, tokens from Better Auth | | In use |
 | Browser | Kernel, through `@onkernel/sdk` | 0.154.0 | In use |
-| Sandbox | A container per user, with `@cloudflare/sandbox` | 1.0.3 | Planned, S9 |
+| Sandbox | A container per user, driven by the `UserSandbox` Durable Object, with `@cloudflare/sandbox` | 1.0.3 | In use |
 
 | Binding | Type | Purpose |
 |---|---|---|
 | `USER_AGENT` | Durable Object, SQLite | One per user. Owns the user's state and the Pi harness. |
+| `USER_SANDBOX` | Durable Object, SQLite, with a container | One per user. Owns the user's Linux container. |
 | `DB` | D1 | The Better Auth tables and the Telegram link. |
 | `FILES` | R2 | Private storage for uploaded images and files. |
 | `EMAIL` | `send_email` | Sends the sign-in code. |
@@ -68,7 +69,7 @@ The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and requ
 
 ## Run it locally
 
-You need Bun 1.4.4.
+You need Bun 1.4.4, and Docker running for `bun run dev`, which builds the sandbox image.
 
 1. Install the dependencies:
 
@@ -110,6 +111,12 @@ To run the typecheck, the linter, and the tests, use this command:
 bun run check
 ```
 
+The container tests need Docker. They build the sandbox image first, which takes minutes the first time:
+
+```bash
+bun run test:sandbox
+```
+
 ## Where to look
 
 | Path | What it holds |
@@ -123,11 +130,13 @@ bun run check
 | `src/agent/browser/` | Browser task and session rows, browser images, and the worker's prompts. |
 | `src/agent/tools/` | The tools the model can call. `run-browser.ts` is the coordinator's browser tool, and the `browser-*.ts` files hold the worker's tools, which `browser-worker.ts` gathers. |
 | `src/agent/vault/` | The vault, the mask, and `openSecret`, the only decrypt-for-use function. |
+| `src/sandbox/` | The `UserSandbox` Durable Object, which starts the user's container and runs commands and file operations in it, and the image's Dockerfile. `src/agent/tools/sandbox.ts` holds the tools that call it. |
 | `src/integrations/` | The Exa, Google, and Kernel clients. Only these files read their keys and tokens. |
 | `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |
 | `scripts/telegram-webhook.ts` | Points the bot's webhook at a URL. |
 | `web/` | The web app: sign-in, Chat, Memory, Vault and Settings, built from shadcn/ui components. |
 | `test/` | Behavior tests that run on workerd. `test/worker.ts` swaps the model for Pi's faux provider. Each file starts its own workerd and applies the D1 migrations, about 3s, so add a new test to the file that covers its area rather than a new file. |
+| `test/sandbox/` | Container tests, run by `bun run test:sandbox` against a real container. The other tests use a fake sandbox. |
 | `test/durations.json` | Seconds per test file, which balance the CI shards. `bun scripts/test-durations.ts` re-records it. |
 | `.github/workflows/ci.yml` | CI and the production deploy. |
 

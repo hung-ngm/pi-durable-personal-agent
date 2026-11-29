@@ -21,6 +21,7 @@ import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
+import type { Sandbox } from "../sandbox/user-sandbox";
 import { HEARTBEAT_MS, nextAlarm, WAIT_BUDGET_MS } from "./alarm";
 import { Decision } from "./approvals/gate";
 import { type ApprovalNoticeDeps, approvalClosed, approvalOpened, decide } from "./approvals/notices";
@@ -122,6 +123,10 @@ export class UserAgent extends DurableObject<Env> {
 		return devToolsEnabled(this.env);
 	}
 
+	protected sandbox(): Sandbox {
+		return this.env.USER_SANDBOX.getByName(this.#ownerId);
+	}
+
 	async #retryOpenOnFailure(): Promise<void> {
 		const retryAt = this.now() + HEARTBEAT_MS;
 		const current = await this.ctx.storage.getAlarm();
@@ -194,6 +199,7 @@ export class UserAgent extends DurableObject<Env> {
 			files: this.env.FILES,
 			browserProfile: await profileName(this.#ownerId),
 			browserModel: browserModel(this.env, this.#access),
+			sandbox: this.sandbox(),
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(this.#deps);

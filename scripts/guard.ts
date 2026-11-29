@@ -21,6 +21,8 @@ const WEB_ENTRY = "web/src/main.tsx";
 const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
 const SHADCN_UI = "web/src/components/ui/";
 const CONTRACTS = "shared/contracts";
+const SANDBOX = "src/sandbox/";
+const SECRET_NAME = /^[A-Z0-9_]*(TOKEN|SECRET|KEY)$/;
 
 type Allow = {
 	comments: Record<string, string[]>;
@@ -70,6 +72,16 @@ const LAYERS: Layer[] = [
 		from: "src/agent/vault/",
 		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
 		why: "Vault rules are plain functions over Db and a key.",
+	},
+	{
+		from: "src/agent/sandbox/",
+		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
+		why: "Sandbox rules are plain functions over Db.",
+	},
+	{
+		from: SANDBOX,
+		mayNotImport: ["src/agent/", "src/worker", "src/auth/", "src/channels/", "src/integrations/"],
+		why: "The sandbox owns the container and never reaches the agent, the vault or a secret.",
 	},
 	{
 		from: "src/",
@@ -140,6 +152,24 @@ const reads = (node: ts.Node, test: (name: string) => boolean) => {
 	return name !== undefined && test(name);
 };
 
+const isCtx = (node: ts.Node) =>
+	(ts.isIdentifier(node) && node.text === "ctx") ||
+	(ts.isPropertyAccessExpression(node) &&
+		node.expression.kind === ts.SyntaxKind.ThisKeyword &&
+		node.name.text === "ctx");
+
+function readsOffCtx(node: ts.Node, property: string): boolean {
+	if (accessName(node) !== property) return false;
+	if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
+		return isCtx(node.expression);
+	const declaration = node.parent.parent;
+	return (
+		ts.isVariableDeclaration(declaration) &&
+		declaration.initializer !== undefined &&
+		isCtx(declaration.initializer)
+	);
+}
+
 const mentions = (node: ts.Node, names: string[]) =>
 	reads(node, (name) => names.includes(name)) ||
 	(ts.isIdentifier(node) &&
@@ -169,7 +199,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "Date.now",
-		only: ["src/agent/user-agent.ts", "src/auth/"],
+		only: ["src/agent/user-agent.ts", "src/auth/", SANDBOX],
 		why: "Rules take `now` as an argument, so a test can set the clock.",
 		matches: (node) => named(node, "Date", "now"),
 	},
@@ -190,7 +220,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "a random value outside api.memo",
-		only: ["src/agent/user-agent.ts", "src/auth/"],
+		only: ["src/agent/user-agent.ts", "src/auth/", SANDBOX],
 		why: "A tool or task phase can rerun. Pass the value through api.memo so the rerun gets the same one.",
 		matches: (node) =>
 			(named(node, "crypto", "randomUUID") || named(node, "Math", "random")) &&
@@ -221,6 +251,18 @@ const SITES: Site[] = [
 		],
 		why: "Outside data becomes a typed value once, at the edge or where a module reads its own rows.",
 		matches: (node) => named(node, "JSON", "parse") || calls(node, ["json"]),
+	},
+	{
+		what: "ctx.container",
+		only: [SANDBOX],
+		why: "Only UserSandbox drives the container. The agent reaches it through the Sandbox type over RPC.",
+		matches: (node) => readsOffCtx(node, "container"),
+	},
+	{
+		what: "the USER_SANDBOX binding",
+		only: ["src/agent/user-agent.ts", "src/worker.ts"],
+		why: "UserAgent reaches the owner's sandbox through one protected method, which the tests replace with a fake.",
+		matches: (node) => reads(node, (name) => name === "USER_SANDBOX"),
 	},
 	{
 		what: "the R2 bucket",
@@ -442,6 +484,15 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 				node.getStart(source),
 				`${(node.propertyName ?? node.name).text} holds a vault value, and a channel must never carry one.`,
 			);
+		if (
+			file.startsWith(SANDBOX) &&
+			(ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
+			SECRET_NAME.test(node.text)
+		)
+			report(
+				node.getStart(source),
+				`${node.text} names a secret binding. The sandbox never reaches a secret, so no secret goes into the image, start() or a command (D45).`,
+			);
 		if (specifier !== undefined && ts.isStringLiteral(specifier)) {
 			const target = importedPath(file, specifier.text);
 			for (const layer of layers)
@@ -631,6 +682,14 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 	{ file: "src/agent/tools/t.ts", text: "const { TELEGRAM_BOT_TOKEN } = env;", message: /secret binding/ },
 	{ file: "src/agent/tools/t.ts", text: 'env["VAULT_MASTER_KEY"];', message: /secret binding/ },
 	{ file: "src/agent/t.ts", text: "const { DB } = env;", message: /D1 binding/ },
+	{ file: "src/agent/t.ts", text: "this.ctx.container.start();", message: /ctx\.container/ },
+	{ file: "src/agent/t.ts", text: "const { container } = this.ctx;", message: /ctx\.container/ },
+	{
+		file: "src/agent/tools/t.ts",
+		text: "env.USER_SANDBOX.getByName(id);",
+		message: /USER_SANDBOX/,
+	},
+	{ file: "src/sandbox/t.ts", text: 'const name = "VAULT_MASTER_KEY";', message: /secret binding/ },
 	{ file: "src/t.ts", text: 'import "@web/lib/me";', message: /may not import web\/src\/lib\/me/ },
 	{ file: "src/t.ts", text: 'const sql = "create table x (a text)";', message: /schema DDL/ },
 	{ file: "shared/t.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },

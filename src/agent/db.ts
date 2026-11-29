@@ -214,6 +214,10 @@ UPDATE browser_sessions SET vault_filled = 1 WHERE status = 'open' AND id IN (
 );
 `;
 
+const SANDBOX_SESSIONS = `
+CREATE TABLE sandbox_sessions (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ended_at INTEGER);
+`;
+
 const MIGRATIONS = [
 	INITIAL_TABLES,
 	MEMORY_SLOTS,
@@ -223,6 +227,7 @@ const MIGRATIONS = [
 	RUN_STARTED_AT,
 	CONVERSATION_MODES,
 	SESSION_VAULT_FILLED,
+	SANDBOX_SESSIONS,
 ];
 
 export async function openDb(
