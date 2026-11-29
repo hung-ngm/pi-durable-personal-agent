@@ -50,19 +50,19 @@ const hideVaultValues = async (snapshot) => {
 
 export const SNAPSHOT_SCRIPT = `${HIDE_VAULT_VALUES}
 const snapshot = await hideVaultValues(await page.ariaSnapshot({ mode: "ai", timeout: 10000 }));
-return { value: { title: await page.title(), snapshot }, url: page.url() };
+return { title: await page.title(), snapshot };
 `;
 
 export const TEXT_SCRIPT = `
 if (input.ref === null) {
 	const text = await page.locator("body").innerText({ timeout: 5000 });
-	return { value: { found: true, text }, url: page.url() };
+	return { found: true, text };
 }
 await page.ariaSnapshot({ mode: "ai", timeout: 10000 });
 const target = page.locator("aria-ref=" + input.ref);
-if ((await target.count()) === 0) return { value: { found: false }, url: page.url() };
+if ((await target.count()) === 0) return { found: false };
 const text = await target.innerText({ timeout: 2000 });
-return { value: { found: true, text }, url: page.url() };
+return { found: true, text };
 `;
 
 export const WAIT_SCRIPT = `${HIDE_VAULT_VALUES}
@@ -147,7 +147,7 @@ while (result === false && Date.now() < deadline) {
 	result = await check(input.expect, seen, base);
 }
 const status = result === true ? "matched" : result === "stale" ? "stale_ref" : "timed_out";
-return { value: { status, elapsedMs: Date.now() - started, title: seen.title }, url: page.url() };
+return { status, elapsedMs: Date.now() - started, title: seen.title };
 `;
 
 export const ACT_SCRIPT = `${HIDE_VAULT_VALUES}
@@ -278,44 +278,7 @@ try {
 } catch (error) {
 	successor = { error: firstLine(error) };
 }
-return { value: { steps, boundary, detail, successor }, url: page.url() };
-`;
-
-export const IMAGE_SCRIPT = `
-const encode = (bytes, mediaType) => ({
-	value: { found: true, status: 200, mediaType, data: bytes.toString("base64") },
-	url: page.url(),
-});
-if (input.source === "full_page") {
-	const size = await page.evaluate(() => ({
-		width: document.documentElement.scrollWidth,
-		height: document.documentElement.scrollHeight,
-	}));
-	const width = Math.max(1, Math.min(size.width, input.maxSide - 1));
-	const height = Math.max(1, Math.min(size.height, input.maxSide - width));
-	const clip = { x: 0, y: 0, width, height };
-	return encode(await page.screenshot({ fullPage: true, type: "jpeg", quality: 80, clip }), "image/jpeg");
-}
-await page.ariaSnapshot({ mode: "ai", timeout: 10000 });
-const target = page.locator("aria-ref=" + input.ref);
-if ((await target.count()) === 0) return { value: { found: false }, url: page.url() };
-if (input.source === "element") return encode(await target.screenshot({ type: "png", timeout: 5000 }), "image/png");
-const source = await target.evaluate((node) => {
-	const image = node instanceof HTMLImageElement ? node : node.querySelector("img");
-	return image === null ? null : image.currentSrc || image.src;
-});
-if (source === null || !/^https?:/.test(source)) return { value: { found: true, image: false }, url: page.url() };
-const response = await context.request.get(source, { timeout: 15000 });
-const body = await response.body();
-return {
-	value: {
-		found: true,
-		status: response.status(),
-		mediaType: (response.headers()["content-type"] ?? "").split(";")[0].trim().toLowerCase(),
-		data: body.toString("base64"),
-	},
-	url: page.url(),
-};
+return { steps, boundary, detail, successor };
 `;
 
 const FRAME_ORIGIN = `
@@ -394,7 +357,7 @@ for (const [index, frame] of page.frames().entries()) {
 }
 const focused = candidates.filter((candidate) => candidate.focused);
 const pick = focused.length === 1 ? focused[0] : focused.length === 0 && candidates.length === 1 ? candidates[0] : undefined;
-if (pick === undefined) return { value: { status: "no_focus" }, url: page.url() };
+if (pick === undefined) return { status: "no_focus" };
 const url = pick.frame.url();
 const roles = await pick.frame
 	.evaluate((kind) => {
@@ -403,19 +366,16 @@ const roles = await pick.frame
 		return [...chosen.keys()];
 	}, input.kind)
 	.catch(() => null);
-if (roles === null) return { value: { status: "no_focus" }, url: page.url() };
-return {
-	value: { status: roles.length === 0 ? "no_fields" : "ok", origin: frameOrigin(url), frame: { index: pick.index, url }, roles },
-	url: page.url(),
-};
+if (roles === null) return { status: "no_focus" };
+return { status: roles.length === 0 ? "no_fields" : "ok", origin: frameOrigin(url), frame: { index: pick.index, url }, roles };
 `;
 
 export const FILL_SCRIPT = `${FRAME_ORIGIN}
 const frame = page.frames()[input.frame.index];
 if (frame === undefined || frame.url() !== input.frame.url)
-	return { value: { filledClaims: [], success: false, reason: "frame" }, url: page.url() };
+	return { filledClaims: [], success: false, reason: "frame" };
 if (frameOrigin(frame.url()) !== input.origin)
-	return { value: { filledClaims: [], success: false, reason: "origin" }, url: page.url() };
+	return { filledClaims: [], success: false, reason: "origin" };
 const filled = await frame
 	.evaluate(
 		({ kind, origin, values }) => {
@@ -456,51 +416,98 @@ const filled = await frame
 		{ kind: input.kind, origin: input.origin, values: input.values },
 	)
 	.catch(() => ({ filledClaims: [], success: false, reason: "frame" }));
-return { value: filled, url: page.url() };
+return filled;
 `;
 
 const MASK_STYLE = `[data-vault-secret], input[type="password"] { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; caret-color: transparent !important; background: #000 !important; }`;
 
-const maskScript = (operation: string) => `
-for (const current of context.pages())
-	for (const frame of current.frames())
-		await frame
-			.evaluate(({ id, css }) => {
-				const shadowRoots = (root) =>
-					[...root.querySelectorAll("*")].flatMap((element) =>
-						element.shadowRoot ? [element.shadowRoot, ...shadowRoots(element.shadowRoot)] : [],
-					);
-				${operation}
-			}, { id: "vault-screenshot-mask", css: ${JSON.stringify(MASK_STYLE)} })
-			.catch(() => undefined);
-return { value: { done: true }, url: page.url() };
+const VAULT_MASK = `
+const vaultMask = async (operation) => {
+	for (const current of context.pages())
+		for (const frame of current.frames())
+			await frame
+				.evaluate(({ id, css, operation }) => {
+					const shadowRoots = (root) =>
+						[...root.querySelectorAll("*")].flatMap((element) =>
+							element.shadowRoot ? [element.shadowRoot, ...shadowRoots(element.shadowRoot)] : [],
+						);
+					const mask = () => {
+						const style = document.createElement("style");
+						style.id = id;
+						style.textContent = css;
+						return style;
+					};
+					const existing = document.getElementById(id);
+					if (operation === "add") {
+						if (existing !== null) existing.dataset.refs = String(Number(existing.dataset.refs || "0") + 1);
+						else {
+							const style = mask();
+							style.dataset.refs = "1";
+							document.documentElement.append(style);
+						}
+						for (const root of shadowRoots(document)) if (root.getElementById(id) === null) root.append(mask());
+						return;
+					}
+					if (existing === null) return;
+					const refs = Number(existing.dataset.refs || "1") - 1;
+					if (refs > 0) {
+						existing.dataset.refs = String(refs);
+						return;
+					}
+					existing.remove();
+					for (const root of shadowRoots(document)) root.getElementById(id)?.remove();
+				}, { id: "vault-screenshot-mask", css: ${JSON.stringify(MASK_STYLE)}, operation })
+				.catch(() => undefined);
+};
+const masked = async (capture) => {
+	await vaultMask("add");
+	try {
+		return await capture();
+	} finally {
+		await vaultMask("remove");
+	}
+};
 `;
 
-export const MASK_ADD_SCRIPT = maskScript(`
-const mask = () => {
-	const style = document.createElement("style");
-	style.id = id;
-	style.textContent = css;
-	return style;
-};
-const existing = document.getElementById(id);
-if (existing !== null) existing.dataset.refs = String(Number(existing.dataset.refs || "0") + 1);
-else {
-	const style = mask();
-	style.dataset.refs = "1";
-	document.documentElement.append(style);
-}
-for (const root of shadowRoots(document)) if (root.getElementById(id) === null) root.append(mask());
-`);
+export const MASK_ADD_SCRIPT = `${VAULT_MASK}
+await vaultMask("add");
+return { done: true };
+`;
 
-export const MASK_REMOVE_SCRIPT = maskScript(`
-const style = document.getElementById(id);
-if (style === null) return;
-const refs = Number(style.dataset.refs || "1") - 1;
-if (refs > 0) {
-	style.dataset.refs = String(refs);
-	return;
+export const MASK_REMOVE_SCRIPT = `${VAULT_MASK}
+await vaultMask("remove");
+return { done: true };
+`;
+
+export const IMAGE_SCRIPT = `${VAULT_MASK}
+const encode = (bytes, mediaType) => ({ found: true, status: 200, mediaType, data: bytes.toString("base64") });
+if (input.source === "full_page") {
+	const size = await page.evaluate(() => ({
+		width: document.documentElement.scrollWidth,
+		height: document.documentElement.scrollHeight,
+	}));
+	const width = Math.max(1, Math.min(size.width, input.maxSide - 1));
+	const height = Math.max(1, Math.min(size.height, input.maxSide - width));
+	const clip = { x: 0, y: 0, width, height };
+	const shot = await masked(() => page.screenshot({ fullPage: true, type: "jpeg", quality: 80, clip }));
+	return encode(shot, "image/jpeg");
 }
-style.remove();
-for (const root of shadowRoots(document)) root.getElementById(id)?.remove();
-`);
+await page.ariaSnapshot({ mode: "ai", timeout: 10000 });
+const target = page.locator("aria-ref=" + input.ref);
+if ((await target.count()) === 0) return { found: false };
+if (input.source === "element")
+	return encode(await masked(() => target.screenshot({ type: "png", timeout: 5000 })), "image/png");
+const source = await target.evaluate((node) => {
+	const image = node instanceof HTMLImageElement ? node : node.querySelector("img");
+	return image === null ? null : image.currentSrc || image.src;
+});
+if (source === null || !/^https?:/.test(source)) return { found: true, image: false };
+const response = await context.request.get(source, { timeout: 15000 });
+const body = await response.body();
+return {
+	found: true,
+	status: response.status(),
+	mediaType: (response.headers()["content-type"] ?? "").split(";")[0].trim().toLowerCase(),
+	data: body.toString("base64"),
+};
+`;

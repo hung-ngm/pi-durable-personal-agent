@@ -90,6 +90,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					const done = await getTask(deps.db, id);
 					if (done === undefined) return text(`Browser task ${id} is missing.`, true);
 					if (done.status !== "failure" || unanswered) await closeTaskBrowsers(deps, id);
+					await deps.browserChanged();
 					const status = done.status === "success" ? "success" : "failure";
 					const images = (await findImages(deps.db, done.images)).map(imageReference);
 					return text(

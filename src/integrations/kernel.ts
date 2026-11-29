@@ -1,4 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
+import { compile, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
 import { base64 } from "../base64";
@@ -20,7 +21,7 @@ export type KernelResult<T> = { ok: true; value: T } | { ok: false; error: Kerne
 
 export type KernelBrowser = { sessionId: string; profileWriter: boolean; deleted: boolean };
 
-export type Executed = { success: true; result: unknown } | { success: false; error: string };
+export type Executed = { success: true; value: unknown; url?: string } | { success: false; error: string };
 
 const SCRIPTS = {
 	snapshot: SNAPSHOT_SCRIPT,
@@ -74,6 +75,8 @@ export type Browsers = {
 	liveView(sessionId: string, ttlSeconds: number): Promise<KernelResult<string>>;
 };
 
+const DETAIL_LIMIT = 300;
+
 function failure(cause: unknown): { ok: false; error: KernelError; detail: string } {
 	if (cause instanceof APIError) {
 		const error: KernelError =
@@ -84,9 +87,13 @@ function failure(cause: unknown): { ok: false; error: KernelError; detail: strin
 					: cause.status === 429
 						? "rate_limited"
 						: "failed";
-		return { ok: false, error, detail: `HTTP ${cause.status ?? "error"}` };
+		const prefix = `${cause.status} `;
+		const said = cause.message.startsWith(prefix) ? cause.message.slice(prefix.length) : cause.message;
+		const detail = cause.status === undefined ? said : `HTTP ${cause.status}: ${said}`;
+		return { ok: false, error, detail: detail.slice(0, DETAIL_LIMIT) };
 	}
-	return { ok: false, error: "failed", detail: cause instanceof Error ? cause.name : "network error" };
+	const detail = cause instanceof Error ? `${cause.name}: ${cause.message}` : "network error";
+	return { ok: false, error: "failed", detail: detail.slice(0, DETAIL_LIMIT) };
 }
 
 async function attempt<T>(run: () => Promise<T>): Promise<KernelResult<T>> {
@@ -114,6 +121,11 @@ function kernelPath(input: string | URL | Request): string {
 
 export type KernelCall = { kernel: string; status: number; ms: number };
 
+const Envelope = compile(obj({ value: unknown(), url: opt(str()) }));
+
+const enveloped = (code: string) =>
+	`const value = await (async () => {\n${code}\n})();\nreturn { value: value === undefined ? null : value, url: page.url() };`;
+
 export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: KernelCall) => void): Browsers {
 	const kernel = new Kernel({
 		apiKey: env.KERNEL_API_KEY,
@@ -130,7 +142,7 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 		},
 	});
 
-	async function profileId(name: string): Promise<string> {
+	async function lookupProfile(name: string): Promise<string> {
 		const found = await kernel.profiles.retrieve(name).catch((cause: unknown) => {
 			if (cause instanceof APIError && cause.status === 404) return undefined;
 			throw cause;
@@ -143,16 +155,30 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 		return created.id;
 	}
 
+	const profiles = new Map<string, Promise<string>>();
+
+	function profileId(name: string): Promise<string> {
+		const cached = profiles.get(name);
+		if (cached !== undefined) return cached;
+		const looked = lookupProfile(name);
+		profiles.set(name, looked);
+		looked.catch(() => profiles.delete(name));
+		return looked;
+	}
+
 	const execute = (sessionId: string, code: string, timeoutSeconds: number) =>
 		attempt(async (): Promise<Executed> => {
 			const response = await kernel.browsers.playwright.execute(
 				sessionId,
-				{ code, timeout_sec: timeoutSeconds },
+				{ code: enveloped(code), timeout_sec: timeoutSeconds },
 				{ maxRetries: 0, timeout: (timeoutSeconds + 15) * 1000 },
 			);
-			return response.success
-				? { success: true, result: response.result }
-				: { success: false, error: response.error ?? response.stderr ?? "the script failed" };
+			if (!response.success)
+				return { success: false, error: response.error ?? response.stderr ?? "the script failed" };
+			if (!Envelope.check(response.result))
+				return { success: false, error: "Kernel returned the script result without its envelope." };
+			const { value, url } = response.result;
+			return url === undefined ? { success: true, value } : { success: true, value, url };
 		});
 
 	return {

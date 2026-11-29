@@ -59,6 +59,11 @@ export async function findImages(db: Db, ids: readonly string[]): Promise<Browse
 	return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
+export async function taskImageIds(db: Db, taskId: string): Promise<Set<string>> {
+	const rows = await db.all<{ id: string }>("SELECT id FROM browser_images WHERE task_id = ?", taskId);
+	return new Set(rows.map((row) => row.id));
+}
+
 export function imageReferences(text: string): { text: string; ids: string[] } {
 	const ids = [...text.matchAll(REFERENCE)].flatMap((match) => (match[2] === undefined ? [] : [match[2]]));
 	const stripped = text

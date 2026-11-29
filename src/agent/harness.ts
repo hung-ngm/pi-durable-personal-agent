@@ -21,7 +21,7 @@ import { type MemorySection, modeOf, SECTIONS } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
-import { browserWorkerTools } from "./tools/browser-worker";
+import { BROWSER_STATE_TOOLS, browserWorkerTools } from "./tools/browser-worker";
 import { calendarTools } from "./tools/calendar";
 import { contactsTools } from "./tools/contacts";
 import { devTools } from "./tools/dev";
@@ -166,12 +166,7 @@ export function buildRegistry(deps: AgentDeps) {
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	registry.install(toolTiming());
-	registry.install(
-		browserCardsExtension(
-			deps,
-			manifest.inMode("browser").map((tool) => tool.name),
-		),
-	);
+	registry.install(browserCardsExtension(deps, BROWSER_STATE_TOOLS));
 	registry.install(
 		maskExtension(
 			deps.vault.mask,

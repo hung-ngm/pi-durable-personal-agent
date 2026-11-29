@@ -121,7 +121,7 @@ bun run check
 | `src/auth/` | The Better Auth options, the owner check, and the Telegram link codes. |
 | `src/channels/` | The `Channel` type and the Telegram client. |
 | `src/agent/browser/` | Browser task and session rows, browser images, and the worker's prompts. |
-| `src/agent/tools/` | The tools the model can call. `run-browser.ts` is the coordinator's browser tool, and `browser-worker.ts` holds the worker's tools. |
+| `src/agent/tools/` | The tools the model can call. `run-browser.ts` is the coordinator's browser tool, and the `browser-*.ts` files hold the worker's tools, which `browser-worker.ts` gathers. |
 | `src/agent/vault/` | The vault, the mask, and `openSecret`, the only decrypt-for-use function. |
 | `src/integrations/` | The Exa, Google, and Kernel clients. Only these files read their keys and tokens. |
 | `migrations/` | D1 migrations. `scripts/auth-migration.ts` regenerates `0001_better_auth.sql`. |

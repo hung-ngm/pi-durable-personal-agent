@@ -200,8 +200,8 @@ async function runScript(body: string, page: Page, input: unknown) {
 		context: unknown,
 		input: unknown,
 		date: { now: () => number },
-	) => Promise<{ value: Record<string, unknown> }>;
-	return (await script(page, { pages: () => [page] }, input, { now: () => clock.now })).value;
+	) => Promise<Record<string, unknown>>;
+	return script(page, { pages: () => [page] }, input, { now: () => clock.now });
 }
 
 function loginForm() {
@@ -398,6 +398,29 @@ describe("snapshot, wait, mask and image scripts", () => {
 		expect(masks()).toEqual([1, 1, 1]);
 		await runScript(MASK_REMOVE_SCRIPT, page, null);
 		expect(masks()).toEqual([0, 0, 0]);
+	});
+
+	it("masks vault fields only while the image script takes its picture, and unmasks when the picture fails", async () => {
+		const document = new FakeDocument([filledField("s3cr3t-pass")]);
+		const page = fakePage([fakeFrame({ url: "https://github.com/login", document })]);
+		const masks = () => document.children.filter((child) => child.tagName === "STYLE").length;
+		const seen: number[] = [];
+		page.screenshot = async (options: unknown) => {
+			seen.push(masks());
+			page.shot = options;
+			return { toString: () => "" };
+		};
+
+		await runScript(IMAGE_SCRIPT, page, { source: "full_page", maxSide: 10_000 });
+		expect([seen, masks()]).toEqual([[1], 0]);
+		page.screenshot = async () => {
+			seen.push(masks());
+			throw new Error("the page crashed");
+		};
+		await expect(runScript(IMAGE_SCRIPT, page, { source: "full_page", maxSide: 10_000 })).rejects.toThrow(
+			"the page crashed",
+		);
+		expect([seen, masks()]).toEqual([[1, 1], 0]);
 	});
 
 	it("clips a full-page picture of an empty page to at least 1 by 1", async () => {

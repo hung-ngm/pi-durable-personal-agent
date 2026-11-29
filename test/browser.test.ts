@@ -194,10 +194,13 @@ describe("browser worker", () => {
 		expect(audited).toContainEqual({ status: "succeeded" });
 	});
 
-	it("gives failure when the worker ends without complete_browser_task", async () => {
+	it("gives failure when the worker ends without complete_browser_task, and drops its card", async () => {
+		const tab = await chatSocket();
 		await script(session.userId, [delegate(), "I could not do it.", "The browser task failed."]);
 		await say("try it");
 		await until(() => telegram.sent().includes("The browser task failed."));
+		await until(() => tab.latest()?.length === 0);
+		expect(tab.cards.some((cards) => cards[0]?.state === "working")).toBe(true);
 
 		const [result] = await toolResults("run_browser");
 		expect(result).toContain("status: failure");
@@ -484,6 +487,7 @@ describe("browser worker", () => {
 
 		await script(session.userId, [
 			delegate("Task: Read the example.com title\n\nContinue.", task?.id),
+			{ tool: "manage_browsers", args: { action: "update", session_id: "kb1" } },
 			{ tool: "manage_browsers", args: { action: "get", session_id: "kb1" } },
 			{ tool: "manage_browsers", args: { action: "list" } },
 			complete("failure", "The browser is gone."),
@@ -495,6 +499,7 @@ describe("browser worker", () => {
 
 		const results = await toolResults("manage_browsers");
 		expect(results.slice(1)).toEqual([
+			"update needs viewport_width and viewport_height.",
 			'Browser "kb1" is deleted and read-only.',
 			"This task has no open browsers.",
 		]);
@@ -610,8 +615,8 @@ const SCRIPT_BODIES = {
 };
 
 function scriptCall(code: string) {
-	const name = Object.entries(SCRIPT_BODIES).find(([, body]) => code.endsWith(body))?.[0];
-	const input = JSON.parse(/^const input = (.*);\n/.exec(code)?.[1] ?? "null") as Record<string, unknown>;
+	const name = Object.entries(SCRIPT_BODIES).find(([, body]) => code.includes(body))?.[0];
+	const input = JSON.parse(/const input = (.*);\n/.exec(code)?.[1] ?? "null") as Record<string, unknown>;
 	return { name, input };
 }
 
@@ -1316,7 +1321,7 @@ describe("vault autofill and screenshot masks", () => {
 		const [result] = await toolMessages("computer_action");
 		expect(result?.isError).toBe(true);
 		expect(text(result as Message)).toBe(
-			"Ran 0 of 1 computer actions.\nThe Kernel request failed: HTTP 400.",
+			"Ran 0 of 1 computer actions.\nThe Kernel request failed: HTTP 400: screenshot failed.",
 		);
 		expect(kernelSequence()).toEqual(["maskAdd", "screenshot", "maskRemove"]);
 	});
@@ -1388,7 +1393,6 @@ describe("browser images", () => {
 	it("captures an element and a page picture through the image script, masking only the screenshot", async () => {
 		kernel.onExecute((code) => {
 			const call = scriptCall(code);
-			if (call.name !== "image") return { value: { success: true }, url: "https://shop.example/" };
 			return call.input.source === "element"
 				? {
 						value: { found: true, status: 200, mediaType: "image/png", data: PNG_BASE64 },
@@ -1412,7 +1416,7 @@ describe("browser images", () => {
 		expect(results[0]).toBe("source element needs a ref from browser_snapshot or browser_find.");
 		expect(results[1]).toContain("as image/png");
 		expect(results[2]).toContain("as image/jpeg");
-		expect(kernelSequence()).toEqual(["maskAdd", "image", "maskRemove", "image"]);
+		expect(kernelSequence()).toEqual(["image", "image"]);
 		const inputs = kernel.scripts
 			.map((call) => scriptCall(call.code))
 			.filter((call) => call.name === "image");
@@ -1524,6 +1528,39 @@ describe("kernel client", () => {
 			for (const profile of ["new", "known"])
 				expect((await browsers.create({ profile, saveChanges: true, timeoutSeconds: 60 })).ok).toBe(false);
 			expect(posts).toEqual(["/profiles", "/browsers"]);
+		} finally {
+			host.restore();
+		}
+	});
+
+	it("looks a profile up once per name, again after a failed lookup, and keeps Kernel's error message", async () => {
+		const calls: string[] = [];
+		let down = true;
+		const host = fakeHost("api.onkernel.com", ({ url, method }) => {
+			calls.push(`${method} ${url.pathname}`);
+			if (url.pathname === "/profiles/owner") {
+				if (!down) return Response.json({ id: "profile-1", name: "owner" });
+				down = false;
+				return Response.json({ message: "profile store is down" }, { status: 400 });
+			}
+			return Response.json({ session_id: "kb1", profile_save_changes: false, deleted_at: null });
+		});
+		try {
+			const browsers = kernelClient({ KERNEL_API_KEY: "test" }, () => undefined);
+			const create = () => browsers.create({ profile: "owner", saveChanges: false, timeoutSeconds: 60 });
+			expect(await create()).toEqual({
+				ok: false,
+				error: "failed",
+				detail: "HTTP 400: profile store is down",
+			});
+			expect((await create()).ok).toBe(true);
+			expect((await create()).ok).toBe(true);
+			expect(calls).toEqual([
+				"GET /profiles/owner",
+				"GET /profiles/owner",
+				"POST /browsers",
+				"POST /browsers",
+			]);
 		} finally {
 			host.restore();
 		}
