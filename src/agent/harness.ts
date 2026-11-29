@@ -1,24 +1,25 @@
+import type { Context } from "@earendil-works/chord/context";
 import { createModels, type Message, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import {
-	type ConversationId,
 	createRegistry,
 	defineExtension,
 	GenerationTask,
 	hook,
 	type ModelRef,
+	type PromptInput,
 	section,
+	ToolTask,
 } from "@earendil-works/pi-durable";
 import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
 import type { Approval } from "./approvals/approvals";
 import { approvalGate } from "./approvals/gate";
-import { browserCardsExtension } from "./browser/cards";
 import { COORDINATOR_RULES, WORKER_PROMPT } from "./browser/instructions";
 import type { Db } from "./db";
 import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
-import { type MemorySection, type Mode, modeOf, SECTIONS } from "./modes";
+import { type MemorySection, modeOf, SECTIONS } from "./modes";
 import type { ReplyTask } from "./reply";
 import { routineForConversation } from "./routines/routines";
 import { toolTiming } from "./tool-timing";
@@ -74,8 +75,7 @@ export type AgentDeps = {
 	approvalOpened(approval: Approval): Promise<number | undefined>;
 	approvalClosed(approval: Approval): Promise<void>;
 	vault: Vault;
-	setupsChanged(): Promise<void>;
-	browserChanged(): Promise<void>;
+	syncUi(): Promise<void>;
 	appUrl: string;
 	mailDomain: string;
 	web: Web;
@@ -111,19 +111,11 @@ const PERSONA = [
 const WORKER_PERSONA = [WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n");
 
 export function buildRegistry(deps: AgentDeps) {
-	const modes = new Map<ConversationId, Promise<Mode>>();
-	const mode = (conversationId: ConversationId) => {
-		let found = modes.get(conversationId);
-		if (found === undefined) {
-			found = modeOf(deps.db, conversationId);
-			modes.set(conversationId, found);
-			found.catch(() => modes.delete(conversationId));
-		}
-		return found;
-	};
+	const mode = (input: PromptInput, context: Context) =>
+		modeOf(deps.db, input.read, input.conversationId, context);
 	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
-		section(key, async (input) =>
-			SECTIONS[await mode(input.conversationId)].includes(key) ? render(deps.db) : undefined,
+		section(key, async (input, context) =>
+			SECTIONS[await mode(input, context)].includes(key) ? render(deps.db) : undefined,
 		);
 
 	const registry = createRegistry();
@@ -133,8 +125,8 @@ export function buildRegistry(deps: AgentDeps) {
 			sections: [
 				section(
 					"persona",
-					async (input) =>
-						(await mode(input.conversationId)) === "browser"
+					async (input, context) =>
+						(await mode(input, context)) === "browser"
 							? WORKER_PERSONA
 							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
 					{ tag: false },
@@ -142,8 +134,8 @@ export function buildRegistry(deps: AgentDeps) {
 				modeSection("personal_info", personalInfoSection),
 				modeSection("profile", profileSection),
 				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
-				section("routine", async (input) => {
-					if ((await mode(input.conversationId)) !== "routine") return undefined;
+				section("routine", async (input, context) => {
+					if ((await mode(input, context)) !== "routine") return undefined;
 					const routine = await routineForConversation(deps.db, input.conversationId);
 					const name =
 						routine === undefined
@@ -177,7 +169,20 @@ export function buildRegistry(deps: AgentDeps) {
 	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	registry.install(toolTiming());
-	registry.install(browserCardsExtension(deps, BROWSER_STATE_TOOLS));
+	const browserStateTools = new Set(BROWSER_STATE_TOOLS);
+	registry.install(
+		defineExtension({
+			name: "browser-cards",
+			hooks: [
+				hook(ToolTask, {
+					afterTool: async (call) => {
+						if (browserStateTools.has(call.name)) await deps.syncUi();
+						return undefined;
+					},
+				}),
+			],
+		}),
+	);
 	registry.install(
 		maskExtension(
 			deps.vault.mask,

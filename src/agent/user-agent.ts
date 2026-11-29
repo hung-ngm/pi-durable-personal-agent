@@ -15,7 +15,7 @@ import {
 } from "../../shared/contracts";
 import { linkedChatId } from "../auth/telegram-link";
 import { deliveryOutcome } from "../channels/channel";
-import { type TelegramClient, telegramClient } from "../channels/telegram";
+import { telegramClient } from "../channels/telegram";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
@@ -24,7 +24,7 @@ import { sha256Hex } from "../lib/encoding";
 import { HEARTBEAT_MS, nextAlarm, WAIT_BUDGET_MS } from "./alarm";
 import { Decision } from "./approvals/gate";
 import { type ApprovalNoticeDeps, approvalClosed, approvalOpened, decide } from "./approvals/notices";
-import { type Effects, effects, settleInterruptedEffects } from "./audit";
+import { effects, settleInterruptedEffects } from "./audit";
 import { browserLiveView, stopBrowserTask } from "./browser/control";
 import { type BrowserImage, findImages } from "./browser/images";
 import { type Db, openDb } from "./db";
@@ -49,11 +49,11 @@ import {
 	type SaveWorkstreamResult,
 	saveWorkstream,
 } from "./memory/workstreams";
-import type { Mode } from "./modes";
-import { type ReplyInput, type ReplyTask, replyTask } from "./reply";
+import { type Mode, setMode } from "./modes";
+import { type ReplyInput, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
 import { failStaleRuns, listRoutines, nextDueAt, recordOutcome } from "./routines/routines";
-import { startDueRuns } from "./routines/start";
+import { type RoutineStartDeps, startDueRuns } from "./routines/start";
 import { logTiming } from "./tool-timing";
 import { Answer } from "./tools/owner";
 import {
@@ -87,18 +87,15 @@ const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	checkpointWhen: () => false,
 });
 
+type UserAgentDeps = AgentDeps & ApprovalNoticeDeps & SetupFollowUpDeps & RoutineStartDeps;
+
 export class UserAgent extends DurableObject<Env> {
 	#ownerId!: string;
 	#db!: Db;
 	#vault!: Vault;
-	#effects!: Effects;
-	#telegram!: TelegramClient;
 	#access!: ModelAccess;
 	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
-	#deps!: AgentDeps;
-	#notices!: ApprovalNoticeDeps;
-	#followUps!: SetupFollowUpDeps;
-	#reply!: ReplyTask;
+	#deps!: UserAgentDeps;
 	#harness!: Harness;
 	#main!: Conversation;
 	#hub!: WebSocketHub;
@@ -140,53 +137,58 @@ export class UserAgent extends DurableObject<Env> {
 		this.#db = await openDb(this.ctx.storage);
 		await settleInterruptedEffects(this.#db, this.now());
 		this.#vault = await Vault.open(this.#db, this.env.VAULT_MASTER_KEY);
-		this.#effects = effects(this.#db, () => this.now(), this.#vault.mask);
-		this.#telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN);
 		this.#access = this.modelAccess();
-		const appUrl = new URL(this.env.BETTER_AUTH_URL).origin;
-		this.#notices = {
-			db: this.#db,
-			now: () => this.now(),
-			effects: this.#effects,
-			telegram: this.#telegram,
-			mask: this.#vault.mask,
-			appUrl,
-			ownerChat: () => this.#ownerChat(),
-			approvalsChanged: () => this.#hub.broadcast("approvals"),
-		};
-		this.#reply = replyTask(
-			this.#telegram.channel,
-			this.#effects,
-			(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
-			this.#vault.mask,
-			{
-				find: (ids) => findImages(this.#db, ids),
-				load: async (image) => {
-					const object = await this.env.FILES.get(image.key);
-					if (object === null) return null;
-					return {
-						label: image.label,
-						mediaType: image.mediaType,
-						bytes: new Uint8Array(await object.arrayBuffer()),
-					};
-				},
-			},
-		);
+		const audit = effects(this.#db, () => this.now(), this.#vault.mask);
+		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN);
 		this.#deps = {
 			db: this.#db,
 			now: () => this.now(),
-			reply: this.#reply,
+			effects: audit,
+			telegram,
+			vault: this.#vault,
+			mask: this.#vault.mask,
+			reply: replyTask(
+				telegram.channel,
+				audit,
+				(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
+				this.#vault.mask,
+				{
+					find: (ids) => findImages(this.#db, ids),
+					load: async (image) => {
+						const object = await this.env.FILES.get(image.key);
+						if (object === null) return null;
+						return {
+							label: image.label,
+							mediaType: image.mediaType,
+							bytes: new Uint8Array(await object.arrayBuffer()),
+						};
+					},
+				},
+			),
+			ownerChat: () => this.#ownerChat(),
 			sendToOwner: (key, text) => this.#sendToOwner(key, text),
+			syncUi: () => this.#hub.sync(),
 			routinesChanged: () => {
 				this.#wakeChanged?.();
 				return this.#arm();
 			},
-			approvalOpened: (approval) => approvalOpened(this.#notices, approval),
-			approvalClosed: (approval) => approvalClosed(this.#notices, approval),
-			vault: this.#vault,
-			setupsChanged: () => this.#hub.broadcast("setups"),
-			browserChanged: () => this.#hub.broadcast("browser"),
-			appUrl,
+			approvalOpened: (approval) => approvalOpened(this.#deps, approval),
+			approvalClosed: (approval) => approvalClosed(this.#deps, approval),
+			conversation: async (id) =>
+				id === this.#main.id ? this.#main : this.#harness.conversation(id, context),
+			createConversation: (mode) =>
+				this.#harness.createConversation(
+					{
+						ownership: { kind: "ownerless" },
+						agent: this.#agent(mode),
+						init: (tx, id) => setMode(tx, id, mode),
+					},
+					context,
+				),
+			applyMode: (conversation, mode) => this.#applyMode(conversation, mode),
+			admit: (conversation, input) => this.#admit(conversation, input),
+			submitInput: (conversation, channel, input) => this.#submitInput(conversation, channel, input),
+			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
 			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 			web: exaClient(this.env),
 			google: googleClient(this.env, this.#ownerId),
@@ -223,11 +225,6 @@ export class UserAgent extends DurableObject<Env> {
 		});
 		const { model, thinkingLevel } = this.#access;
 		this.#main = await this.#harness.root(context, { agent: { model, thinkingLevel } });
-		this.#followUps = {
-			conversation: async (id) =>
-				id === this.#main.id ? this.#main : this.#harness.conversation(id, context),
-			submitInput: (conversation, channel, input) => this.#submitInput(conversation, channel, input),
-		};
 		this.#hub = webSocketHub(this.ctx, this.#db, this.#main, () => this.now());
 		await this.#applyMode(this.#main, "chat");
 		await this.#arm();
@@ -283,15 +280,7 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#arm({ beforeWork: true });
 		this.#harness.resume();
 		await failStaleRuns(this.#db, this.now());
-		await startDueRuns({
-			db: this.#db,
-			harness: this.#harness,
-			now: () => this.now(),
-			ownerChat: () => this.#ownerChat(),
-			routineAgent: () => this.#agent("routine"),
-			routineMode: (conversation) => this.#applyMode(conversation, "routine"),
-			admit: (conversation, input) => this.#admit(conversation, input),
-		});
+		await startDueRuns(this.#deps);
 		await this.#arm();
 	}
 
@@ -306,11 +295,11 @@ export class UserAgent extends DurableObject<Env> {
 	async #sendToOwner(key: string, text: string): Promise<SendOutcome> {
 		const chatId = await this.#ownerChat();
 		if (chatId === null) return { kind: "not_sent", reason: "telegram_not_linked" };
-		const telegram = this.#telegram.channel;
+		const telegram = this.#deps.telegram.channel;
 		const chunks = telegram.chunk(this.#vault.mask(text));
 		for (const [index, chunk] of chunks.entries()) {
 			const part = chunks.length === 1 ? "" : `part ${index + 1} of ${chunks.length}: `;
-			const effect = await this.#effects.run(
+			const effect = await this.#deps.effects.run(
 				{
 					key: index === 0 ? key : `${key}:${index}`,
 					action: "telegram_send",
@@ -341,7 +330,7 @@ export class UserAgent extends DurableObject<Env> {
 			if (admitted.seen.includes(input.requestId)) return;
 			admitted.seen.push(input.requestId);
 			admitted.seen.splice(0, admitted.seen.length - ADMITTED_LIMIT);
-			await tx.createTask(this.#reply, input, { ownership: { kind: "conversation" }, background: true });
+			await tx.createTask(this.#deps.reply, input, { ownership: { kind: "conversation" }, background: true });
 		}, context);
 	}
 
@@ -382,7 +371,7 @@ export class UserAgent extends DurableObject<Env> {
 			return inbound.kind === "decision" ? "Only the owner can decide." : undefined;
 		await this.#arm({ beforeWork: true });
 		if (inbound.kind === "decision")
-			return decide(this.#notices, inbound, (approval) =>
+			return decide(this.#deps, inbound, (approval) =>
 				this.#harness.signal(approval.taskId, Decision, approval.hash, { allow: inbound.allow }, context),
 			);
 		await this.#message(inbound);
@@ -472,8 +461,8 @@ export class UserAgent extends DurableObject<Env> {
 		const added = await this.#vault.add(input, crypto.randomUUID(), this.now());
 		if (!added.ok) return added;
 		if (added.setup !== undefined) {
-			await setupSaved(this.#followUps, added.setup, added.item);
-			await this.#hub.broadcast("setups");
+			await setupSaved(this.#deps, added.setup, added.item);
+			await this.#hub.sync();
 		}
 		return { ok: true, item: added.item, created: added.created };
 	}
@@ -486,8 +475,8 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#arm({ beforeWork: true });
 		const dismissed = await dismissSetup(this.#db, id, this.now());
 		if (dismissed === undefined) return false;
-		await setupDismissed(this.#followUps, dismissed);
-		await this.#hub.broadcast("setups");
+		await setupDismissed(this.#deps, dismissed);
+		await this.#hub.sync();
 		return true;
 	}
 

@@ -125,7 +125,7 @@ export async function chatSocket() {
 	socket.addEventListener("message", (event) => {
 		raw.push(event.data as string);
 		const frame = JSON.parse(event.data as string) as ServerFrame;
-		if (frame.type === "browser") cards.push(frame.cards);
+		if (frame.type === "state") cards.push(frame.cards);
 	});
 	socket.accept();
 	sockets.push(socket);

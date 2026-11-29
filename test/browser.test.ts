@@ -1,8 +1,10 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
+import { WORKER_PROMPT } from "../src/agent/browser/instructions";
 import { findInSnapshot, subtree } from "../src/agent/browser/snapshot";
 import { runBrowserTools } from "../src/agent/tools/run-browser";
+import { UNTRUSTED_RULE } from "../src/agent/tools/untrusted";
 import { kernelClient } from "../src/integrations/kernel";
 import {
 	ASSIGNMENT,
@@ -53,7 +55,9 @@ describe("browser worker", () => {
 
 		const requests = await modelRequests(session.userId);
 		const coordinator = modelView(requests.find((request) => !isWorker(request)) ?? []).tools;
-		const worker = modelView(requests.find(isWorker) ?? []).tools;
+		const workerView = modelView(requests.find(isWorker) ?? []);
+		const worker = workerView.tools;
+		expect(workerView.sections.persona).toBe([WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n"));
 		expect(coordinator).toContain("run_browser");
 		expect(coordinator).not.toEqual(expect.arrayContaining(["manage_browsers"]));
 		for (const tool of WORKER_TOOLS.filter((name) => name !== "vault_list"))
@@ -433,7 +437,7 @@ describe("browser worker", () => {
 				db,
 				now: Date.now,
 				browsers: kernelClient({ KERNEL_API_KEY: "test" }, () => undefined),
-				browserChanged: async () => {},
+				syncUi: async () => {},
 				approvalClosed: async (approval) => {
 					closed.push(approval.status);
 				},

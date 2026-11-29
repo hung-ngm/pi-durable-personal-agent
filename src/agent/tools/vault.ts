@@ -18,7 +18,7 @@ const SetupParameters = obj({
 	}),
 });
 
-export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setupsChanged" | "appUrl">) {
+export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "syncUi" | "appUrl">) {
 	return [
 		appTool({
 			name: "vault_list",
@@ -72,7 +72,7 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 				);
 				if (setup === "exists")
 					return text(`${handleOf(args.name)} already exists. Use it, or pick another name.`, true);
-				await deps.setupsChanged();
+				await deps.syncUi();
 				const fields = `${setup.kind} ${handleOf(setup.name)}, "${setup.label}", for ${setup.origin}`;
 				if (channel === "web")
 					return text(

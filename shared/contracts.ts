@@ -69,9 +69,7 @@ export type ClientFrame =
 export type ServerFrame =
 	| { type: "view"; view: ConversationView }
 	| { type: "ops"; ops: readonly Op[] }
-	| { type: "approvals"; approvals: ApprovalCard[] }
-	| { type: "setups"; setups: VaultSetup[] }
-	| { type: "browser"; cards: BrowserCard[] };
+	| { type: "state"; approvals: ApprovalCard[]; setups: VaultSetup[]; cards: BrowserCard[] };
 
 export type EntryPage = { entries: EntryRecord[]; more: boolean };
 

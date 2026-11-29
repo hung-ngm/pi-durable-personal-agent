@@ -8,7 +8,7 @@ import { type BrowserTask, completeTask, getTask } from "./tasks";
 const LIVE_VIEW_SECONDS = 600;
 export const STOPPED = "The owner stopped this task.";
 
-type ControlDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "approvalClosed" | "browserChanged">;
+type ControlDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "approvalClosed" | "syncUi">;
 
 type Pi = {
 	getTask(id: TaskId, context: Context): Promise<{ conversationId?: ConversationId } | undefined>;
@@ -38,7 +38,7 @@ export async function cancelBrowserTask(deps: ControlDeps, pi: Pi, task: Browser
 	await worker?.abort(context);
 	await closeTaskBrowsers(deps, task.id);
 	await Promise.allSettled(closed.map((approval) => deps.approvalClosed(approval)));
-	await deps.browserChanged();
+	await deps.syncUi();
 }
 
 export async function stopBrowserTask(deps: ControlDeps, pi: Pi, taskId: string, context: Context) {
@@ -49,12 +49,12 @@ export async function stopBrowserTask(deps: ControlDeps, pi: Pi, taskId: string,
 		return true;
 	}
 	await closeTaskBrowsers(deps, taskId);
-	await deps.browserChanged();
+	await deps.syncUi();
 	return true;
 }
 
 export async function browserLiveView(
-	deps: Pick<AgentDeps, "db" | "now" | "browsers" | "browserChanged">,
+	deps: Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi">,
 	taskId: string,
 ): Promise<{ url: string } | { error: string }> {
 	const [session] = await openSessions(deps.db, taskId);
@@ -63,7 +63,7 @@ export async function browserLiveView(
 	if (minted.ok) return { url: minted.value };
 	if (minted.error === "not_found") {
 		await closeSession(deps.db, session.id, deps.now());
-		await deps.browserChanged();
+		await deps.syncUi();
 		return { error: "This browser has closed." };
 	}
 	return { error: "Kernel did not open a live view. Try again." };

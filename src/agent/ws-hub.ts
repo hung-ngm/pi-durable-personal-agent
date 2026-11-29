@@ -10,16 +10,15 @@ import { pendingSetups } from "./vault/setups";
 
 const context = BACKGROUND_CONTEXT;
 
-const FRAMES = {
-	approvals: async (db: Db, now: number) => {
-		const open = (await pendingApprovals(db)).filter((approval) => approval.expiresAt > now);
-		return serverFrame({ type: "approvals", approvals: open.map(card) });
-	},
-	setups: async (db: Db) => serverFrame({ type: "setups", setups: await pendingSetups(db, "web") }),
-	browser: async (db: Db) => serverFrame({ type: "browser", cards: await browserCards(db) }),
-} satisfies Record<string, (db: Db, now: number) => Promise<string>>;
-
-export type Frame = keyof typeof FRAMES;
+async function stateFrame(db: Db, now: number): Promise<string> {
+	const [approvals, setups, cards] = await Promise.all([
+		pendingApprovals(db),
+		pendingSetups(db, "web"),
+		browserCards(db),
+	]);
+	const open = approvals.filter((approval) => approval.expiresAt > now).map(card);
+	return serverFrame({ type: "state", approvals: open, setups, cards });
+}
 
 function sendView(socket: WebSocket, frame: string, view: ConversationView): void {
 	socket.send(frame);
@@ -34,8 +33,7 @@ function savedCursor(socket: WebSocket): ConversationWindow {
 
 export function webSocketHub(ctx: DurableObjectState, db: Db, main: Conversation, now: () => number) {
 	const watches = new Map<WebSocket, WatchHandle<ConversationView>>();
-	let lastBrowserFrame: string | undefined;
-	const build = (frame: Frame) => FRAMES[frame](db, now());
+	let lastStateFrame: string | undefined;
 
 	const unwatch = async (socket: WebSocket): Promise<void> => {
 		const watch = watches.get(socket);
@@ -56,9 +54,10 @@ export function webSocketHub(ctx: DurableObjectState, db: Db, main: Conversation
 			if (socket.readyState === WebSocket.OPEN) socket.close(1011, "Lost session watch");
 		});
 		try {
-			const frames = await Promise.all([build("approvals"), build("setups"), build("browser")]);
+			const state = await stateFrame(db, now());
 			sendView(socket, serverFrame({ type: "view", view: watch.value }), watch.value);
-			for (const frame of frames) socket.send(frame);
+			socket.send(state);
+			lastStateFrame = undefined;
 		} catch {
 			await unwatch(socket);
 			return;
@@ -73,16 +72,14 @@ export function webSocketHub(ctx: DurableObjectState, db: Db, main: Conversation
 		});
 	};
 
-	const broadcast = async (kind: Frame): Promise<void> => {
+	const sync = async (): Promise<void> => {
 		if (ctx.getWebSockets().length === 0) {
-			if (kind === "browser") lastBrowserFrame = undefined;
+			lastStateFrame = undefined;
 			return;
 		}
-		const frame = await build(kind);
-		if (kind === "browser") {
-			if (frame === lastBrowserFrame) return;
-			lastBrowserFrame = frame;
-		}
+		const frame = await stateFrame(db, now());
+		if (frame === lastStateFrame) return;
+		lastStateFrame = frame;
 		for (const socket of ctx.getWebSockets()) {
 			try {
 				socket.send(frame);
@@ -92,7 +89,7 @@ export function webSocketHub(ctx: DurableObjectState, db: Db, main: Conversation
 		}
 	};
 
-	return { accept, unwatch, broadcast };
+	return { accept, unwatch, sync };
 }
 
 export type WebSocketHub = ReturnType<typeof webSocketHub>;

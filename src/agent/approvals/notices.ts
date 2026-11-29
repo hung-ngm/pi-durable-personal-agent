@@ -26,7 +26,7 @@ export type ApprovalNoticeDeps = {
 	mask(text: string): string;
 	appUrl: string;
 	ownerChat(): Promise<string | null>;
-	approvalsChanged(): Promise<void>;
+	syncUi(): Promise<void>;
 };
 
 function approvalText(approval: Approval): string {
@@ -83,19 +83,19 @@ export async function approvalOpened(
 		const retryAt =
 			sent.ran && sent.value.kind === "retry" ? deps.now() + sent.value.afterSeconds * 1000 : undefined;
 		if (retryAt !== undefined && tries.length < MAX_RETRIES && retryAt < approval.expiresAt) {
-			await deps.approvalsChanged();
+			await deps.syncUi();
 			return retryAt;
 		}
 		if (sent.ran && sent.value.kind === "sent" && sent.value.messageId !== null)
 			telegram = { chat: chatId, message: sent.value.messageId };
 	}
 	await markNotified(deps.db, approval.id, telegram);
-	await deps.approvalsChanged();
+	await deps.syncUi();
 	return undefined;
 }
 
 export async function approvalClosed(deps: ApprovalNoticeDeps, approval: Approval): Promise<void> {
-	await deps.approvalsChanged();
+	await deps.syncUi();
 	const { telegramChat, telegramMessage } = approval;
 	if (telegramChat === null || telegramMessage === null) return;
 	await deps.effects.run(

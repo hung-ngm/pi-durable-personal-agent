@@ -54,13 +54,11 @@ export function createChatMirror(load: EntryLoader) {
 			];
 		},
 		receive(frame: ServerFrame): Partial<Mirrored> | undefined {
-			if (frame.type === "approvals") {
+			if (frame.type === "state") {
 				const pending = new Set(frame.approvals.map((approval) => approval.id));
 				for (const approvalId of decisions.keys()) if (!pending.has(approvalId)) decisions.delete(approvalId);
-				return { approvals: frame.approvals };
+				return { approvals: frame.approvals, setups: frame.setups, cards: frame.cards };
 			}
-			if (frame.type === "setups") return { setups: frame.setups };
-			if (frame.type === "browser") return { cards: frame.cards };
 			if (frame.type === "ops" && latest === undefined) return undefined;
 			latest = frame.type === "view" ? frame.view : applyImmutable(latest, frame.ops);
 			const view = transcript.merge(latest);

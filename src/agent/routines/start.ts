@@ -1,7 +1,6 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { AgentChange, Conversation, Harness } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { Db } from "../db";
-import { setMode } from "../modes";
+import type { Mode } from "../modes";
 import type { ReplyInput } from "../reply";
 import {
 	claimRunsToStart,
@@ -11,15 +10,13 @@ import {
 	runRequestId,
 } from "./routines";
 
-const context = BACKGROUND_CONTEXT;
-
 export type RoutineStartDeps = {
 	db: Db;
-	harness: Harness;
 	now(): number;
 	ownerChat(): Promise<string | null>;
-	routineAgent(): AgentChange;
-	routineMode(conversation: Conversation): Promise<void>;
+	conversation(id: ConversationId): Promise<Conversation | undefined>;
+	createConversation(mode: Mode): Promise<Conversation>;
+	applyMode(conversation: Conversation, mode: Mode): Promise<void>;
 	admit(conversation: Conversation, input: ReplyInput): Promise<void>;
 };
 
@@ -30,22 +27,16 @@ async function routineConversation(
 	const routine = await conversationOf(deps.db, routineId);
 	if (routine === undefined) return undefined;
 	const existing =
-		routine.conversationId === null
-			? undefined
-			: await deps.harness.conversation(routine.conversationId, context);
+		routine.conversationId === null ? undefined : await deps.conversation(routine.conversationId);
 	if (existing !== undefined) {
-		await deps.routineMode(existing);
+		await deps.applyMode(existing, "routine");
 		return existing;
 	}
-	const created = await deps.harness.createConversation(
-		{ ownership: { kind: "ownerless" }, agent: deps.routineAgent() },
-		context,
-	);
-	await setMode(deps.db, created.id, "routine");
+	const created = await deps.createConversation("routine");
 	const kept = await keepFirstConversation(deps.db, routineId, created.id);
 	if (kept === undefined) return undefined;
 	if (kept === created.id) return created;
-	return (await deps.harness.conversation(kept, context)) ?? created;
+	return (await deps.conversation(kept)) ?? created;
 }
 
 export async function startDueRuns(deps: RoutineStartDeps): Promise<void> {

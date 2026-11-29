@@ -1,9 +1,9 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Memory } from "../shared/contracts";
 import { openDb } from "../src/agent/db";
-import { modeOf } from "../src/agent/modes";
 
 import {
 	fakeTelegram,
@@ -162,13 +162,17 @@ describe("conversation modes", () => {
 			"run_browser",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual(["persona", "personal_info", "profile", "routine"]);
+		const legacyRows = await runInDurableObject(owner(), (_instance, state) =>
+			state.storage.sql.exec("SELECT * FROM conversation_modes").toArray(),
+		);
+		expect(legacyRows).toEqual([]);
 		const request = await runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
 		expect(request).toContain("Tool profile_save is not available");
 		expect(await profile()).toEqual(["Drinks tea."]);
 	});
 
 	it("backfills the mode of routine and browser conversations made before the table", async () => {
-		const modes = await runInDurableObject(
+		const rows = await runInDurableObject(
 			env.USER_AGENT.getByName("mode-backfill"),
 			async (_instance, state) => {
 				const sql = state.storage.sql;
@@ -183,10 +187,31 @@ describe("conversation modes", () => {
 					"INSERT INTO browser_tasks (id, conversation_id, title, status, started_at) VALUES ('b', 42, 't', 'running', 0)",
 				);
 				const db = await openDb(state.storage);
-				return [await modeOf(db, 41 as never), await modeOf(db, 42 as never), await modeOf(db, 43 as never)];
+				return db.all("SELECT conversation_id AS id, mode FROM conversation_modes ORDER BY conversation_id");
 			},
 		);
-		expect(modes).toEqual(["routine", "browser", "chat"]);
+		expect(rows).toEqual([
+			{ id: 41, mode: "routine" },
+			{ id: 42, mode: "browser" },
+		]);
+	});
+
+	it("falls back to the conversation_modes row of a conversation made before the mode doc", async () => {
+		const name = "mode-fallback";
+		const agent = env.USER_AGENT.getByName(name);
+		await runInDurableObject(agent, (instance: UserAgent, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO conversation_modes (conversation_id, mode) VALUES (?, 'routine')",
+				ROOT_CONVERSATION_ID,
+			);
+			instance.script(["hi"]);
+		});
+		await agent.receive(name, { id: "web:fallback-1", channel: "web", kind: "message", text: "hello" });
+		await vi.waitFor(
+			async () =>
+				expect(Object.keys((await lastModelView(name)).sections).sort()).toEqual(["persona", "routine"]),
+			{ timeout: 4_000, interval: 100 },
+		);
 	});
 
 	it("keeps a run in routine mode after its routine is deleted mid-run", async () => {

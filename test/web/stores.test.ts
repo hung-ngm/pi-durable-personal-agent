@@ -108,8 +108,10 @@ describe("chat store", () => {
 		unsubscribe();
 		socket.open();
 		socket.frame({
-			type: "approvals",
+			type: "state",
 			approvals: [{ id: "a1", tool: "send_email", arguments: "{}", expiresAt: 0 }],
+			setups: [],
+			cards: [],
 		});
 		expect(chat.get()).toMatchObject({ status: "connecting", approvals: [] });
 	});
@@ -154,14 +156,14 @@ describe("chat store", () => {
 		}
 	});
 
-	it("replays a sent decision after a drop until an approvals frame no longer lists it", () => {
+	it("replays a sent decision after a drop until a state frame no longer lists it", () => {
 		vi.useFakeTimers();
 		const { socket, unsubscribe } = connectChat();
 		const card = { id: "a1", tool: "send_email", arguments: "{}", expiresAt: 0 };
 		const decided = (each: FakeSocket) => each.sent.map((frame) => JSON.parse(frame));
 		try {
 			socket.open();
-			socket.frame({ type: "approvals", approvals: [card] });
+			socket.frame({ type: "state", approvals: [card], setups: [], cards: [] });
 			chat.decide("a1", true);
 			expect(decided(socket)).toEqual([{ type: "decide", approvalId: "a1", allow: true }]);
 			socket.onclose?.({ code: 1006 });
@@ -170,8 +172,8 @@ describe("chat store", () => {
 			if (second === undefined || second === socket) throw new Error("The chat store did not reconnect");
 			second.open();
 			expect(decided(second)).toEqual([{ type: "decide", approvalId: "a1", allow: true }]);
-			second.frame({ type: "approvals", approvals: [card] });
-			second.frame({ type: "approvals", approvals: [] });
+			second.frame({ type: "state", approvals: [card], setups: [], cards: [] });
+			second.frame({ type: "state", approvals: [], setups: [], cards: [] });
 			second.onclose?.({ code: 1006 });
 			vi.runOnlyPendingTimers();
 			const third = FakeSocket.all.at(-1);
@@ -261,14 +263,18 @@ describe("chat mirror", () => {
 		await expect(mirror.loadEarlier()).resolves.toBeUndefined();
 	});
 
-	it("replays a decision, the last tap winning, until an approvals frame drops it", () => {
+	it("replays a decision, the last tap winning, until a state frame drops it", () => {
 		const mirror = createChatMirror(async () => ({ items: [] }));
 		const card = { id: "a1", tool: "send_email", arguments: "{}", expiresAt: 0 };
 		mirror.queueDecision("a1", true);
 		expect(mirror.queueDecision("a1", false)).toEqual({ type: "decide", approvalId: "a1", allow: false });
-		mirror.receive(wire({ type: "approvals", approvals: [card] }));
+		mirror.receive(wire({ type: "state", approvals: [card], setups: [], cards: [] }));
 		expect(mirror.pendingFrames()).toEqual([{ type: "decide", approvalId: "a1", allow: false }]);
-		expect(mirror.receive(wire({ type: "approvals", approvals: [] }))).toEqual({ approvals: [] });
+		expect(mirror.receive(wire({ type: "state", approvals: [], setups: [], cards: [] }))).toEqual({
+			approvals: [],
+			setups: [],
+			cards: [],
+		});
 		expect(mirror.pendingFrames()).toEqual([]);
 	});
 });

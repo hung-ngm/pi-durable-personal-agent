@@ -14,10 +14,7 @@ import { setMode } from "../modes";
 import { appTool } from "./manifest";
 import { text } from "./result";
 
-export type RunBrowserDeps = Pick<
-	AgentDeps,
-	"db" | "now" | "browsers" | "browserChanged" | "approvalClosed"
-> & {
+export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi" | "approvalClosed"> & {
 	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 	workerTools(): ToolRegistration[];
 };
@@ -81,7 +78,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					const done = await getTask(deps.db, id);
 					if (done === undefined) return text(`Browser task ${id} is missing.`, true);
 					if (done.status !== "failure" || unanswered) await closeTaskBrowsers(deps, id);
-					await deps.browserChanged();
+					await deps.syncUi();
 					const status = done.status === "success" ? "success" : "failure";
 					const images = (await findImages(deps.db, done.images)).map(imageReference);
 					return text(
@@ -112,11 +109,11 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 						existing?.conversationId ??
 						(await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
 					await configure(tx, conversation, { model, thinkingLevel, tools: deps.workerTools() });
+					await setMode(tx, conversation, "browser");
 					return conversation;
 				}, context);
-				await setMode(deps.db, conversationId, "browser");
 				await startAssignment(deps.db, { id, conversationId, title }, deps.now());
-				await deps.browserChanged();
+				await deps.syncUi();
 				const worker = await api.conversation(conversationId, context);
 				if (worker === undefined) return text("The browser worker's conversation is missing.", true);
 				await worker.submit(

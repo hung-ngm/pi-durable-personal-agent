@@ -21,6 +21,7 @@ const waitBudget = (ms: number) =>
 class Tab {
 	view: ConversationView | undefined;
 	approvals: ApprovalCard[] = [];
+	readonly frames: ServerFrame[] = [];
 	first: ServerFrame | undefined;
 	readonly #changed = new Set<() => void>();
 	readonly socket: WebSocket;
@@ -30,8 +31,8 @@ class Tab {
 		socket.addEventListener("message", (event) => {
 			const frame = JSON.parse(event.data as string) as ServerFrame;
 			this.first ??= frame;
-			if (frame.type === "approvals") this.approvals = frame.approvals;
-			else if (frame.type === "setups" || frame.type === "browser") return;
+			this.frames.push(frame);
+			if (frame.type === "state") this.approvals = frame.approvals;
 			else this.view = frame.type === "view" ? frame.view : applyImmutable(this.view, frame.ops);
 			for (const notify of this.#changed) notify();
 		});
@@ -241,6 +242,35 @@ describe("web chat", () => {
 		const view = await tab.until((view) => texts(view).includes("Now I see you."));
 		expect(tab.approvals).toEqual([]);
 		expect(texts(view).slice(-3)).toEqual(["Echoed it.", "are you there?", "Now I see you."]);
+		tab.close();
+	});
+
+	it("follows the view with one state frame, sends each change as a whole frame, and never repeats an unchanged one", async () => {
+		await script([{ tool: "dev_risky_echo", args: { text: "state" } }, "Denied, fine."]);
+		const tab = await Tab.open();
+		const states = () => tab.frames.flatMap((frame) => (frame.type === "state" ? [frame] : []));
+		await tab.until(() => states().length === 1);
+		expect(tab.frames.map((frame) => frame.type)).toEqual(["view", "state"]);
+		expect(states()[0]).toEqual({ type: "state", approvals: [], setups: [], cards: [] });
+
+		tab.send("state-1", "echo state");
+		await tab.until(() => tab.approvals.length === 1);
+		expect(states().at(-1)).toMatchObject({ approvals: [{ tool: "dev_risky_echo" }], setups: [], cards: [] });
+		tab.decide(tab.approvals[0]?.id ?? "", false);
+		await tab.until((view) => texts(view).includes("Denied, fine."));
+		expect(tab.approvals).toEqual([]);
+
+		const before = states().length;
+		await runInDurableObject(owner(), async (instance: UserAgent, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO browser_tasks (id, conversation_id, title, status, started_at) VALUES ('b-done', 99, 'Done', 'success', 0)",
+			);
+			await instance.stopBrowserTask("b-done");
+			await instance.stopBrowserTask("b-done");
+		});
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(states()).toHaveLength(before);
+		expect(states().at(-1)).toEqual({ type: "state", approvals: [], setups: [], cards: [] });
 		tab.close();
 	});
 });
