@@ -12,7 +12,7 @@
 		"test": "vitest run",
 		"check": "bun run check:static && bun run test && bun scripts/checked-tree.ts record",
 		"check:static": "bun run typecheck && bun run lint && bun run guard && bun run build",
-		"guard": "bun scripts/guard.ts && bun .claude/skills/verify-routine-lifecycle/sync.ts && bun test ./.claude/hooks",
+		"guard": "bun scripts/guard.ts && { [ ! -f .claude/skills/verify-routine-lifecycle/sync.ts ] || bun .claude/skills/verify-routine-lifecycle/sync.ts; } && bun test ./.claude/hooks",
 		"prepare": "git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {

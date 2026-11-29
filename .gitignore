@@ -6,3 +6,6 @@ node_modules/
 .env*
 dist/
 .DS_Store
+
+# Verification skills stay on the owner's machine
+.claude/skills/verify-*/
