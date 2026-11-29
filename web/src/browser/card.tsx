@@ -6,7 +6,6 @@ import { cn } from "@web/lib/utils";
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 import type { BrowserCard } from "../../../shared/contracts";
-import { chat } from "../chat/store";
 import { sendAction } from "../lib/http";
 import { clock, useStore } from "../lib/store";
 import { ErrorAlert } from "../shell/page";
@@ -15,7 +14,7 @@ import type { Viewer } from "./viewer";
 
 type Shown = Exclude<Viewer, { kind: "closed" }>;
 
-export function BrowserCardView({ card }: { card: BrowserCard }) {
+export function BrowserCardView({ card, onDone }: { card: BrowserCard; onDone: () => void }) {
 	const current = useStore(viewer);
 	const shown = current.kind !== "closed" && current.taskId === card.id ? current : undefined;
 	const [stopError, setStopError] = useState<string>();
@@ -46,7 +45,7 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 							variant="outline"
 							onClick={() => {
 								setMode("watch");
-								chat.sendText("I'm done in the browser.");
+								onDone();
 							}}
 						>
 							Done
@@ -113,6 +112,7 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 					) : (
 						<div
 							ref={attachShell}
+							data-browser-full={shown.full || undefined}
 							className={cn(
 								"flex flex-col gap-3",
 								shown.full && "fixed inset-0 z-50 bg-background px-4 pt-3 pb-4",

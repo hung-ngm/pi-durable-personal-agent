@@ -63,7 +63,7 @@ describe("chat cards", () => {
 			state: "working" as const,
 			browser: true,
 		};
-		const working = renderToStaticMarkup(createElement(BrowserCardView, { card }));
+		const working = renderToStaticMarkup(createElement(BrowserCardView, { card, onDone }));
 		expect(working).toContain('aria-label="Browser task Open example.com"');
 		expect(working).toMatch(/data-slot="trace-line" data-status="running"/);
 		expect(text(working)).toMatch(/\|Working on example\.com · \d+:\d\d\|/);
@@ -71,7 +71,7 @@ describe("chat cards", () => {
 		expect(working.match(/data-slot="button-group"/g)).toHaveLength(4);
 
 		const waiting = renderToStaticMarkup(
-			createElement(BrowserCardView, { card: { ...card, state: "waiting" as const } }),
+			createElement(BrowserCardView, { card: { ...card, state: "waiting" as const }, onDone }),
 		);
 		expect(waiting).toMatch(/data-slot="trace-line" data-status="pending"/);
 		expect(text(waiting)).toContain("|Waiting for you|");
@@ -80,6 +80,7 @@ describe("chat cards", () => {
 	it("disables Take over and Watch until the task's browser opens", () => {
 		const html = renderToStaticMarkup(
 			createElement(BrowserCardView, {
+				onDone,
 				card: {
 					id: "t1",
 					title: "Plan",
@@ -113,8 +114,8 @@ describe("chat cards", () => {
 		viewer.set({ kind: "lost", why: "Gone", taskId: "t1", mode: "watch", full: true });
 		try {
 			const html = thread();
-			expect(html).toMatch(/data-slot="message-scroller-viewport"[^>]*data-browser-full="true"/);
-			expect(html).toContain("fixed inset-0 z-50");
+			expect(html).toMatch(/data-slot="message-scroller-viewport"[^>]*has-data-browser-full:contain-none/);
+			expect(html).toMatch(/data-browser-full="true"[^>]*fixed inset-0 z-50/);
 			expect(text(html)).toContain("|Exit full screen|");
 		} finally {
 			viewer.set({ kind: "closed" });
@@ -122,6 +123,7 @@ describe("chat cards", () => {
 	});
 });
 
+const onDone = () => undefined;
 const URL_A = "https://prod-iad-1.kernel.sh:8443/view?token=t";
 const run = (...events: ViewerEvent[]): Viewer =>
 	events.reduce<Viewer>((viewer, event) => reduce(viewer, event), { kind: "closed" });
@@ -145,7 +147,13 @@ describe("viewer", () => {
 		});
 		expect(
 			run({ type: "open", taskId: "a", mode: "watch", seq: 1 }, { type: "minted", seq: 1, url: URL_A }),
-		).toMatchObject({ kind: "live", src: `${URL_A}&readOnly=true`, playing: false, toggles: false });
+		).toMatchObject({
+			kind: "live",
+			origin: "https://prod-iad-1.kernel.sh:8443",
+			src: `${URL_A}&readOnly=true`,
+			playing: false,
+			toggles: false,
+		});
 		expect(
 			run(
 				{ type: "open", taskId: "a", mode: "watch", seq: 1 },
@@ -230,6 +238,13 @@ describe("nextOpen", () => {
 		expect(
 			nextOpen([card("a", "working")], [card("a", "working"), card("b", "working")], watching("a")),
 		).toEqual({ taskId: "b" });
+	});
+
+	it("pops only a waiting card on the first frame after load", () => {
+		expect(nextOpen(undefined, [card("a", "working"), card("b", "waiting")], undefined)).toEqual({
+			taskId: "b",
+		});
+		expect(nextOpen(undefined, [card("a", "working"), card("b", "waiting", false)], undefined)).toBe("keep");
 	});
 
 	it("closes a view whose browser closed, and never takes the view from the owner in control", () => {

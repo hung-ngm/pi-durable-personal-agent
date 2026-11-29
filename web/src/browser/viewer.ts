@@ -5,7 +5,7 @@ type Shown = { taskId: string; mode: Mode; full: boolean };
 export type Viewer =
 	| { kind: "closed" }
 	| ({ kind: "minting"; seq: number } & Shown)
-	| ({ kind: "live"; url: string; src: string; playing: boolean; toggles: boolean } & Shown)
+	| ({ kind: "live"; url: string; origin: string; src: string; playing: boolean; toggles: boolean } & Shown)
 	| ({ kind: "lost"; why: string } & Shown);
 
 export type KernelEvent = { type: string; capabilities: string[] };
@@ -39,6 +39,7 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 				...viewer,
 				kind: "live",
 				url: event.url,
+				origin: new URL(event.url).origin,
 				src: viewUrl(event.url, viewer.mode),
 				playing: false,
 				toggles: false,
@@ -71,16 +72,17 @@ export function reduce(viewer: Viewer, event: ViewerEvent): Viewer {
 }
 
 export function nextOpen(
-	before: BrowserCard[],
+	before: BrowserCard[] | undefined,
 	after: BrowserCard[],
 	open: { taskId: string; mode: Mode } | undefined,
 ): { taskId: string } | "close" | "keep" {
 	const openHasBrowser = after.some((card) => card.id === open?.taskId && card.browser);
 	if (open?.mode === "control" && openHasBrowser) return "keep";
-	const known = new Map(before.map((card) => [card.id, card]));
+	const known = before && new Map(before.map((card) => [card.id, card]));
 	const popped = after.findLast((card) => {
-		const was = known.get(card.id);
 		if (!card.browser) return false;
+		if (known === undefined) return card.state === "waiting";
+		const was = known.get(card.id);
 		return !was?.browser || (was.state === "working" && card.state === "waiting");
 	});
 	if (popped !== undefined && popped.id !== open?.taskId) return { taskId: popped.id };

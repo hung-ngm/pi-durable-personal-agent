@@ -78,7 +78,7 @@ const state = store<ChatState>(initial, (self) => {
 			if (message.type === "approvals") patch({ approvals: message.approvals });
 			else if (message.type === "setups") patch({ setups: message.setups });
 			else if (message.type === "browser") {
-				const before = self.get().cards ?? message.cards.filter((card) => card.state !== "waiting");
+				const before = self.get().cards;
 				patch({ cards: message.cards });
 				syncCards(before, message.cards);
 			} else if (message.type === "view" || latest !== undefined) {

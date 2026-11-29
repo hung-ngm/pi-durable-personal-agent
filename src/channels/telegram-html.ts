@@ -117,8 +117,8 @@ function tooBig(source: string, limit: number): string[] {
 		const measure = (body: string) => block({ ...only, text: body }, 0).length;
 		return pack(only.text.split("\n"), "\n", wrap, measure, limit);
 	}
-	const literal = (body: string) => body.replace(/[!-/:-@[-`{-~]/g, "\\$&");
-	return pack(telegramPlain(source).split("\n"), "\n", literal, (body) => size(literal(body)), limit);
+	const literal = (body: string) => body.replace(/^[ \t]+/gm, "").replace(/[!-/:-@[-`{-~]/g, "\\$&");
+	return pack(telegramPlain(source).split("\n"), "\n", literal, (body) => escapeHtml(body).length, limit);
 }
 
 function pack(

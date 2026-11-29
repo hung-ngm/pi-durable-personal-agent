@@ -26,8 +26,6 @@ import { WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
-import { viewer } from "../browser/live-view";
-import { useStore } from "../lib/store";
 import { ErrorAlert } from "../shell/page";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
@@ -36,6 +34,7 @@ import { type Edge, edgeOf, liveOf, type Row, rowsOf, turnsOf } from "./rows";
 import { chat, type Outgoing } from "./store";
 
 const BAND_PX = 600;
+const doneInBrowser = () => chat.sendText("I'm done in the browser.");
 const VIEWPORT = "[data-slot=message-scroller-viewport]";
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -84,8 +83,6 @@ export function Thread({
 	approvals: ApprovalCard[];
 	setups: VaultSetup[];
 }) {
-	const shown = useStore(viewer);
-	const browserFull = shown.kind !== "closed" && shown.full;
 	const items = view?.items;
 	const rows = useMemo(() => (items === undefined ? [] : rowsOf(items)), [items]);
 	const { running, thinking, tools, streaming, failure } = liveOf(view?.docs["pi.live"]);
@@ -105,8 +102,7 @@ export function Thread({
 			<MessageScroller className="min-h-0 flex-1">
 				<MessageScrollerViewport
 					preserveScrollOnPrepend
-					data-browser-full={browserFull || undefined}
-					className="data-browser-full:contain-none data-browser-full:mask-none"
+					className="has-data-browser-full:contain-none has-data-browser-full:mask-none"
 				>
 					{view !== undefined && !empty && <EdgeRow edge={edgeOf(view.items)} />}
 					<MessageScrollerContent className="py-4">
@@ -151,7 +147,7 @@ export function Thread({
 						)}
 						{cards?.map((card) => (
 							<Item key={card.id}>
-								<BrowserCardView card={card} />
+								<BrowserCardView card={card} onDone={doneInBrowser} />
 							</Item>
 						))}
 						{approvals.map((approval) => (

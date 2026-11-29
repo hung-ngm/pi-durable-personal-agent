@@ -26,10 +26,10 @@ export async function openViewer(taskId: string, mode: Mode): Promise<void> {
 export function setMode(mode: Mode): void {
 	const current = viewer.get();
 	dispatch({ type: "mode", mode });
-	if (current.kind === "live" && current.toggles)
+	if (current.kind === "live" && current.toggles && current.mode !== mode)
 		frame?.contentWindow?.postMessage(
 			{ type: "KERNEL_SET_READ_ONLY", readOnly: mode === "watch", requestId: crypto.randomUUID() },
-			new URL(current.url).origin,
+			current.origin,
 		);
 	if (mode === "control") frame?.focus();
 }
@@ -45,7 +45,7 @@ export function closeViewer(): void {
 	dispatch({ type: "close" });
 }
 
-export function syncCards(before: BrowserCard[], after: BrowserCard[]): void {
+export function syncCards(before: BrowserCard[] | undefined, after: BrowserCard[]): void {
 	const current = viewer.get();
 	const next = nextOpen(before, after, current.kind === "closed" ? undefined : current);
 	if (next === "close") closeViewer();
@@ -58,7 +58,7 @@ export function attachFrame(element: HTMLIFrameElement | null): (() => void) | u
 	const listen = (event: MessageEvent) => {
 		const current = viewer.get();
 		if (event.source !== element.contentWindow || current.kind !== "live") return;
-		if (event.origin !== new URL(current.url).origin) return;
+		if (event.origin !== current.origin) return;
 		const parsed = kernelEvent(event.data);
 		if (parsed !== undefined) dispatch({ type: "kernel", event: parsed });
 	};
@@ -76,7 +76,7 @@ export function attachShell(element: HTMLDivElement | null): (() => void) | unde
 		if (document.fullscreenElement === null) dispatch({ type: "full", full: false });
 	};
 	const onKey = (event: KeyboardEvent) => {
-		if (event.key === "Escape") dispatch({ type: "full", full: false });
+		if (event.key === "Escape") setFull(false);
 	};
 	document.addEventListener("fullscreenchange", leave);
 	document.addEventListener("keydown", onKey);

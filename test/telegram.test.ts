@@ -333,6 +333,17 @@ describe("telegram chunks", () => {
 		expect(html.join("\n")).toContain("the closing paragraph");
 	});
 
+	it("keeps indented lines of an oversized quote within the limit and free of escapes", () => {
+		const code = Array.from({ length: 600 }, (_, n) => (n % 2 === 0 ? ">" : "> \ta.b.c.d.e.f.g.h;")).join(
+			"\n",
+		);
+		const quote = `> \`\`\`\n${code}\n> \`\`\`\n>\n> the closing paragraph`;
+		const html = chunkMarkdown(quote, 4096).map(telegramHtml);
+		for (const part of html) expect(part.length).toBeLessThanOrEqual(4096);
+		expect(html.join("\n")).not.toMatch(/<pre>|\\/);
+		expect(html.join("\n")).toContain("a.b.c.d.e.f.g.h;");
+	});
+
 	it("drops chunks that would render as empty messages", () => {
 		expect(chunkMarkdown("![](https://example.com/a.png)", 4096)).toEqual([]);
 		expect(chunkMarkdown("hello\n\n![](https://example.com/a.png)", 4096)).toEqual(["hello"]);
