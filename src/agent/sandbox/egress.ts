@@ -5,6 +5,7 @@ import { allowedHosts, canonicalHost, isIpAddress } from "./hosts";
 export const DENIED_HEADER = "x-sandbox-denied";
 
 const PORTS = new Set(["", "80", "443"]);
+const LISTABLE = /^[a-z0-9.:[\]-]{1,253}$/;
 
 export type Egress =
 	| { kind: "deny"; code: "host" | "scheme" | "secret"; reason: string }
@@ -44,9 +45,10 @@ export async function egress(deps: EgressDeps, request: Request): Promise<Respon
 	const host = canonicalHost(url.hostname);
 	const logged = (decision: string, status: number) =>
 		logTiming({ event: "sandbox_egress", host, decision, status, ms: deps.now() - begin });
-	const plan = planEgress(url, await allowedHosts(deps.db));
+	const allowed = await allowedHosts(deps.db);
+	const plan = planEgress(url, allowed);
 	if (plan.kind === "deny") {
-		deps.denied(host);
+		if (!allowed.has(host) && LISTABLE.test(host)) deps.denied(host);
 		logged(`deny_${plan.code}`, 403);
 		return new Response(`${plan.reason}\n`, { status: 403, headers: { [DENIED_HEADER]: plan.code } });
 	}

@@ -1,7 +1,8 @@
-import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { ExecInput, ExecResult } from "../../sandbox/user-sandbox";
 import type { SaveProblem } from "../../sandbox/workspace";
 import type { AgentDeps } from "../harness";
+import { allowHosts, type Host, MAX_HOSTS, parseHost } from "../sandbox/hosts";
 import { closeSessions, recordSession } from "../sandbox/sessions";
 import { logTiming } from "../tool-timing";
 import { appTool } from "./manifest";
@@ -45,14 +46,32 @@ const saveLine = (problem: SaveProblem | null) =>
 			? `\nThe last save of /workspace failed (${problem.error}), so the work since the last good save is not kept yet.`
 			: `\nThe sandbox stopped while its saves were failing (${problem.error}), so the work in /workspace since the last good save is lost.`;
 
-export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
+const deniedLine = (hosts: string[]) =>
+	hosts.length === 0
+		? ""
+		: `\nThe sandbox refused requests to ${hosts.join(", ")} while this command ran. If the task needs a host, ask the owner with sandbox_allow_host, then run the command again.`;
+
+function hostList(args: unknown): { hosts: Host[]; reason: string } {
+	if (typeof args !== "object" || args === null || !("hosts" in args) || !Array.isArray(args.hosts))
+		throw new Error(`hosts must be a list of one to ${MAX_HOSTS} host names.`);
+	const hosts = args.hosts.map((name: unknown) => {
+		if (typeof name !== "string") throw new Error("Each host must be a string.");
+		const parsed = parseHost(name);
+		if (!parsed.ok) throw new Error(parsed.error);
+		return parsed.host;
+	});
+	const reason = "reason" in args && typeof args.reason === "string" ? args.reason : "";
+	return { hosts: [...new Set(hosts)], reason };
+}
+
+export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "sandboxDenied" | "db" | "now">) {
 	return [
 		appTool({
 			name: "sandbox_exec",
 			modes: ["chat", "routine"],
 			risk: "audit",
 			description:
-				"Run a bash command in the owner's Linux sandbox, a Debian container where you are root, with curl, git, python3 and node. It runs in /workspace. Returns the exit code, then stdout and stderr together, cut to the first 3,000 and the last 9,000 characters. The time limit is 60 s unless you set timeoutSeconds, at most 600 s. With background true the command keeps running with no time limit and its output goes to a log file. The network is blocked. Each sandbox_exec is recorded in the audit log.",
+				"Run a bash command in the owner's Linux sandbox, a Debian container where you are root, with curl, git, python3 and node. It runs in /workspace. Returns the exit code, then stdout and stderr together, cut to the first 3,000 and the last 9,000 characters. The time limit is 60 s unless you set timeoutSeconds, at most 600 s. With background true the command keeps running with no time limit and its output goes to a log file. A command reaches only the hosts the owner approved with sandbox_allow_host, over HTTP and HTTPS. Any other request fails at once with 403. Each sandbox_exec is recorded in the audit log.",
 			parameters: obj({
 				command: str({ minLength: 1, maxLength: 20_000 }),
 				timeoutSeconds: opt(int({ minimum: 1, maximum: 600, description: "Default 60." })),
@@ -69,7 +88,9 @@ export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
 					timeoutSeconds: timeoutSeconds ?? DEFAULT_SECONDS,
 					background: background ?? false,
 				};
+				const mark = deps.sandboxDenied.mark();
 				const answered = await answer("sandbox_exec", deps.sandbox.exec(input));
+				const denied = deniedLine(deps.sandboxDenied.since(mark));
 				if (!answered.ok)
 					return text(
 						`The sandbox call failed (${answered.error}), so the command may still have run. Check for its effects before you run it again.`,
@@ -78,7 +99,35 @@ export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
 				const result = answered.value;
 				await recordSession(deps.db, result.session, deps.now());
 				return text(
-					`${exitLine(result, input)}${saveLine(result.saveError)}\n${untrusted("sandbox", result.output, OUTPUT_LIMIT)}`,
+					`${exitLine(result, input)}${saveLine(result.saveError)}${denied}\n${untrusted("sandbox", result.output, OUTPUT_LIMIT)}`,
+				);
+			},
+		}),
+		appTool({
+			name: "sandbox_allow_host",
+			modes: ["chat", "routine"],
+			risk: "approve",
+			description: `Ask the owner to let the sandbox reach up to ${MAX_HOSTS} exact host names, such as registry.npmjs.org, over HTTP and HTTPS. Use it when a command got a 403 with x-sandbox-denied for a host the task needs, then run the command again. The owner approves first. A name stays approved, and covers that exact name only, not its subdomains. IP addresses, wildcards, ports and names with no dot are refused.`,
+			parameters: obj({
+				hosts: arr(str({ minLength: 1, maxLength: 253 }), { minItems: 1, maxItems: MAX_HOSTS }),
+				reason: str({
+					minLength: 1,
+					maxLength: 500,
+					description: "Why the task needs these hosts. The owner sees it.",
+				}),
+			}),
+			replay: "safe",
+			prepareArguments: hostList,
+			async execute(args) {
+				const { hosts } = hostList(args);
+				const added = new Set(await allowHosts(deps.db, hosts, deps.now()));
+				const already = hosts.filter((host) => !added.has(host));
+				const was =
+					already.length === 0
+						? ""
+						: ` ${already.join(", ")} ${already.length === 1 ? "was" : "were"} already approved.`;
+				return text(
+					`The owner approved. The sandbox can now reach ${hosts.join(", ")}.${was} Run the command again.`,
 				);
 			},
 		}),

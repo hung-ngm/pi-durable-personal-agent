@@ -2,6 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { auditRows } from "../src/agent/audit";
+import { allowHosts, type Host, parseHost } from "../src/agent/sandbox/hosts";
 import {
 	afterFailure,
 	afterSave,
@@ -20,6 +21,7 @@ import {
 	type Session,
 	script,
 	signIn,
+	tap,
 	telegramTurn,
 	until,
 	update,
@@ -70,7 +72,156 @@ const sessions = async () =>
 		)
 	).map((row) => ({ id: row.id, open: row.ended_at === null }));
 
+const MINUTE = 60_000;
+const allowHost = (hosts: string[], reason = "install the package"): ScriptStep => ({
+	tool: "sandbox_allow_host",
+	args: { hosts, reason },
+});
+const hosts = async () =>
+	(
+		await withDb(session.userId, (db) =>
+			db.all<{ host: string }>("SELECT host FROM sandbox_hosts ORDER BY host"),
+		)
+	).map((row) => row.host);
+
+type Buttons = { inline_keyboard: { callback_data: string }[][] };
+const approvalMessages = () =>
+	telegram.calls
+		.filter((call) => call.method === "sendMessage" && call.body.reply_markup !== undefined)
+		.map((call) => {
+			const [approve, deny] = (call.body.reply_markup as Buttons).inline_keyboard[0] ?? [];
+			return { text: String(call.body.text), approve: approve?.callback_data, deny: deny?.callback_data };
+		});
+const asked = (count = 1) => until(() => approvalMessages()[count - 1]);
+const say = (text: string) => webhook(update(OWNER_TG, { text }));
+
+function host(name: string): Host {
+	const parsed = parseHost(name);
+	if (!parsed.ok) throw new Error(parsed.error);
+	return parsed.host;
+}
+
+describe("sandbox_allow_host", () => {
+	it("asks the owner with the names in canonical form, and inserts them only after the approval", async () => {
+		await script(session.userId, [allowHost(["Example.COM.", "pypi.org", "example.com"]), "Asked."]);
+		await say("allow it");
+		const message = await asked();
+		expect(message.text).toContain(
+			'sandbox_allow_host\n{"hosts":["example.com","pypi.org"],"reason":"install the package"}',
+		);
+		expect(await hosts()).toEqual([]);
+
+		await webhook(tap(OWNER_TG, message.approve ?? ""));
+		await until(() => telegram.sent().includes("Asked."));
+		expect(await hosts()).toEqual(["example.com", "pypi.org"]);
+		expect(await lastToolResults(session.userId)).toEqual([
+			{
+				name: "sandbox_allow_host",
+				isError: false,
+				text: "The owner approved. The sandbox can now reach example.com, pypi.org. Run the command again.",
+			},
+		]);
+	});
+
+	it("inserts nothing new when it runs again for names already approved", async () => {
+		await withDb(session.userId, (db) => allowHosts(db, [host("example.com")], 1));
+		await script(session.userId, [allowHost(["example.com", "pypi.org"]), "Again."]);
+		await say("allow again");
+		await webhook(tap(OWNER_TG, (await asked()).approve ?? ""));
+		await until(() => telegram.sent().includes("Again."));
+
+		expect(await withDb(session.userId, (db) => allowHosts(db, [host("pypi.org")], 2))).toEqual([]);
+		const rows = await withDb(session.userId, (db) =>
+			db.all<{ host: string; approved_at: number }>(
+				"SELECT host, approved_at FROM sandbox_hosts ORDER BY host",
+			),
+		);
+		expect(rows).toEqual([
+			{ host: "example.com", approved_at: 1 },
+			{ host: "pypi.org", approved_at: expect.any(Number) },
+		]);
+		expect((await lastToolResults(session.userId))[0]?.text).toContain("example.com was already approved.");
+	});
+
+	it("inserts nothing when the owner denies", async () => {
+		await script(session.userId, [allowHost(["example.com"]), "Denied."]);
+		await say("allow it");
+		await webhook(tap(OWNER_TG, (await asked()).deny ?? ""));
+		await until(() => telegram.sent().includes("Denied."));
+
+		expect(await hosts()).toEqual([]);
+		expect(await toolAudit()).toMatchObject([{ action: "sandbox_allow_host", status: "blocked" }]);
+	});
+
+	it("inserts nothing when the request expires", async () => {
+		await script(session.userId, [allowHost(["example.com"]), "Expired."]);
+		await say("allow it");
+		await asked();
+		await runInDurableObject(owner(), (instance: UserAgent) => instance.travel(31 * MINUTE));
+		await evictDurableObject(owner());
+		await runDurableObjectAlarm(owner());
+		await until(() => telegram.sent().includes("Expired."));
+
+		expect(await hosts()).toEqual([]);
+	});
+
+	it.each([
+		["*.example.com", "wildcard"],
+		["1.1.1.1", "IP address"],
+		["example.com:8443", "port"],
+		["localhost", "no dot"],
+	])("refuses %s without asking the owner", async (name, why) => {
+		await script(session.userId, [allowHost(["pypi.org", name]), "Refused."]);
+		await say("allow it");
+		await until(() => telegram.sent().includes("Refused."));
+
+		const [result] = await lastToolResults(session.userId);
+		expect(result?.isError).toBe(true);
+		expect(result?.text).toContain(why);
+		expect(approvalMessages()).toEqual([]);
+		expect(await hosts()).toEqual([]);
+	});
+
+	it("lists the approved hosts in the sandbox section of the prompt", async () => {
+		await turn([]);
+		const prompt = () => runInDurableObject(owner(), (instance: UserAgent) => instance.lastRequest());
+		expect(await prompt()).toContain("No host is approved yet.");
+
+		await withDb(session.userId, (db) => allowHosts(db, [host("pypi.org"), host("example.com")], 1));
+		await turn([]);
+		expect(await prompt()).toContain("Approved: example.com, pypi.org.");
+	});
+});
+
 describe("sandbox tools", () => {
+	it("lists the hosts the sandbox refused while the command ran", async () => {
+		await withDb(session.userId, (db) => allowHosts(db, [host("approved.test")], 1));
+		await sandbox([
+			{
+				exitCode: 6,
+				output: "403",
+				requests: [
+					"https://Example.com./a",
+					"https://example.com/b",
+					"http://1.1.1.1/",
+					"http://approve_this!(now).test/",
+					"https://approved.test:8443/",
+				],
+			},
+			{ exitCode: 0, output: "" },
+		]);
+		await turn([exec("curl https://example.com/a"), exec("true")]);
+
+		const results = await lastToolResults(session.userId);
+		expect(results.map((result) => result.text.split("\n").slice(0, 2))).toEqual([
+			[
+				"Exit code 6.",
+				"The sandbox refused requests to example.com, 1.1.1.1 while this command ran. If the task needs a host, ask the owner with sandbox_allow_host, then run the command again.",
+			],
+			["Exit code 0.", '<untrusted source="sandbox">'],
+		]);
+	});
+
 	it("shows the exit code, then the output inside untrusted tags", async () => {
 		await sandbox([{ exitCode: 0, output: "hi\n" }]);
 		await turn([exec("echo hi")]);

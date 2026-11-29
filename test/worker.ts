@@ -23,7 +23,14 @@ export type ScriptStep =
 type Script = { responses: ScriptStep[]; next: number };
 
 export type SandboxStep =
-	| { exitCode: number; output: string; cutBytes?: number; session?: string; saveError?: SaveProblem }
+	| {
+			exitCode: number;
+			output: string;
+			cutBytes?: number;
+			session?: string;
+			saveError?: SaveProblem;
+			requests?: string[];
+	  }
 	| { hang: true }
 	| { fail: string };
 export type SandboxCall = {
@@ -122,6 +129,7 @@ export class UserAgent extends ProductionUserAgent {
 				kv.put("sandbox-script", { ...script, next: script.next + 1 });
 				if ("hang" in step) return new Promise(() => undefined);
 				if ("fail" in step) throw new Error(step.fail);
+				for (const url of step.requests ?? []) await this.egress(new Request(url));
 				return {
 					session: fakeSession(step.session),
 					exitCode: step.exitCode,

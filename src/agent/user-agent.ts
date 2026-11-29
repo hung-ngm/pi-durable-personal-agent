@@ -203,6 +203,7 @@ export class UserAgent extends DurableObject<Env> {
 			browserProfile: await profileName(this.#ownerId),
 			browserModel: browserModel(this.env, this.#access),
 			sandbox: this.sandbox(),
+			sandboxDenied: this.#denied,
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(this.#deps);

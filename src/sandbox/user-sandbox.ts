@@ -48,7 +48,7 @@ const CA = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
 const BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 const IMAGE_BUNDLE = "/etc/ssl/certs/ca-certificates.image.crt";
 const TRUST = `[ -e ${IMAGE_BUNDLE} ] || { cp ${BUNDLE} ${IMAGE_BUNDLE}.tmp && mv ${IMAGE_BUNDLE}.tmp ${IMAGE_BUNDLE}; } || exit 1
-timeout 10 sh -c 'until [ -s ${CA} ]; do sleep 0.1; done' || { echo "${CA} did not appear within 10 s" >&2; exit 1; }
+timeout 10 sh -c 'until grep -q "END CERTIFICATE" ${CA} 2>/dev/null; do sleep 0.1; done' || { echo "${CA} did not appear within 10 s" >&2; exit 1; }
 cat ${IMAGE_BUNDLE} ${CA} >${BUNDLE}.tmp && mv ${BUNDLE}.tmp ${BUNDLE}`;
 const COMMAND: ContainerExecOptions = {
 	cwd: WORKSPACE,
