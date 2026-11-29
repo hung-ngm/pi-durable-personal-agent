@@ -416,7 +416,15 @@ export class UserAgent extends DurableObject<Env> {
 
 	async egress(request: Request): Promise<Response> {
 		return egress(
-			{ db: this.#db, now: () => this.now(), send: sendOutbound, denied: (host) => this.#denied.add(host) },
+			{
+				db: this.#db,
+				now: () => this.now(),
+				id: () => crypto.randomUUID(),
+				send: sendOutbound,
+				denied: (host) => this.#denied.add(host),
+				vault: this.#vault,
+				effects: this.#deps.effects,
+			},
 			request,
 		);
 	}

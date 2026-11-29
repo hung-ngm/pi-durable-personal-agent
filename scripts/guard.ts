@@ -317,7 +317,12 @@ const SITES: Site[] = [
 	},
 	{
 		what: "an openSecret() call",
-		only: ["src/agent/vault/", "src/agent/tools/dev.ts", "src/agent/tools/browser-vault.ts"],
+		only: [
+			"src/agent/vault/",
+			"src/agent/tools/dev.ts",
+			"src/agent/tools/browser-vault.ts",
+			"src/agent/sandbox/egress.ts",
+		],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
 		matches: (node) => mentions(node, ["openSecret"]),
 	},
@@ -677,6 +682,7 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		message: /openSecret/,
 	},
 	{ file: "src/agent/tools/t.ts", text: 'deps.vault["openSecret"](name, sink);', message: /openSecret/ },
+	{ file: "src/agent/sandbox/hosts.ts", text: "deps.vault.openSecret(name, sink);", message: /openSecret/ },
 	{ file: "src/agent/t.ts", text: "deleteAll.call(storage);", message: /deleteAll/ },
 	{ file: "src/agent/t.ts", text: 'storage["deleteAll"]();', message: /deleteAll/ },
 	{

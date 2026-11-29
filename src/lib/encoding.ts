@@ -2,17 +2,25 @@ const CHUNK = 0x8000;
 
 const encoder = new TextEncoder();
 
-export function toBase64(bytes: Uint8Array): string {
+export function toBinaryString(bytes: Uint8Array): string {
 	let binary = "";
 	for (let start = 0; start < bytes.length; start += CHUNK)
 		binary += String.fromCharCode(...bytes.subarray(start, start + CHUNK));
-	return btoa(binary);
+	return binary;
 }
+
+export function fromBinaryString(text: string): Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(text.length);
+	for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
+	return bytes;
+}
+
+export const toBase64 = (bytes: Uint8Array) => btoa(toBinaryString(bytes));
 
 export const toBase64Url = (bytes: Uint8Array) =>
 	toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
-export const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+export const fromBase64 = (text: string) => fromBinaryString(atob(text));
 
 export const fromBase64Url = (text: string) => fromBase64(text.replaceAll("-", "+").replaceAll("_", "/"));
 

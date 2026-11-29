@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fromBase64, fromBase64Url, sha256Hex, toBase64, toBase64Url, toHex } from "../src/lib/encoding";
+import {
+	fromBase64,
+	fromBase64Url,
+	fromBinaryString,
+	sha256Hex,
+	toBase64,
+	toBase64Url,
+	toBinaryString,
+	toHex,
+} from "../src/lib/encoding";
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
 
@@ -16,6 +25,15 @@ describe("encoding", () => {
 		const value = Uint8Array.from({ length: 256 }, (_, index) => index);
 		expect(fromBase64(toBase64(value))).toEqual(value);
 		expect(fromBase64Url(toBase64Url(value))).toEqual(value);
+	});
+
+	it("turns each of the 256 byte values into one character and back", () => {
+		const value = Uint8Array.from({ length: 256 }, (_, index) => index);
+		const text = toBinaryString(value);
+		expect([...text].map((char) => char.charCodeAt(0))).toEqual([...value]);
+		expect(fromBinaryString(text)).toEqual(value);
+		expect(new TextDecoder("latin1").decode(value.subarray(0x80, 0x81))).toBe("\u20ac");
+		expect(text[0x80]).toBe("\u0080");
 	});
 
 	it("encodes more bytes than one argument list can spread", () => {
