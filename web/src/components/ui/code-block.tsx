@@ -86,6 +86,7 @@ function CodeBlockCopyButton({
 }: React.ComponentProps<typeof Button> & { value: string }) {
 	const [copied, setCopied] = React.useState(false);
 	const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+	const clearOnUnmount = React.useCallback(() => () => clearTimeout(timer.current), []);
 
 	return (
 		<>
@@ -112,7 +113,7 @@ function CodeBlockCopyButton({
 			>
 				{copied ? <CheckIcon /> : <CopyIcon />}
 			</Button>
-			<span aria-live="polite" className="sr-only">
+			<span ref={clearOnUnmount} aria-live="polite" className="sr-only">
 				{copied ? "Copied" : ""}
 			</span>
 		</>

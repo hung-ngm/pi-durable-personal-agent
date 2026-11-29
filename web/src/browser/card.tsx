@@ -58,14 +58,19 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 						</Button>
 					</>
 				) : (
-					<Button size="sm" variant="outline" onClick={takeOver}>
+					<Button size="sm" variant="outline" disabled={!card.browser} onClick={takeOver}>
 						Take over
 					</Button>
 				)}
 			</ButtonGroup>
 			<ButtonGroup>
 				{shown === undefined ? (
-					<Button size="sm" variant="outline" onClick={() => void openViewer(card.id, "watch")}>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={!card.browser}
+						onClick={() => void openViewer(card.id, "watch")}
+					>
 						Watch
 					</Button>
 				) : (

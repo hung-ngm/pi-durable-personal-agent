@@ -24,7 +24,7 @@ import { sendJson } from "../lib/http";
 import { useQuery } from "../lib/store";
 import { EmptyList, Page, PageSection } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";
-import { dismissSetup, VaultSetupCard } from "./setup-card";
+import { VaultSetupCard } from "./setup-card";
 
 function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Promise<void> }) {
 	const [setup, request] = useQuery<VaultSetup | null>(`/api/vault/setups/${encodeURIComponent(setupId)}`, {
@@ -39,9 +39,10 @@ function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Pr
 		);
 	return (
 		<VaultSetupCard
+			key={setup.id}
 			setup={setup}
 			onSaved={() => void onSaved()}
-			onDismiss={() => void dismissSetup(setup.id).then(request.refresh)}
+			onDismissed={() => void request.refresh()}
 		/>
 	);
 }

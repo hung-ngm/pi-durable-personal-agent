@@ -24,7 +24,7 @@ import {
 	TraceTitle,
 } from "@web/components/ui/trace";
 import { CircleAlertIcon, WrenchIcon } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useMemo } from "react";
 import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
 import { viewer } from "../browser/live-view";
@@ -86,7 +86,8 @@ export function Thread({
 }) {
 	const shown = useStore(viewer);
 	const browserFull = shown.kind !== "closed" && shown.full;
-	const rows = view === undefined ? [] : rowsOf(view.items);
+	const items = view?.items;
+	const rows = useMemo(() => (items === undefined ? [] : rowsOf(items)), [items]);
 	const { running, thinking, tools, streaming, failure } = liveOf(view?.docs["pi.live"]);
 	const empty =
 		view !== undefined &&
@@ -258,9 +259,17 @@ function OwnerMessage({
 	);
 }
 
-const sameRow = (a: { row: Row }, b: { row: Row }) =>
-	keyOf(a.row) === keyOf(b.row) &&
-	(a.row.kind !== "gap" || (b.row.kind === "gap" && a.row.gap === b.row.gap));
+const sameRow = ({ row: a }: { row: Row }, { row: b }: { row: Row }) => {
+	if (a.kind === "gap") return b.kind === "gap" && a.gap === b.gap;
+	if (a.kind === "note") return b.kind === "note" && a.id === b.id && a.text === b.text;
+	return (
+		b.kind === "message" &&
+		a.id === b.id &&
+		a.role === b.role &&
+		a.text === b.text &&
+		a.viaTelegram === b.viaTelegram
+	);
+};
 
 const RowView = memo(function RowView({ row }: { row: Row }) {
 	switch (row.kind) {

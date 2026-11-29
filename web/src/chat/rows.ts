@@ -43,13 +43,12 @@ export function liveOf(doc: JsonObject | undefined): Live {
 	const strings = (type: string, field: string) =>
 		parts.flatMap((part) => {
 			const value = part[field];
-			return part.type === type && typeof value === "string" ? [value] : [];
+			return part.type === type && typeof value === "string" && value !== "" ? [value] : [];
 		});
 	const joined = (type: string, field: string) => {
 		const found = strings(type, field);
 		return found.length === 0 ? undefined : found.join("");
 	};
-	const streaming = joined("text", "text");
 	const failure = objectOf(doc?.runFailure);
 	const reason = failure?.reason;
 	const detail = failure?.detail;
@@ -57,7 +56,7 @@ export function liveOf(doc: JsonObject | undefined): Live {
 		running: doc?.run !== undefined,
 		thinking: joined("thinking", "thinking"),
 		tools: strings("toolCall", "name"),
-		streaming: streaming === "" ? undefined : streaming,
+		streaming: joined("text", "text"),
 		failure:
 			typeof reason === "string"
 				? `No answer: ${reason}${typeof detail === "string" && detail !== "" ? `. ${detail}` : ""}`

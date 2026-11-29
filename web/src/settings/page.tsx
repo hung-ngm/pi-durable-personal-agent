@@ -2,7 +2,6 @@ import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { GoogleLink } from "../../../shared/contracts";
-import { closeViewer } from "../browser/live-view";
 import { sendJson } from "../lib/http";
 import { me } from "../lib/me";
 import { useQuery, useStore } from "../lib/store";
@@ -108,10 +107,8 @@ export function SettingsPage() {
 
 	const signOut = async () => {
 		const reply = await sendJson("POST", "/api/auth/sign-out", {});
-		if (reply.ok) {
-			closeViewer();
-			await me.refresh();
-		} else setError(`Sign out failed (${reply.status}).`);
+		if (reply.ok) await me.refresh();
+		else setError(`Sign out failed (${reply.status}).`);
 	};
 
 	return (

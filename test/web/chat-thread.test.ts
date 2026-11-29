@@ -113,8 +113,7 @@ describe("chat thread", () => {
 			{ type: "thinking", thinking: "" },
 			{ type: "text", text: "Here" },
 		]);
-		expect(lines(both)).toEqual(["running:|Thinking"]);
-		expect(both).not.toContain('data-slot="trace-collapsible-trigger"');
+		expect(lines(both)).toEqual([]);
 		expect(text(both)).toContain("|Here|");
 	});
 

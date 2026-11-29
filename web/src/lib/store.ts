@@ -36,13 +36,23 @@ export function store<T>(initial: T, start?: (self: Writable<T>) => () => void):
 
 export type Query<T> = Store<T | undefined> & { refresh(): Promise<void> };
 
+const UNREADABLE = Symbol("unreadable");
+
 export function query<T>(url: string, options: { pollMs?: number; fallback?: T } = {}): Query<T> {
+	let issued = 0;
+	let applied = 0;
 	const refresh = async () => {
+		const seq = ++issued;
 		const response = await fetch(url).catch(() => undefined);
-		if (response?.ok) {
-			const body: T = await response.json();
+		const body: T | typeof UNREADABLE = response?.ok
+			? await response.json().catch(() => UNREADABLE)
+			: UNREADABLE;
+		if (seq < applied) return;
+		if (body !== UNREADABLE) {
+			applied = seq;
 			state.set(body);
-		} else if (options.fallback !== undefined && response !== undefined) {
+		} else if (options.fallback !== undefined && (response?.ok === false || state.get() === undefined)) {
+			applied = seq;
 			state.set(options.fallback);
 		}
 	};
@@ -59,8 +69,9 @@ export function useQuery<T>(
 	url: string,
 	options?: { pollMs?: number; fallback?: T },
 ): [T | undefined, Query<T>] {
-	const [made] = useState(() => query<T>(url, options));
-	return [useStore(made), made];
+	const [made, setMade] = useState(() => ({ url, query: query<T>(url, options) }));
+	if (made.url !== url) setMade({ url, query: query<T>(url, options) });
+	return [useStore(made.query), made.query];
 }
 
 export const clock = store(Date.now(), (self) => {

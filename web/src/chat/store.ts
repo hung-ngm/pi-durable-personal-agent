@@ -17,7 +17,7 @@ import {
 	type ServerFrame,
 	type VaultSetup,
 } from "../../../shared/contracts";
-import { syncCards } from "../browser/live-view";
+import { closeViewer, syncCards } from "../browser/live-view";
 import { type Store, store } from "../lib/store";
 
 export type Status = "connecting" | "open" | "offline";
@@ -46,7 +46,7 @@ const load: EntryLoader = async (query) => {
 let transcript = new ConversationTranscript(load);
 let latest: ConversationView | undefined;
 let socket: WebSocket | undefined;
-let decisions: string[] = [];
+const decisions = new Map<string, boolean>();
 
 const initial: ChatState = { status: "connecting", approvals: [], setups: [], outbox: [] };
 
@@ -64,21 +64,24 @@ const state = store<ChatState>(initial, (self) => {
 		);
 		socket = ws;
 		ws.onopen = () => {
+			if (stopped) return;
 			retry = 0;
 			patch({ status: "open" });
 			for (const message of self.get().outbox) ws.send(outgoing(message));
-			for (const decision of decisions) ws.send(decision);
-			decisions = [];
+			for (const [approvalId, allow] of decisions) ws.send(decision(approvalId, allow));
+			decisions.clear();
 		};
 		ws.onmessage = (event) => {
-			const message: ServerFrame = JSON.parse(String(event.data));
+			if (stopped) return;
+			const message = frameOf(event.data);
+			if (message === undefined) return;
 			if (message.type === "approvals") patch({ approvals: message.approvals });
 			else if (message.type === "setups") patch({ setups: message.setups });
 			else if (message.type === "browser") {
 				const before = self.get().cards ?? message.cards.filter((card) => card.state !== "waiting");
 				patch({ cards: message.cards });
 				syncCards(before, message.cards);
-			} else {
+			} else if (message.type === "view" || latest !== undefined) {
 				latest = message.type === "view" ? message.view : applyImmutable(latest, message.ops);
 				const view = transcript.merge(latest);
 				patch({ view, outbox: unplaced(self.get().outbox, view) });
@@ -98,7 +101,8 @@ const state = store<ChatState>(initial, (self) => {
 		socket = undefined;
 		transcript = new ConversationTranscript(load);
 		latest = undefined;
-		decisions = [];
+		decisions.clear();
+		closeViewer();
 		self.set(initial);
 	};
 });
@@ -114,15 +118,16 @@ export const chat = {
 	},
 	async loadEarlier(): Promise<void> {
 		if (latest === undefined) return;
-		showView(await transcript.loadEarlier(BACKGROUND_CONTEXT));
+		const current = transcript;
+		showView(current, await current.loadEarlier(BACKGROUND_CONTEXT));
 	},
 	async fillGap(gap: Gap): Promise<void> {
-		showView(await transcript.fillGap(gap, BACKGROUND_CONTEXT));
+		const current = transcript;
+		showView(current, await current.fillGap(gap, BACKGROUND_CONTEXT));
 	},
 	decide(approvalId: string, allow: boolean): void {
-		const decision = JSON.stringify({ type: "decide", approvalId, allow } satisfies ClientFrame);
-		if (socket?.readyState === WebSocket.OPEN) socket.send(decision);
-		else decisions.push(decision);
+		if (socket?.readyState === WebSocket.OPEN) socket.send(decision(approvalId, allow));
+		else decisions.set(approvalId, allow);
 	},
 };
 
@@ -131,8 +136,20 @@ export const chatStatus: Store<Status> = {
 	subscribe: state.subscribe,
 };
 
-function showView(view: TranscriptView): void {
-	if (view !== state.get().view) state.set({ ...state.get(), view });
+function showView(from: ConversationTranscript, view: TranscriptView): void {
+	if (from === transcript && view !== state.get().view) state.set({ ...state.get(), view });
+}
+
+function frameOf(data: unknown): ServerFrame | undefined {
+	try {
+		return JSON.parse(String(data));
+	} catch {
+		return undefined;
+	}
+}
+
+function decision(approvalId: string, allow: boolean): string {
+	return JSON.stringify({ type: "decide", approvalId, allow } satisfies ClientFrame);
 }
 
 export function inboundOf(entry: EntryRecord): string | undefined {

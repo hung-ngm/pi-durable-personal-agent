@@ -32,7 +32,7 @@ function Shell() {
 			<ErrorBoundary key={route.page}>
 				<Suspense>
 					{route.page === "memory" && <MemoryPage />}
-					{route.page === "vault" && <VaultPage key={route.setupId} setupId={route.setupId} />}
+					{route.page === "vault" && <VaultPage setupId={route.setupId} />}
 					{route.page === "settings" && <SettingsPage />}
 				</Suspense>
 			</ErrorBoundary>

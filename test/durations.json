@@ -20,5 +20,6 @@
 	"test/web/chat-thread.test.ts": 5.4,
 	"test/web/pages.test.ts": 5.8,
 	"test/web/shell.test.ts": 5.4,
+	"test/web/stores.test.ts": 3,
 	"test/workstreams.test.ts": 3.8
 }

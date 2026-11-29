@@ -4,6 +4,7 @@ import { Input } from "@web/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/item";
 import { useId, useState } from "react";
 import type { ProfileFact } from "../../../shared/contracts";
+import { useBusy } from "../lib/busy";
 import { sendJson } from "../lib/http";
 import { EmptyList } from "../shell/page";
 import type { Done } from "./types";
@@ -11,6 +12,8 @@ import type { Done } from "./types";
 function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 	const id = useId();
 	const [text, setText] = useState<string>();
+	const [busy, run] = useBusy();
+	const remove = () => run(async () => onChanged(await sendJson("DELETE", `/api/memory/facts/${fact.id}`)));
 	if (text === undefined)
 		return (
 			<Item variant="outline" size="sm" role="listitem">
@@ -18,24 +21,21 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 					<p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{fact.text}</p>
 				</ItemContent>
 				<ItemActions>
-					<Button size="sm" variant="ghost" onClick={() => setText(fact.text)}>
+					<Button size="sm" variant="ghost" disabled={busy} onClick={() => setText(fact.text)}>
 						Edit
 					</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						onClick={async () => onChanged(await sendJson("DELETE", `/api/memory/facts/${fact.id}`))}
-					>
+					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove()}>
 						Delete
 					</Button>
 				</ItemActions>
 			</Item>
 		);
-	const save = async () => {
-		const reply = await sendJson("PUT", `/api/memory/facts/${fact.id}`, { text });
-		if (reply.ok) setText(undefined);
-		onChanged(reply);
-	};
+	const save = () =>
+		run(async () => {
+			const reply = await sendJson("PUT", `/api/memory/facts/${fact.id}`, { text });
+			await onChanged(reply);
+			if (reply.ok) setText(undefined);
+		});
 	return (
 		<Item variant="outline" size="sm" role="listitem">
 			<Field className="min-w-0 flex-1">
@@ -45,7 +45,7 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 				<Input id={id} value={text} onChange={(event) => setText(event.target.value)} />
 			</Field>
 			<ItemActions>
-				<Button size="sm" onClick={save}>
+				<Button size="sm" disabled={busy} onClick={() => void save()}>
 					Save
 				</Button>
 				<Button size="sm" variant="ghost" onClick={() => setText(undefined)}>
@@ -58,12 +58,14 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 
 function AddFact({ onAdded }: { onAdded: Done }) {
 	const id = useId();
-	const [text, setText] = useState("");
-	const add = async () => {
-		const reply = await sendJson("POST", "/api/memory/facts", { text }, crypto.randomUUID());
-		if (reply.ok) setText("");
-		onAdded(reply);
-	};
+	const [draft, setDraft] = useState(() => ({ text: "", key: crypto.randomUUID() }));
+	const [busy, run] = useBusy();
+	const add = () =>
+		run(async () => {
+			const reply = await sendJson("POST", "/api/memory/facts", { text: draft.text }, draft.key);
+			await onAdded(reply);
+			if (reply.ok) setDraft({ text: "", key: crypto.randomUUID() });
+		});
 	return (
 		<Field orientation="horizontal">
 			<FieldLabel htmlFor={id} className="sr-only">
@@ -72,10 +74,10 @@ function AddFact({ onAdded }: { onAdded: Done }) {
 			<Input
 				id={id}
 				placeholder="A fact or preference"
-				value={text}
-				onChange={(event) => setText(event.target.value)}
+				value={draft.text}
+				onChange={(event) => setDraft({ text: event.target.value, key: crypto.randomUUID() })}
 			/>
-			<Button disabled={text.trim() === ""} onClick={add}>
+			<Button disabled={busy || draft.text.trim() === ""} onClick={() => void add()}>
 				Add
 			</Button>
 		</Field>

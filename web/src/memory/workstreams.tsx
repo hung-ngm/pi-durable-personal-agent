@@ -21,6 +21,7 @@ import {
 import { Textarea } from "@web/components/ui/textarea";
 import { useId, useState } from "react";
 import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "../../../shared/contracts";
+import { useBusy } from "../lib/busy";
 import { type Reply, sendJson } from "../lib/http";
 import { EmptyList } from "../shell/page";
 import type { Done } from "./types";
@@ -42,11 +43,13 @@ export function statusVariant(status: string) {
 
 function WorkstreamEditor({
 	draft,
+	busy,
 	onChange,
 	onSave,
 	onCancel,
 }: {
 	draft: WorkstreamContent;
+	busy: boolean;
 	onChange: (next: WorkstreamContent) => void;
 	onSave: () => void;
 	onCancel: () => void;
@@ -97,7 +100,9 @@ function WorkstreamEditor({
 				/>
 			</Field>
 			<Field orientation="horizontal">
-				<Button onClick={onSave}>Save</Button>
+				<Button disabled={busy} onClick={onSave}>
+					Save
+				</Button>
 				<Button variant="outline" onClick={onCancel}>
 					Cancel
 				</Button>
@@ -107,26 +112,30 @@ function WorkstreamEditor({
 }
 
 function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: Done }) {
-	const [draft, setDraft] = useState<{ content: WorkstreamContent; revision: number }>();
+	const [draft, setDraft] = useState<{ content: WorkstreamContent; revision: number; key: string }>();
+	const [busy, run] = useBusy();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
-	const finish = (reply: Reply<unknown>) => {
+	const finish = async (reply: Reply<unknown>) => {
+		await onChanged(reply);
 		if (reply.ok) setDraft(undefined);
-		onChanged(reply);
 	};
 	if (draft !== undefined)
 		return (
 			<Item variant="outline" role="listitem">
 				<WorkstreamEditor
 					draft={draft.content}
-					onChange={(content) => setDraft({ ...draft, content })}
-					onSave={async () =>
-						finish(
-							await sendJson(
-								"PUT",
-								path,
-								{ expectedRevision: draft.revision, content: draft.content },
-								crypto.randomUUID(),
+					busy={busy}
+					onChange={(content) => setDraft({ ...draft, content, key: crypto.randomUUID() })}
+					onSave={() =>
+						void run(async () =>
+							finish(
+								await sendJson(
+									"PUT",
+									path,
+									{ expectedRevision: draft.revision, content: draft.content },
+									draft.key,
+								),
 							),
 						)
 					}
@@ -153,15 +162,19 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 				<Button
 					size="sm"
 					variant="ghost"
-					onClick={() => setDraft({ content, revision: workstream.revision })}
+					disabled={busy}
+					onClick={() => setDraft({ content, revision: workstream.revision, key: crypto.randomUUID() })}
 				>
 					Edit
 				</Button>
 				<Button
 					size="sm"
 					variant="ghost"
-					onClick={async () =>
-						finish(await sendJson("DELETE", `${path}?expectedRevision=${workstream.revision}`))
+					disabled={busy}
+					onClick={() =>
+						void run(async () =>
+							finish(await sendJson("DELETE", `${path}?expectedRevision=${workstream.revision}`)),
+						)
 					}
 				>
 					Forget

@@ -77,6 +77,25 @@ describe("chat cards", () => {
 		expect(text(waiting)).toContain("|Waiting for you|");
 	});
 
+	it("disables Take over and Watch until the task's browser opens", () => {
+		const html = renderToStaticMarkup(
+			createElement(BrowserCardView, {
+				card: {
+					id: "t1",
+					title: "Plan",
+					domains: [],
+					startedAt: Date.now(),
+					state: "working",
+					browser: false,
+				},
+			}),
+		);
+		const button = (label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+		expect(button("Take over")).toMatch(/ disabled=""/);
+		expect(button("Watch")).toMatch(/ disabled=""/);
+		expect(button("Stop")).not.toMatch(/ disabled=""/);
+	});
+
 	it("lifts the viewport's containment while a browser view is full screen", () => {
 		const card = {
 			id: "t1",
