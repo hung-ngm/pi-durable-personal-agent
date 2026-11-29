@@ -1,37 +1,14 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { applyImmutable } from "@earendil-works/chord/delta";
-import {
-	ConversationTranscript,
-	type ConversationView,
-	type EntryLoader,
-	type TranscriptItem,
-	type TranscriptView,
-} from "@earendil-works/pi-durable";
-import {
-	type ApprovalCard,
-	type BrowserCard,
-	type ClientFrame,
-	type EntryPage,
-	MAX_TEXT,
-	type ServerFrame,
-	type VaultSetup,
-} from "../../../shared/contracts";
+import type { EntryLoader, TranscriptView } from "@earendil-works/pi-durable";
+import { type ClientFrame, type EntryPage, MAX_TEXT, type ServerFrame } from "../../../shared/contracts";
 import { closeViewer, syncCards } from "../browser/live-view";
 import { type Store, store } from "../lib/store";
-import { outgoingOf } from "./rows";
+import { type ChatMirror, createChatMirror, type Gap, type Mirrored } from "./mirror";
 
+export type { Gap, Outgoing } from "./mirror";
 export type Status = "connecting" | "open" | "offline";
-export type Outgoing = { id: string; text: string };
-export type ChatState = {
-	status: Status;
-	view?: TranscriptView;
-	approvals: ApprovalCard[];
-	setups: VaultSetup[];
-	outbox: Outgoing[];
-	cards?: BrowserCard[];
-};
+export type ChatState = Mirrored & { status: Status };
 
-export type Gap = Extract<TranscriptItem, { kind: "gap" }>;
+type Session = { mirror: ChatMirror; send(frame: ClientFrame): void };
 
 const load: EntryLoader = async (query) => {
 	const params = new URLSearchParams({ order: query.order ?? "descending" });
@@ -43,21 +20,27 @@ const load: EntryLoader = async (query) => {
 	return page.more ? { items: page.entries, next: {} } : { items: page.entries };
 };
 
-let transcript = new ConversationTranscript(load);
-let latest: ConversationView | undefined;
-let socket: WebSocket | undefined;
-const decisions = new Map<string, boolean>();
-
 const initial: ChatState = { status: "connecting", approvals: [], setups: [], outbox: [] };
 
+let session: Session | undefined;
+
 const state = store<ChatState>(initial, (self) => {
+	const mirror = createChatMirror(load);
+	let socket: WebSocket | undefined;
 	let retry = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let stopped = false;
 	const patch = (next: Partial<ChatState>) => self.set({ ...self.get(), ...next });
+	const live: Session = {
+		mirror,
+		send(frame) {
+			if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
+		},
+	};
+	session = live;
 	const connect = () => {
 		patch({ status: "connecting" });
-		const from = transcript.resume?.from;
+		const from = mirror.resumeFrom();
 		const query = from === undefined ? "" : `?from=${from}`;
 		const ws = new WebSocket(
 			`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/chat${query}`,
@@ -67,31 +50,21 @@ const state = store<ChatState>(initial, (self) => {
 			if (stopped) return;
 			retry = 0;
 			patch({ status: "open" });
-			for (const message of self.get().outbox) ws.send(outgoing(message));
-			for (const [approvalId, allow] of decisions) ws.send(decision(approvalId, allow));
+			for (const frame of mirror.pendingFrames()) live.send(frame);
 		};
 		ws.onmessage = (event) => {
 			if (stopped) return;
-			const message = frameOf(event.data);
-			if (message === undefined) return;
-			if (message.type === "approvals") {
-				const pending = new Set(message.approvals.map((approval) => approval.id));
-				for (const approvalId of decisions.keys()) if (!pending.has(approvalId)) decisions.delete(approvalId);
-				patch({ approvals: message.approvals });
-			} else if (message.type === "setups") patch({ setups: message.setups });
-			else if (message.type === "browser") {
-				const before = self.get().cards;
-				patch({ cards: message.cards });
-				syncCards(before, message.cards);
-			} else if (message.type === "view" || latest !== undefined) {
-				latest = message.type === "view" ? message.view : applyImmutable(latest, message.ops);
-				const view = transcript.merge(latest);
-				patch({ view, outbox: unplaced(self.get().outbox, view) });
-			}
+			const frame = frameOf(event.data);
+			const update = frame === undefined ? undefined : mirror.receive(frame);
+			if (update === undefined) return;
+			const before = self.get().cards;
+			patch(update);
+			if (update.cards !== undefined) syncCards(before, update.cards);
 		};
 		ws.onclose = (event) => {
 			if (stopped) return;
-			patch(event.code === 1003 ? { status: "offline", outbox: [] } : { status: "offline" });
+			if (event.code === 1003) mirror.dropOutbox();
+			patch({ status: "offline", outbox: mirror.outbox() });
 			timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
 		};
 	};
@@ -100,10 +73,7 @@ const state = store<ChatState>(initial, (self) => {
 		stopped = true;
 		clearTimeout(timer);
 		socket?.close();
-		socket = undefined;
-		transcript = new ConversationTranscript(load);
-		latest = undefined;
-		decisions.clear();
+		if (session === live) session = undefined;
 		closeViewer();
 		self.set(initial);
 	};
@@ -113,23 +83,21 @@ export const chat = {
 	get: state.get,
 	subscribe: state.subscribe,
 	sendText(text: string): void {
-		if (text.trim() === "" || text.length > MAX_TEXT) return;
-		const message = { id: crypto.randomUUID(), text };
-		state.set({ ...state.get(), outbox: [...state.get().outbox, message] });
-		if (socket?.readyState === WebSocket.OPEN) socket.send(outgoing(message));
+		if (session === undefined || text.trim() === "" || text.length > MAX_TEXT) return;
+		const frame = session.mirror.queueText(crypto.randomUUID(), text);
+		state.set({ ...state.get(), outbox: session.mirror.outbox() });
+		session.send(frame);
 	},
 	async loadEarlier(): Promise<void> {
-		if (latest === undefined) return;
-		const current = transcript;
-		showView(current, await current.loadEarlier(BACKGROUND_CONTEXT));
+		const current = session;
+		showView(current, await current?.mirror.loadEarlier());
 	},
 	async fillGap(gap: Gap): Promise<void> {
-		const current = transcript;
-		showView(current, await current.fillGap(gap, BACKGROUND_CONTEXT));
+		const current = session;
+		showView(current, await current?.mirror.fillGap(gap));
 	},
 	decide(approvalId: string, allow: boolean): void {
-		decisions.set(approvalId, allow);
-		if (socket?.readyState === WebSocket.OPEN) socket.send(decision(approvalId, allow));
+		session?.send(session.mirror.queueDecision(approvalId, allow));
 	},
 };
 
@@ -138,8 +106,9 @@ export const chatStatus: Store<Status> = {
 	subscribe: state.subscribe,
 };
 
-function showView(from: ConversationTranscript, view: TranscriptView): void {
-	if (from === transcript && view !== state.get().view) state.set({ ...state.get(), view });
+function showView(from: Session | undefined, view: TranscriptView | undefined): void {
+	if (from !== undefined && from === session && view !== undefined && view !== state.get().view)
+		state.set({ ...state.get(), view });
 }
 
 function frameOf(data: unknown): ServerFrame | undefined {
@@ -148,20 +117,4 @@ function frameOf(data: unknown): ServerFrame | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-function decision(approvalId: string, allow: boolean): string {
-	return JSON.stringify({ type: "decide", approvalId, allow } satisfies ClientFrame);
-}
-
-function unplaced(outbox: Outgoing[], view: TranscriptView): Outgoing[] {
-	const placed = new Set(
-		view.items.map((item) => (item.kind === "entry" ? outgoingOf(item.entry) : undefined)),
-	);
-	const waiting = outbox.filter((message) => !placed.has(message.id));
-	return waiting.length === outbox.length ? outbox : waiting;
-}
-
-function outgoing(message: Outgoing): string {
-	return JSON.stringify({ type: "send", id: message.id, text: message.text } satisfies ClientFrame);
 }

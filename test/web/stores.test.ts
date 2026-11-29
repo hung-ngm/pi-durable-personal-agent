@@ -1,8 +1,11 @@
+import type { EntryRecord } from "@earendil-works/pi-durable";
 import { viewer } from "@web/browser/live-view";
+import { createChatMirror } from "@web/chat/mirror";
 import { liveOf } from "@web/chat/rows";
 import { chat } from "@web/chat/store";
 import { query } from "@web/lib/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ServerFrame } from "../../shared/contracts";
 
 type Deferred = { url: string; resolve: (response: Response | undefined) => void };
 
@@ -185,6 +188,88 @@ describe("chat store", () => {
 		viewer.set({ kind: "lost", why: "Gone", taskId: "t1", mode: "watch", full: false });
 		unsubscribe();
 		expect(viewer.get()).toEqual({ kind: "closed" });
+	});
+});
+
+const wire = (frame: unknown): ServerFrame => JSON.parse(JSON.stringify(frame));
+const entry = (id: number, inbound?: string): EntryRecord =>
+	JSON.parse(
+		JSON.stringify({
+			id,
+			conversationId: 1,
+			kind: "pi.user",
+			...(inbound === undefined ? {} : { data: { inbound } }),
+		}),
+	);
+const viewFrame = (entries: unknown[], before?: number) =>
+	wire({ type: "view", view: { conversation: { id: 1 }, entries, docs: {}, ...(before ? { before } : {}) } });
+const idsOf = (update: ReturnType<ReturnType<typeof createChatMirror>["receive"]>) =>
+	update?.view?.items.map((item) =>
+		item.kind === "entry"
+			? item.entry.id
+			: item.kind === "gap"
+				? `gap ${item.after}-${item.upTo}`
+				: item.kind,
+	);
+
+describe("chat mirror", () => {
+	it("merges a view and then its ops, and resumes after the newest entry", () => {
+		const mirror = createChatMirror(async () => ({ items: [] }));
+		expect(mirror.resumeFrom()).toBeUndefined();
+		expect(idsOf(mirror.receive(viewFrame([entry(1)])))).toEqual([1]);
+		expect(idsOf(mirror.receive(wire({ type: "ops", ops: [["p", ["entries"], 1, 0, [entry(2)]]] })))).toEqual(
+			[1, 2],
+		);
+		expect(mirror.resumeFrom()).toBe(3);
+	});
+
+	it("ignores ops until a view arrives", () => {
+		const mirror = createChatMirror(async () => ({ items: [] }));
+		expect(mirror.receive(wire({ type: "ops", ops: [] }))).toBeUndefined();
+	});
+
+	it("keeps an unsent message in the outbox until the transcript places it", () => {
+		const mirror = createChatMirror(async () => ({ items: [] }));
+		expect(mirror.queueText("m1", "hi")).toEqual({ type: "send", id: "m1", text: "hi" });
+		mirror.queueText("m2", "there");
+		expect(mirror.receive(viewFrame([entry(1, "web:m1")]))?.outbox).toEqual([{ id: "m2", text: "there" }]);
+		expect(mirror.pendingFrames()).toEqual([{ type: "send", id: "m2", text: "there" }]);
+	});
+
+	it("fills a gap left by a reconnect window from the loader", async () => {
+		const asked: unknown[] = [];
+		const mirror = createChatMirror(async (query) => {
+			asked.push(query);
+			return { items: query.order === "ascending" ? [entry(4), entry(5)] : [entry(5), entry(4)] };
+		});
+		mirror.receive(viewFrame([entry(1), entry(2)]));
+		const after = mirror.receive(viewFrame([entry(8), entry(9)], 7));
+		expect(idsOf(after)).toEqual([1, 2, "gap 2-8", 8, 9]);
+		const gap = after?.view?.items.find((item) => item.kind === "gap");
+		if (gap?.kind !== "gap") throw new Error("No gap after the reconnect window");
+		const filled = await mirror.fillGap(gap);
+		expect(asked).toHaveLength(1);
+		expect(filled.items.flatMap((item) => (item.kind === "entry" ? [item.entry.id] : []))).toEqual([
+			1, 2, 4, 5, 8, 9,
+		]);
+	});
+
+	it("loads nothing earlier before the first view", async () => {
+		const mirror = createChatMirror(async () => {
+			throw new Error("No page before a view");
+		});
+		await expect(mirror.loadEarlier()).resolves.toBeUndefined();
+	});
+
+	it("replays a decision, the last tap winning, until an approvals frame drops it", () => {
+		const mirror = createChatMirror(async () => ({ items: [] }));
+		const card = { id: "a1", tool: "send_email", arguments: "{}", expiresAt: 0 };
+		mirror.queueDecision("a1", true);
+		expect(mirror.queueDecision("a1", false)).toEqual({ type: "decide", approvalId: "a1", allow: false });
+		mirror.receive(wire({ type: "approvals", approvals: [card] }));
+		expect(mirror.pendingFrames()).toEqual([{ type: "decide", approvalId: "a1", allow: false }]);
+		expect(mirror.receive(wire({ type: "approvals", approvals: [] }))).toEqual({ approvals: [] });
+		expect(mirror.pendingFrames()).toEqual([]);
 	});
 });
 

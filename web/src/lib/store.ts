@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 export type Store<T> = { get(): T; subscribe(listener: () => void): () => void };
 
@@ -38,7 +38,9 @@ export type Query<T> = Store<T | undefined> & { refresh(): Promise<void> };
 
 const UNREADABLE = Symbol("unreadable");
 
-export function query<T>(url: string, options: { pollMs?: number; fallback?: T } = {}): Query<T> {
+export type QueryOptions<T> = { pollMs?: number | undefined; fallback?: T | undefined };
+
+export function query<T>(url: string, options: QueryOptions<T> = {}): Query<T> {
 	let issued = 0;
 	let applied = 0;
 	const refresh = async () => {
@@ -65,13 +67,10 @@ export function query<T>(url: string, options: { pollMs?: number; fallback?: T }
 	return { get: state.get, subscribe: state.subscribe, refresh };
 }
 
-export function useQuery<T>(
-	url: string,
-	options?: { pollMs?: number; fallback?: T },
-): [T | undefined, Query<T>] {
-	const [made, setMade] = useState(() => ({ url, query: query<T>(url, options) }));
-	if (made.url !== url) setMade({ url, query: query<T>(url, options) });
-	return [useStore(made.query), made.query];
+export function useQuery<T>(url: string, options: QueryOptions<T> = {}): [T | undefined, Query<T>] {
+	const { pollMs, fallback } = options;
+	const made = useMemo(() => query<T>(url, { pollMs, fallback }), [url, pollMs, fallback]);
+	return [useStore(made), made];
 }
 
 export const clock = store(Date.now(), (self) => {
