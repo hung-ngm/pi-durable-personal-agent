@@ -33,7 +33,7 @@ web, Telegram ─> Worker ─> UserAgent ───── exec, read, write, stop
                                                       DirectoryBackupGateway <── save, restore ──> R2
 ```
 
-- `UserSandbox` (`src/sandbox/`) is a Durable Object named by the owner's user id. It owns the container, the start sequence, the command queue, the saves, and the idle alarm. It stores only the record of its last save.
+- `UserSandbox` (`src/sandbox/`) is a Durable Object named by the owner's user id. It owns the container, the start sequence, the command queue, the saves, and the idle alarm. It stores only the record of its last save and the error of a save that is failing.
 - `UserAgent` owns everything the owner can see: the tools (`src/agent/tools/sandbox.ts`), and in `src/agent/sandbox/` the allowed hosts, the egress decision, the header swap, the mask, the session history, and the preview tokens.
 - `SandboxEgress` (`src/sandbox/egress.ts`) is a `WorkerEntrypoint`. It forwards each request from the container to `UserAgent.egress()` and holds no policy.
 
@@ -51,7 +51,7 @@ A new `UserSandbox` instance that finds the container running repeats steps 2, 3
 
 ## Decisions for the steps left
 
-D9 to D14 are from earlier commits. D33 to D45 are new.
+D9 to D14 are from earlier commits. D33 to D45 are the sandbox design. D46 to D48 come from the review of S9a.
 
 | # | Decision | Why | Rejected |
 | --- | --- | --- | --- |
@@ -69,11 +69,14 @@ D9 to D14 are from earlier commits. D33 to D45 are new.
 | D38 | `UserAgent` reads the whole response to a request that carried a secret, up to 10 MiB, and masks it before one byte returns. A larger response fails with 502. Every other response streams through unchanged. | The mask is a pure function over whole text since `dd1e371`. Only a response to a request that carried the value can repeat it. The prototype masked 20 MiB in 14 to 24 ms. | A streaming mask with a carry-over window. Masking every response, which buffers every download. |
 | D39 | `UserSandbox` saves the workspace when the sandbox has been idle for 10 minutes, when `sandbox_stop` runs, and after a command when the last save is over 15 minutes old. It restores on start. | Nothing wakes a Durable Object when its container stops, so the save must come first. A save cost 1.8 s per 100 MiB locally. | A save after every command. A save only at idle, which loses hours of work when the platform stops the container. |
 | D40 | The session marker is a file in the container, `/run/sandbox/session`, written last in the start sequence. | `/run` is memory, so the marker ends with the instance and cannot disagree with it. A start that died before the restore is finished by the next call, and never saves an empty workspace over the last save. | A `ready` flag in Durable Object storage. |
-| D41 | `UserSandbox` stores one value: the record of its last save, plus the older records it still has to delete. | The idle save runs on the alarm of `UserSandbox` with no caller to hand the record to. A lost callback to `UserAgent` would lose the save. This bends the SPEC rule that `UserAgent` owns all state (open decision 13). | `UserAgent` drives the idle save from its own alarm. |
-| D42 | One command at a time. `exec`, `write` and a save share one queue. `read`, `status` and preview requests skip it. | A save is consistent only when no process writes to the directory, and the backup allows one operation at a time. | Commands in parallel with a lock around the save. |
+| D41 | `UserSandbox` stores one value: the record of its last save, the older records it still has to delete, and the error of a save that is failing. | The idle save runs on the alarm of `UserSandbox` with no caller to hand the record to. A lost callback to `UserAgent` would lose the save. This bends the SPEC rule that `UserAgent` owns all state (open decision 13). | `UserAgent` drives the idle save from its own alarm. |
+| D42 | One command at a time. `exec`, `write` and a save share one queue. `read`, `status` and preview requests skip it. `stop` ends the running command first, then joins the queue (D47). | A save is consistent only when no process writes to the directory, and the backup allows one operation at a time. | Commands in parallel with a lock around the save. |
 | D43 | A preview is served on its own hostname, `<token>.<PREVIEW_DOMAIN>`. `sandbox_expose_port` exists only when `PREVIEW_DOMAIN` is set. | SPEC says no model HTML reaches the web page. A preview on the app's origin would run sandbox JavaScript with the owner's session. | A path on the app's origin. A path with `Content-Security-Policy: sandbox`, which breaks absolute asset paths and drops the session cookie on every asset. |
 | D44 | The tools and the egress decision are tested in the default pool against a fake `Sandbox`, with no Docker. The container is tested in its own Vitest config with Docker. | The prototype drove a real container from `@cloudflare/vitest-plugin` 1.9.2. With containers on, every test file builds the image first, which cost 7.6 s per shard (`a2101cf`). | A fake only. Containers on for every test. |
 | D45 | Nothing secret goes into the image, the `start()` options, or a command's environment. A command gets `HOME=/root` and `NODE_EXTRA_CA_CERTS`, and runs in `/workspace`. | Locally a command inherits the whole environment of PID 1, though the docs say production passes only `PATH`. | Trusting the documented behaviour. |
+| D46 | The idle clock starts when a call ends. The end of `exec`, `read` and `write` sets the alarm 10 minutes ahead. The alarm does nothing while a call is in flight, and it never starts the container. `status` never moves it. | An alarm set when a call starts would save and stop a 600 s command the moment it ends. S10 polls `status`, and a poll that moved the alarm would keep the sandbox running without end. | Setting the alarm when a call starts. Idle time kept in a stored field. |
+| D47 | `stop` ends the running foreground command with signal 15, then saves and calls `destroy()` as one unit in the queue. The idle alarm runs the same unit. | Since S9a, `stop` skips the queue so that it can end a runaway command. A save is consistent only inside the queue (D42). `timeout` passes signal 15 on to the command, and its `--kill-after` still applies. | A stop that waits behind the command for up to 600 s. A save outside the queue. Signal 9, which kills `timeout` and leaves the command running. |
+| D48 | When a save has failed for 6 hours, `UserSandbox` stops the container anyway. The next `sandbox_exec` reports once that the work since the last good save is lost. | Each alarm run makes the Durable Object active, so the 30-minute timeout never ends a container whose save keeps failing (inferred, not measured). Six hours is also the longest inactivity timeout. | Retrying without end, at about $0.03 an hour. Stopping at the first failure, which loses work to one R2 error (open decision 14). |
 
 ## Shapes
 
@@ -105,7 +108,11 @@ export type Egress =
 export function planEgress(url: URL, headers: Headers, allowed: ReadonlySet<string>): Egress;
 
 // UserSandbox storage, one key.
-type Saved = { last: { record: DirectoryBackupRecord; at: number } | null; stale: DirectoryBackupRecord[] };
+type Saved = {
+	last: { record: DirectoryBackupRecord; at: number } | null;
+	stale: DirectoryBackupRecord[];
+	failed: { since: number; error: string } | null; // a save that is failing, and when it first failed
+};
 ```
 
 ```sql
@@ -138,12 +145,21 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 - A new Durable Object instance starts with no timeout, so the constructor sets it again when the container runs.
 - A deploy restarts the Durable Object and not the container. A command keeps running after the call that started it ends.
 - Out of memory stops the container. `basic` has 1/4 vCPU, 1 GiB of memory and 4 GB of disk.
+- An alarm run makes the Durable Object active, so an alarm that keeps retrying restarts the inactivity timeout each time. This follows from the first rule and has not been measured.
+- The platform retries an `alarm()` that throws at most six times, so the handler catches a failed save and sets the next alarm itself.
 
 **Commands and files**
 - `container.exec(argv)` runs no shell and has no time limit. `output()` holds all output in Durable Object memory, so `UserSandbox` reads the stream and keeps the head and the tail.
 - Never cancel a stream from `Files` partway. Cancelling a `readFile` body makes the SDK send `kill(9)` to `sandbox-shim`. On the Ubuntu CI runner (Docker 29.4.2), the next `exec` on that object never returned, and workerd later logged "Inspecting Docker exec failed with [404]". macOS did not show it. `read` runs `head -c` instead, so every process ends on its own (`06b3d4a`).
 - In production a command's environment is `PATH` plus what `exec` passes. The image's `ENV` lines do not reach it. Locally it also gets the image's `ENV` and workerd's `CLOUDFLARE_*` placeholders.
 - A restore swaps the directory in one step and needs disk room for both copies. Locally it fails with `EXDEV` for a directory that the image contains, so the image has no `/workspace`.
+- `DirectoryBackup` takes the name of the R2 binding and a key prefix that ends in `/`. `DirectoryBackupGateway` reads the bucket from `env`, so `UserSandbox` never does. `delete()` needs no running container and succeeds when the object is already gone. `backups.intercept()` must not run while a backup or restore may be running, because it replaces that operation's grant.
+- Signal 15 to `timeout` reaches the command, and `--kill-after` still applies. A plain `sleep` ended in 26 ms with exit 143, and one that ignored the signal ended after the 2 s grace with exit 137. Signal 9 kills `timeout` alone and leaves the command running. Run in the sandbox image with `docker run` on 2026-11-30. It does not show that `ExecProcess.kill(15)` delivers the signal.
+
+**Local probes of S9a.** One run each on 2026-11-30, against a real container from the container pool. The probe file was not kept.
+- The pid that a background command returns is the command itself, with parent 1 and its own session. `kill <pid>` ended it.
+- `stop()` during `sleep 30` resolved that `exec` with exit 137, about 75 ms after the stop. The next command got a new session.
+- `sleep 20 & echo started`, a foreground command that leaves a child holding its output, returned exit 0 after 2.2 s. A normal command takes about 0.2 s. No control ran beside it, and production is unmeasured. A runtime that waits for the pipe to close would hang there and block the queue.
 
 **Egress**
 - With `enableInternet: false`, only traffic that an intercept handles can leave. DNS lookups get a placeholder address. With no intercept (S9a), a lookup timed out after 5 s in production and failed at once locally.
@@ -184,17 +200,21 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 ## S9b. A workspace that survives a stop
 
 - [ ] Depends on: S9a.
-- [ ] Files: `src/sandbox/user-sandbox.ts`, `src/sandbox/workspace.ts`, `src/worker.ts` and `test/worker.ts` (both export `DirectoryBackupGateway`), `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `test/sandbox/workspace.test.ts`, `test/sandbox-tools.test.ts`.
-- [ ] Change: the `sandbox` prompt section says that only `/workspace` survives a stop. S9a says nothing survives one yet.
-- [ ] Change: steps 2 and 5 of the start sequence. A save runs `backups.backup({ dir: "/workspace" })`, stores the new record with the old one added to `stale`, then deletes each stale record from R2 and removes it from the list.
-- [ ] Change: each call sets the alarm to 10 minutes ahead. The alarm saves, then calls `destroy()`. A failed save keeps the container, stores the error, and sets the alarm again. `sandbox_stop` does the same save and `destroy()`. After `exec` or `write`, a save runs when the last one is over 15 minutes old (D39). A save never runs without the marker (D40).
-- [ ] Change: `sandbox_exec` appends the save error to its result while one is stored. `sandbox_stop` reports the saved size. `UserSandbox` logs `sandbox_save` and `sandbox_restore` with bytes and milliseconds, and `sandbox_stop` with its reason.
+- [ ] Files: `src/sandbox/user-sandbox.ts`, `src/sandbox/workspace.ts`, `src/worker.ts` and `test/worker.ts` (both export `DirectoryBackupGateway`, and the fake gains a save error), `src/agent/tools/sandbox.ts`, `src/agent/harness.ts`, `scripts/guard.ts`, `test/sandbox/workspace.test.ts`, `test/sandbox-tools.test.ts`. S9b adds no binding and does not change `wrangler.jsonc`.
+- [ ] Change: `scripts/guard.ts` lets `src/sandbox/` write an alarm. The rule "an alarm write" allowed only `src/agent/user-agent.ts`. `UserSandbox` writes its own JSON log line, because the layer rule from S9a keeps `src/sandbox/` from importing `logTiming` in `src/agent/`. `src/sandbox/` uses no timer, which the guard already refuses.
+- [ ] Change: `UserSandbox` builds `new DirectoryBackup(container, ctx.exports.DirectoryBackupGateway, { binding: "FILES", prefix })`, where `prefix` is `sandbox/<ownerId>/`. The owner id is `ctx.id.name`, as in `UserAgent`, and a missing name throws.
+- [ ] Change: the `sandbox` prompt section, and the description and result of `sandbox_stop`, say that only `/workspace` survives a stop, that the sandbox stops after 10 idle minutes, and that a background command ends with it. S9a says nothing survives a stop and names 30 minutes.
+- [ ] Change: steps 2 and 5 of the start sequence. A new instance that finds the container running repeats step 2. A save runs `backups.backup({ dir: "/workspace" })` with no `exclude` and no `signal`. It stores the new record with the old one added to `stale` in one write, then deletes each stale record from R2 and removes it from the list. A delete that fails stays in `stale`.
+- [ ] Change: the idle clock (D46). The end of `exec`, `read` and `write` sets the alarm 10 minutes ahead. The alarm does nothing while a call is in flight or when the container is not running. Otherwise it saves and then calls `destroy()`, as one unit in the queue. `status` never moves the alarm and never starts the container.
+- [ ] Change: `sandbox_stop` ends the running foreground command with signal 15, waits for it to exit, then runs the same save and `destroy()` unit (D47). After `exec` or `write`, a save runs when the last one is over 15 minutes old (D39). A save never runs without the marker (D40).
+- [ ] Change: a failed save keeps the container, stores the error with the time of the first failure, and sets the alarm again. The alarm handler catches the failure itself. Six hours after the first failure, the alarm calls `destroy()` without a save (D48).
+- [ ] Change: `sandbox_exec` appends the save error to its result while one is stored, and reports once when the 6-hour cap lost work. `sandbox_stop` reports the saved size, which is the stored, compressed size. `UserSandbox` logs `sandbox_save` and `sandbox_restore` with bytes and milliseconds, and `sandbox_stop` with its reason.
 - [ ] Result: a file the agent wrote yesterday is still in `/workspace` today.
-- [ ] Unit, default pool: the pure rule that decides when a save is due. A stored save error appears in the next `sandbox_exec` result.
-- [ ] Unit, container pool: a file survives `stop()` and the next command. A restore replaces a `/workspace` that is not empty. With the marker removed from a running container, the next call restores the last save and does not save over it. The alarm saves and then stops the container. A save that fails leaves the container running. A second save deletes the first record from R2.
-- [ ] Live, on `wrangler dev` and then in production: ask the agent to write a random word to `notes/a.txt` and to stop the sandbox, then to read the file. Then write a second word, send nothing for 11 minutes, and read it. Pass: both reads return the word. Workers Logs show a save and a stop with reason `idle` before the second read.
-- [ ] Perf: the `sandbox_save` and `sandbox_restore` log lines. Fill `/workspace` with `head -c 100M /dev/urandom`, then stop and read. Measure production first, five runs. The local figures are 1.8 to 1.9 s to save and 1.8 to 2.9 s to restore. Fail: either over 20 s at the median.
-- [ ] Risk: a restore needs free disk for the restored files, and for both copies when `/workspace` is not empty. `basic` has 4 GB of disk, and the image uses part of it. A process that writes during a save can leave a torn file in that save.
+- [ ] Unit, default pool: the pure rules that decide when a save is due and when the 6-hour cap is reached. A stored save error appears in the next `sandbox_exec` result. `bun run guard` still fails on an alarm write under `src/agent/tools/`.
+- [ ] Unit, container pool: a file survives `stop()` and the next command. A restore replaces a `/workspace` that is not empty. With the marker removed from a running container, the next call restores the last save and does not save over it. The alarm saves and then stops the container. The alarm does nothing while a command runs, and `status()` does not move it. `stop()` during `sleep 300` returns within 10 s, and a file written before it is in the next session. A save that fails leaves the container running. A second save deletes the first record from R2. The tests fire the alarm with `runDurableObjectAlarm` from `cloudflare:test`, which `@cloudflare/vitest-plugin` 1.9.2 exports.
+- [ ] Live, on `wrangler dev` and then in production: ask the agent to write a random word to `notes/a.txt` and to stop the sandbox, then to read the file. Then write a second word, send nothing for 11 minutes, and read it. Last, ask it to run `sleep 300 & echo started` with no time limit set. Pass: both reads return the word. Workers Logs show a save and a stop with reason `idle` before the second read. The `tool-timing` line for the last command is under 5,000 ms. If that command hangs in production, stop and tell the owner, because the queue is blocked.
+- [ ] Perf: the `sandbox_save` and `sandbox_restore` log lines. Fill `/workspace` with `head -c 100M /dev/urandom`, then stop and read. Measure production first, five runs. The local figures are 1.8 to 1.9 s to save and 1.8 to 2.9 s to restore. Fail: either over 20 s at the median. End the production run by deleting the file and stopping, so the owner's last save is small.
+- [ ] Risk: a restore needs free disk for the restored files, and for both copies when `/workspace` is not empty. `basic` has 4 GB of disk, and the image uses part of it. A background command that writes during a save can leave a torn file in that save. A crash between `backup()` and storing the record leaves one R2 object that nothing deletes.
 
 ## S9c. The egress allowlist and host approval
 
@@ -269,6 +289,7 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 11. Which hosts start out allowed (D36). Recommendation: none. The other choice approves the package registries in advance: `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, and `deb.debian.org`.
 12. The instance size. Recommendation: `basic`, at most about $0.03 for each hour the sandbox runs, with a stop after 10 idle minutes. `standard-1` has 1/2 vCPU and 4 GiB for about $0.07.
 13. `UserSandbox` keeps the record of its last save (D41). Recommendation: accept it, and add that exception to the first rule in SPEC.md.
+14. What happens when a save keeps failing (D48). Recommendation: stop the container after 6 hours and tell the owner that the work since the last good save is lost. The other choices are to keep the container running at about $0.03 an hour until a save works, or to stop at the first failure.
 
 ## Unproven
 
@@ -297,6 +318,9 @@ Every sandbox tool is offered in `chat` and `routine` mode, and not in `browser`
 - A command in a deployed container inherits only `PATH`. Locally it inherits the environment of PID 1 (S9a). Production on 2026-11-29 confirmed it. `env` printed `PATH`, the `HOME=/root` that `exec` passes, and bash's own `PWD`, `SHLVL` and `_`. It printed no image `ENV` line (`NODE_VERSION`), no `HOSTNAME` and no `CLOUDFLARE_*`. Locally the same command also printed the image's `ENV` and workerd's `CLOUDFLARE_*` placeholders, and no Worker secret.
 - CI builds and pushes the sandbox image, and the token's scope is enough (S9a). Proved by run 46267147986, which pushed `pi-durable-personal-agent-usersandbox-sandbox` and created the container application.
 - Production times for a save and a restore (S9b). S9a measured the cold start: 247 ms median after a stop, and 8.4 s for the first start after the deploy.
+- A foreground command that leaves a child holding its output returns in production (S9b). Locally it returned after 2.2 s.
+- `ExecProcess.kill(15)` delivers signal 15 to `timeout` in the container (S9b).
+- An alarm that keeps retrying holds off the 30-minute inactivity timeout (S9b).
 - The intercepts and the inactivity timeout survive a real deploy. Locally an abort kept the intercepts and a `wrangler dev` reload dropped them (S9c).
 - A raw TCP connection carries no data in production. Locally the connect succeeded and no byte passed (S9c).
 - The wildcard route and Universal SSL serve a preview hostname on the owner's domain (S9e).
