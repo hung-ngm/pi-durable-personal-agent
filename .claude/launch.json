@@ -4,7 +4,7 @@
 		{
 			"name": "wrangler-dev",
 			"runtimeExecutable": "bunx",
-			"runtimeArgs": ["wrangler", "dev", "--port", "8787"],
+			"runtimeArgs": ["wrangler", "dev", "--port", "8787", "--var", "PREVIEW_DOMAIN:preview.localhost"],
 			"port": 8787
 		}
 	]

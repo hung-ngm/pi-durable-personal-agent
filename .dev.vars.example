@@ -53,3 +53,6 @@ MODEL=
 # Sender of the sign-in code. Must be on a sending domain onboarded to Cloudflare Email Service.  [step 3]
 # `wrangler dev` does not send email. It logs the message, and the code, to the console.
 EMAIL_FROM=
+
+# PREVIEW_DOMAIN, the domain of sandbox preview links, is set in wrangler.jsonc. `bun run dev` sets it to
+# preview.localhost, so a link opens as http://<token>.preview.localhost:8787/. Do not set it here.  [S9e]

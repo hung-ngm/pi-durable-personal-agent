@@ -4,7 +4,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "wrangler dev",
+		"dev": "wrangler dev --var PREVIEW_DOMAIN:preview.localhost",
 		"build": "vite build web",
 		"types": "wrangler types",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p web",
