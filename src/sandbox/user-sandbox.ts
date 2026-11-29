@@ -27,6 +27,7 @@ export type Sandbox = {
 	write(path: string, content: string): Promise<FileResult<object>>;
 	stop(): Promise<Stopped>;
 	status(): Promise<{ session: Session | null; savedAt: number | null }>;
+	fetch(request: Request): Promise<Response>;
 };
 export type Stopped = { savedBytes: number | null; error: string | null };
 
@@ -60,6 +61,24 @@ const COMMAND: ContainerExecOptions = {
 };
 const DRAIN = 'cat -- "$1"; rm -f -- "$1"';
 const BACKGROUND = 'mkdir -p /tmp/sandbox && setsid bash -lc "$1" >"$2" 2>&1 </dev/null & echo $!';
+
+export const PORT_HEADER = "x-sandbox-port";
+export const SESSION_HEADER = "x-sandbox-session";
+export const PREVIEW_PROBLEM = "x-sandbox-preview";
+
+export type PreviewProblem = "stopped" | "unreachable";
+
+const STOPPED =
+	"The sandbox behind this link has stopped. Ask the agent to start the server again and share a new link.";
+const UNREACHABLE =
+	"Nothing answered on this port in the sandbox. Ask the agent to check that the server runs and listens on 0.0.0.0.";
+
+function problem(status: 502 | 503, kind: PreviewProblem, text: string): Response {
+	return new Response(`${text}\n`, {
+		status,
+		headers: { "content-type": "text/plain; charset=utf-8", [PREVIEW_PROBLEM]: kind },
+	});
+}
 
 const log = (fields: { event: string } & Record<string, unknown>) => console.log(JSON.stringify(fields));
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
@@ -144,6 +163,8 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 	#starting: Promise<Session> | undefined;
 	#inFlight = 0;
 	#running: ExecProcess | undefined;
+	#current: Session | undefined;
+	#reading: Promise<Session | null> | undefined;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -223,6 +244,24 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		};
 	}
 
+	override async fetch(request: Request): Promise<Response> {
+		const port = Number(request.headers.get(PORT_HEADER));
+		const sessionId = request.headers.get(SESSION_HEADER);
+		const forwarded = new Request(request);
+		forwarded.headers.delete(PORT_HEADER);
+		forwarded.headers.delete(SESSION_HEADER);
+		if (!this.#container.running) return problem(503, "stopped", STOPPED);
+		const current = this.#current ?? (await this.#readCurrent());
+		if (current === null || current.id !== sessionId) return problem(503, "stopped", STOPPED);
+		await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+		try {
+			return await this.#container.getTcpPort(port).fetch(forwarded);
+		} catch (error) {
+			log({ event: "sandbox_preview_failed", error: errorText(error).replace(/[0-9a-f]{40}/g, "<token>") });
+			return problem(502, "unreachable", UNREACHABLE);
+		}
+	}
+
 	override async alarm(): Promise<void> {
 		try {
 			if (this.#inFlight > 0 || !this.#container.running) return;
@@ -274,10 +313,25 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		return this.#starting;
 	}
 
+	#readCurrent(): Promise<Session | null> {
+		this.#reading ??= this.#marker()
+			.then((found) => {
+				if (found !== null && this.#container.running) this.#current = found;
+				return found;
+			})
+			.finally(() => {
+				this.#reading = undefined;
+			});
+		return this.#reading;
+	}
+
 	async #start(): Promise<Session> {
 		if (this.#container.running) {
 			const found = await this.#marker();
-			if (found !== null) return found;
+			if (found !== null) {
+				this.#current = found;
+				return found;
+			}
 		} else {
 			const image = this.#container.images.sandbox;
 			if (image === undefined) throw new Error("wrangler.jsonc declares no sandbox image");
@@ -299,6 +353,7 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		const session = { id: crypto.randomUUID(), startedAt: Date.now() };
 		await this.#files.writeFile(MARKER, `${session.id} ${session.startedAt}\n`);
 		await this.#container.setInactivityTimeout(INACTIVITY_MS);
+		this.#current = session;
 		return session;
 	}
 
@@ -363,6 +418,7 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 			return { savedBytes: null, error: saved.error };
 		}
 		await this.#container.destroy();
+		this.#current = undefined;
 		log({ event: "sandbox_stop", reason: saved.kind === "failed" ? "save_failed" : reason });
 		return { savedBytes: saved.kind === "saved" ? saved.bytes : null, error: null };
 	}

@@ -55,6 +55,7 @@ import { questionAnsweredBy } from "./routines/questions";
 import { failStaleRuns, listRoutines, nextDueAt, recordOutcome } from "./routines/routines";
 import { type RoutineStartDeps, startDueRuns } from "./routines/start";
 import { deniedHosts, egress } from "./sandbox/egress";
+import { type PreviewTarget, previewDomain, previewTarget } from "./sandbox/ports";
 import { logTiming } from "./tool-timing";
 import { Answer } from "./tools/owner";
 import {
@@ -204,6 +205,7 @@ export class UserAgent extends DurableObject<Env> {
 			browserModel: browserModel(this.env, this.#access),
 			sandbox: this.sandbox(),
 			sandboxDenied: this.#denied,
+			previewDomain: previewDomain(this.env.PREVIEW_DOMAIN, this.env.BETTER_AUTH_URL),
 			devTools: this.devTools(),
 		};
 		const { registry, toolsFor } = buildRegistry(this.#deps);
@@ -427,6 +429,10 @@ export class UserAgent extends DurableObject<Env> {
 			},
 			request,
 		);
+	}
+
+	async previewTarget(token: string): Promise<PreviewTarget | null> {
+		return previewTarget(this.#db, token, this.now());
 	}
 
 	async browserLiveView(taskId: string): Promise<{ url: string } | { error: string }> {

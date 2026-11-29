@@ -9,6 +9,10 @@ export async function recordSession(db: Db, session: Session, now: number): Prom
 			session.startedAt,
 		);
 		await tx.run(
+			"DELETE FROM sandbox_ports WHERE session_id IN (SELECT id FROM sandbox_sessions WHERE ended_at IS NULL AND id <> ?)",
+			session.id,
+		);
+		await tx.run(
 			"UPDATE sandbox_sessions SET ended_at = ? WHERE ended_at IS NULL AND id <> ?",
 			now,
 			session.id,
@@ -17,5 +21,10 @@ export async function recordSession(db: Db, session: Session, now: number): Prom
 }
 
 export async function closeSessions(db: Db, now: number): Promise<void> {
-	await db.run("UPDATE sandbox_sessions SET ended_at = ? WHERE ended_at IS NULL", now);
+	await db.transaction(async (tx) => {
+		await tx.run(
+			"DELETE FROM sandbox_ports WHERE session_id IN (SELECT id FROM sandbox_sessions WHERE ended_at IS NULL)",
+		);
+		await tx.run("UPDATE sandbox_sessions SET ended_at = ? WHERE ended_at IS NULL", now);
+	});
 }

@@ -18,7 +18,8 @@
 		"AI_GATEWAY_ID": "default",
 		"MODEL": "claude-sonnet-5-5",
 		"BROWSER_MODEL": "",
-		"EMAIL_FROM": "agent@pidurableagent.app"
+		"EMAIL_FROM": "agent@pidurableagent.app",
+		"PREVIEW_DOMAIN": "pidurableagent.app"
 	},
 	"durable_objects": {
 		"bindings": [

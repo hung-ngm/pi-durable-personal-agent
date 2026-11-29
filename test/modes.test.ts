@@ -117,6 +117,7 @@ describe("conversation modes", () => {
 			"sandbox_read",
 			"sandbox_write",
 			"sandbox_stop",
+			"sandbox_expose_port",
 			"dev_risky_echo",
 			"dev_vault_echo",
 		]);
@@ -174,6 +175,7 @@ describe("conversation modes", () => {
 			"sandbox_read",
 			"sandbox_write",
 			"sandbox_stop",
+			"sandbox_expose_port",
 		]);
 		expect(Object.keys(view.sections).sort()).toEqual([
 			"persona",
@@ -200,6 +202,7 @@ describe("conversation modes", () => {
 				sql.exec("DROP TABLE conversation_modes");
 				sql.exec("DROP TABLE sandbox_sessions");
 				sql.exec("DROP TABLE sandbox_hosts");
+				sql.exec("DROP TABLE sandbox_ports");
 				sql.exec("ALTER TABLE browser_sessions DROP COLUMN vault_filled");
 				sql.exec("UPDATE app_schema SET version = 6");
 				sql.exec(

@@ -1,8 +1,15 @@
 import { arr, bool, int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { ExecInput, ExecResult } from "../../sandbox/user-sandbox";
+import {
+	type ExecInput,
+	type ExecResult,
+	PREVIEW_PROBLEM,
+	type Sandbox,
+	type Session,
+} from "../../sandbox/user-sandbox";
 import type { SaveProblem } from "../../sandbox/workspace";
 import type { AgentDeps } from "../harness";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "../sandbox/hosts";
+import { exposePort, previewLink, previewRequest } from "../sandbox/ports";
 import { closeSessions, recordSession } from "../sandbox/sessions";
 import { logTiming } from "../tool-timing";
 import { appTool } from "./manifest";
@@ -10,6 +17,7 @@ import { text } from "./result";
 import { untrusted } from "./untrusted";
 
 const DEFAULT_SECONDS = 60;
+const PROBE_MS = 5_000;
 const OUTPUT_LIMIT = 12_100;
 
 type Answer<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -64,7 +72,58 @@ function hostList(args: unknown): { hosts: Host[]; reason: string } {
 	return { hosts: [...new Set(hosts)], reason };
 }
 
-export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "sandboxDenied" | "db" | "now">) {
+const afterProbeLimit = () =>
+	new Promise<null>((resolve) =>
+		AbortSignal.timeout(PROBE_MS).addEventListener("abort", () => resolve(null)),
+	);
+
+async function probe(sandbox: Sandbox, link: string, port: number, session: Session): Promise<string> {
+	const request = previewRequest(new Request(link), port, session.id);
+	let response: Response | null;
+	try {
+		response = await Promise.race([sandbox.fetch(request), afterProbeLimit()]);
+	} catch (error) {
+		logTiming({ event: "sandbox_error", tool: "sandbox_expose_port", error: "probe failed" });
+		return `The check of GET / failed (${error instanceof Error ? error.name : "unknown error"}).`;
+	}
+	if (response === null) return `Nothing answered GET / on port ${port} within 5 s.`;
+	await response.body?.cancel();
+	const problem = response.headers.get(PREVIEW_PROBLEM);
+	if (problem === "unreachable")
+		return `Nothing listens on port ${port} where the link can reach it. Start the server with background true, listening on 0.0.0.0 and not 127.0.0.1, then share the port again to check.`;
+	if (problem === "stopped") return "The sandbox stopped before the check, so the link shows an error page.";
+	return `GET / on the link answered ${response.status}.`;
+}
+
+function exposeTool(deps: Pick<AgentDeps, "sandbox" | "db" | "now" | "appUrl">, domain: string) {
+	return appTool({
+		name: "sandbox_expose_port",
+		modes: ["chat", "routine"],
+		risk: "audit",
+		description:
+			"Share a web server that runs in the owner's sandbox, and get a link that opens it in a browser. Start the server first with sandbox_exec and background true, listening on 0.0.0.0. Returns the link and what GET / answered. Anyone with the link can open it without signing in. It works until the sandbox stops, which is 10 minutes after the last command or page request, and for 24 hours at most. Sharing the same port again in the same session returns the same link. Recorded in the audit log.",
+		parameters: obj({ port: int({ minimum: 1, maximum: 65_535 }) }),
+		replay: "safe",
+		async execute({ port }) {
+			const answered = await answer("sandbox_expose_port", deps.sandbox.status());
+			if (!answered.ok)
+				return text(`The sandbox call failed (${answered.error}), so no link was made.`, true);
+			const { session } = answered.value;
+			if (session === null)
+				return text(
+					"The sandbox is not running, so there is nothing to share. Start the server with sandbox_exec and background true, then share its port.",
+					true,
+				);
+			await recordSession(deps.db, session, deps.now());
+			const link = previewLink(await exposePort(deps.db, session, port, deps.now()), domain, deps.appUrl);
+			return text(`Port ${port} is shared at ${link}\n${await probe(deps.sandbox, link, port, session)}`);
+		},
+	});
+}
+
+export function sandboxTools(
+	deps: Pick<AgentDeps, "sandbox" | "sandboxDenied" | "db" | "now" | "previewDomain" | "appUrl">,
+) {
 	return [
 		appTool({
 			name: "sandbox_exec",
@@ -203,5 +262,6 @@ export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "sandboxDenied" |
 				);
 			},
 		}),
+		...(deps.previewDomain === null ? [] : [exposeTool(deps, deps.previewDomain)]),
 	];
 }

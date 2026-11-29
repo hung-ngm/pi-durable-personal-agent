@@ -5,6 +5,8 @@ import type { Parsed } from "./agent/memory/parse";
 import { parsePersonalInfo } from "./agent/memory/personal-info";
 import { type FactResult, parseFact } from "./agent/memory/profile";
 import { parseWorkstreamSave } from "./agent/memory/workstreams";
+import { previewDomain, previewHost, previewRequest } from "./agent/sandbox/ports";
+import { logTiming } from "./agent/tool-timing";
 import type { UserAgent } from "./agent/user-agent";
 import { NAME_PATTERN, parseAddVaultItem } from "./agent/vault/parse";
 import type { VaultError } from "./agent/vault/types";
@@ -20,6 +22,7 @@ import {
 } from "./channels/telegram";
 import { parseEntryQuery } from "./channels/web-socket";
 import { googleClient } from "./integrations/google";
+import type { Sandbox } from "./sandbox/user-sandbox";
 
 export { DirectoryBackupGateway } from "@cloudflare/sandbox";
 export { UserAgent } from "./agent/user-agent";
@@ -272,45 +275,106 @@ async function artifactImage(env: Env, userId: string, id: string): Promise<Resp
 	});
 }
 
-export default {
-	async fetch(request, env, ctx) {
-		const url = new URL(request.url);
-		if (url.pathname === "/health") return Response.json({ ok: true });
-		if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
-			return telegramWebhook(request, env, ctx);
-		if (crossOrigin(request, url)) return errorResponse(403, "Forbidden");
-		if (url.pathname.startsWith("/api/auth/")) {
-			if (!AUTH_ROUTES.has(url.pathname)) return notFound();
-			if (url.pathname === "/api/auth/email-otp/send-verification-otp" && !(await forOwner(request, env)))
-				return Response.json({ success: true });
-			return getAuth(env).handler(request);
-		}
+async function ownerId(env: Env): Promise<string | null> {
+	const email = ownerEmail(env);
+	if (email === null) return null;
+	const owner = await env.DB.prepare("select id from user where lower(email) = ?")
+		.bind(email)
+		.first<{ id: string }>();
+	return owner?.id ?? null;
+}
 
-		const owner = await sessionOwner(env, request);
-		if (owner === null) return errorResponse(401, "Unauthorized");
-		const matches = ROUTES.filter((candidate) => candidate.pattern.test({ pathname: url.pathname }));
-		if (matches.length === 0) return notFound();
-		const found = matches.find((candidate) => candidate.method === request.method);
-		if (found === undefined)
-			return errorResponse(405, `${request.method} is not allowed here`, {
-				Allow: matches.map((candidate) => candidate.method).join(", "),
-			});
-		return found.handle({
-			request,
-			env,
-			url,
-			id: found.pattern.exec({ pathname: url.pathname })?.pathname.groups.id ?? "",
-			owner,
-			agent: env.USER_AGENT.getByName(owner.userId),
+export type SandboxOf = (ownerId: string) => Pick<Sandbox, "fetch">;
+
+const NO_PREVIEW = "This preview link is not valid or has expired. Ask the agent for a new link.\n";
+
+const NO_ANSWER = "The sandbox did not answer this link. Ask the agent to check that the server runs.\n";
+
+const plain = (status: 404 | 502, text: string) =>
+	new Response(text, {
+		status,
+		headers: { "content-type": "text/plain; charset=utf-8", "referrer-policy": "no-referrer" },
+	});
+
+const noPreview = () => plain(404, NO_PREVIEW);
+
+async function preview(request: Request, env: Env, token: string | null, sandboxOf: SandboxOf) {
+	if (token === null) return noPreview();
+	const begin = performance.now();
+	const owner = await ownerId(env);
+	const found = performance.now();
+	const target = owner === null ? null : await env.USER_AGENT.getByName(owner).previewTarget(token);
+	const looked = performance.now();
+	const log = (status: number, forwarded = looked) =>
+		logTiming({
+			event: "sandbox_preview",
+			status,
+			ownerMs: Math.round(found - begin),
+			tokenMs: Math.round(looked - found),
+			forwardMs: Math.round(forwarded - looked),
 		});
-	},
+	if (owner === null || target === null) {
+		log(404);
+		return noPreview();
+	}
+	const response = await sandboxOf(owner)
+		.fetch(previewRequest(request, target.port, target.sessionId))
+		.catch(() => plain(502, NO_ANSWER));
+	log(response.status, performance.now());
+	if (response.webSocket !== null) return response;
+	const answer = new Response(response.body, response);
+	answer.headers.set("referrer-policy", "no-referrer");
+	return answer;
+}
+
+export async function handle(
+	request: Request,
+	env: Env,
+	ctx: ExecutionContext,
+	sandboxOf: SandboxOf,
+): Promise<Response> {
+	const url = new URL(request.url);
+	const host = previewHost(url.hostname, previewDomain(env.PREVIEW_DOMAIN, env.BETTER_AUTH_URL));
+	if (host.kind === "preview") return preview(request, env, host.token, sandboxOf);
+	return app(request, env, ctx, url);
+}
+
+async function app(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+	if (url.pathname === "/health") return Response.json({ ok: true });
+	if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+	if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
+		return telegramWebhook(request, env, ctx);
+	if (crossOrigin(request, url)) return errorResponse(403, "Forbidden");
+	if (url.pathname.startsWith("/api/auth/")) {
+		if (!AUTH_ROUTES.has(url.pathname)) return notFound();
+		if (url.pathname === "/api/auth/email-otp/send-verification-otp" && !(await forOwner(request, env)))
+			return Response.json({ success: true });
+		return getAuth(env).handler(request);
+	}
+
+	const owner = await sessionOwner(env, request);
+	if (owner === null) return errorResponse(401, "Unauthorized");
+	const matches = ROUTES.filter((candidate) => candidate.pattern.test({ pathname: url.pathname }));
+	if (matches.length === 0) return notFound();
+	const found = matches.find((candidate) => candidate.method === request.method);
+	if (found === undefined)
+		return errorResponse(405, `${request.method} is not allowed here`, {
+			Allow: matches.map((candidate) => candidate.method).join(", "),
+		});
+	return found.handle({
+		request,
+		env,
+		url,
+		id: found.pattern.exec({ pathname: url.pathname })?.pathname.groups.id ?? "",
+		owner,
+		agent: env.USER_AGENT.getByName(owner.userId),
+	});
+}
+
+export default {
+	fetch: (request, env, ctx) => handle(request, env, ctx, (owner) => env.USER_SANDBOX.getByName(owner)),
 	async scheduled(_controller, env) {
-		const email = ownerEmail(env);
-		if (email === null) return;
-		const owner = await env.DB.prepare("select id from user where lower(email) = ?")
-			.bind(email)
-			.first<{ id: string }>();
-		if (owner !== null) await env.USER_AGENT.getByName(owner.id).runAlarmIfLost();
+		const owner = await ownerId(env);
+		if (owner !== null) await env.USER_AGENT.getByName(owner).runAlarmIfLost();
 	},
 } satisfies ExportedHandler<Env>;

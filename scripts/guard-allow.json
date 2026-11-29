@@ -20,6 +20,7 @@
 		"src/agent/db.ts#8": "db4bfcad953d41c8",
 		"src/agent/db.ts#9": "4c50c23aae6a76bf",
 		"src/agent/db.ts#10": "22096407ae5a46fa",
+		"src/agent/db.ts#11": "5d5234b7b4dbd00e",
 		"migrations/0001_better_auth.sql": "d19f12e34b36000a",
 		"migrations/0002_telegram.sql": "b97ccae56c5d244c",
 		"migrations/0003_rate_limit.sql": "c61c0100242930f4"

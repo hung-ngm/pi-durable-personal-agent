@@ -12,6 +12,8 @@ The vault keeps your logins, cards and notes encrypted. When the agent needs one
 
 The agent hands browser work to a browser worker on Kernel. The worker writes Playwright scripts first, acts on accessibility refs when a script cannot find a control, and uses the mouse, keyboard and screenshots last. Each task shows as a card in web chat with the live browser. Press **Take over** to click and type in it, **Full screen** to fill the window, and **Stop** to end the task and close its browser. The worker asks you, on Telegram and in web chat, before it posts, sends, buys, or deletes anything. When you ask for a picture, the worker saves the screen, the whole page, one part of it, or an image on it. Web chat shows the images inline, and Telegram sends them as photos.
 
+The agent runs commands in a Linux sandbox, a container of your own. It can start a web server there and share it. It sends you a link such as `https://<token>.pidurableagent.app/` that opens the server in your browser. Each link has a hostname of its own, under a domain that serves nothing else, so a page from the sandbox cannot use your sign-in to the app. Anyone with the link can open it without signing in. A link works until the sandbox stops, which is 10 minutes after the last command or page request, and for 24 hours at most. Stopping the sandbox ends every link.
+
 - [SPEC.md](SPEC.md) lists the requirements.
 - [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
 
@@ -103,6 +105,8 @@ You need Bun 1.4.4, and Docker running for `bun run dev`, which builds the sandb
 
 6. Open `http://localhost:8787`, enter your `OWNER_EMAIL` address, and click **Send code**. The local `send_email` binding sends nothing. It prints the message in the `wrangler dev` output, and the subject line holds the code.
 
+`bun run dev` sets `PREVIEW_DOMAIN` to `preview.localhost`, so a link that the agent shares opens as `http://<token>.preview.localhost:8787/`.
+
 Telegram cannot reach `localhost`. To test the bot locally, run a `cloudflared` tunnel to port 8787 and point the webhook at it with `bun scripts/telegram-webhook.ts <tunnel URL>`. The tunnel needs outbound port 7844.
 
 To run the typecheck, the linter, and the tests, use this command:
@@ -162,9 +166,14 @@ To deploy your own copy, follow these steps:
 4. In AI Gateway, open the `default` gateway and store your OpenAI API key under **Provider Keys**, with the alias `default`. If the gateway does not exist yet, create it with that name. To run another model, store that provider's key and set `MODEL` to an id from Pi's `cloudflare-ai-gateway` catalog, which has no provider prefix, such as `gpt-6.2-sol` or `claude-sonnet-5-5`.
 5. Add a domain to your Cloudflare account, then onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain. On the Workers Free plan, Email Service sends only to verified addresses, so verify `OWNER_EMAIL`.
 6. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL. `BROWSER_MODEL` picks the browser worker's model. Leave it empty to use `MODEL`.
-7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-8. In Google Cloud, enable the Gmail, Google Calendar and People APIs. On the OAuth consent screen, add yourself as a test user. Create an OAuth client of type **Web application** with the redirect URI `<your worker URL>/api/auth/callback/google`.
-9. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
+7. Choose a domain for sandbox previews and add it to your Cloudflare account. It must serve no other site, and the app must not run on it or under it. Set `PREVIEW_DOMAIN` in `wrangler.jsonc` to that domain, or leave it empty to turn previews off. Then add two settings on that zone in the dashboard:
+   - A DNS record of type `AAAA`, with name `*` and content `100::`, proxied.
+   - Under **Workers Routes**, the route `*.<your domain>/*` to the Worker `pi-durable-personal-agent`.
+
+   Do not put the route in `wrangler.jsonc`. With a `routes` entry, `wrangler dev` rewrites the host of every request, and previews stop working locally. Every link uses the first level of subdomains, because Universal SSL covers only that level.
+8. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+9. In Google Cloud, enable the Gmail, Google Calendar and People APIs. On the OAuth consent screen, add yourself as a test user. Create an OAuth client of type **Web application** with the redirect URI `<your worker URL>/api/auth/callback/google`.
+10. Set the Worker secrets. Run this command once for each name, and paste the value when it asks:
 
    ```bash
    bunx wrangler secret put <NAME>
@@ -183,15 +192,15 @@ To deploy your own copy, follow these steps:
    | `GOOGLE_CLIENT_ID` | The client ID of the Google OAuth client. |
    | `GOOGLE_CLIENT_SECRET` | The client secret of the Google OAuth client. |
 
-10. Push to `main`, and wait for the deploy to pass.
-11. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
+11. Push to `main`, and wait for the deploy to pass.
+12. Point the bot at the Worker. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or from `.dev.vars`, and the secret must match the Worker secret:
 
     ```bash
     bun scripts/telegram-webhook.ts https://<your worker URL>
     ```
 
-12. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
-13. On the Settings tab, click **Link Google** and allow every permission. Google warns that it has not verified the app. Click **Continue**, since the app is yours.
+13. Sign in on the web, click **Link Telegram**, and open the link it shows. The bot answers "Linked." when the link works.
+14. On the Settings tab, click **Link Google** and allow every permission. Google warns that it has not verified the app. Click **Continue**, since the app is yours.
 
 Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](docs/plan.md) lists the Worker secrets it needs. Before you push a step, set each of its secrets with `bunx wrangler secret put <NAME>`.
 
@@ -203,6 +212,14 @@ Containers need the Workers Paid plan. Each remaining step in [docs/plan.md](doc
 - In the sandbox, only a note secret of 8 or more printable ASCII characters, with no space at either end, goes into a header. A login, a card, or a handle in a URL or a body is not swapped. Store only the token part as the note and keep the scheme in the command, such as `Authorization: Basic {{vault:api-login}}`, because the mask knows only the stored text. A note that holds `Basic dXNlcjpwYXNz` is not masked where an origin repeats `dXNlcjpwYXNz` alone.
 - A sandbox request that carries a secret waits for the whole response, up to 10 MiB, and then masks it. A larger response fails with 502, which includes a `git clone` of a private repository of that size. A streaming API shows nothing until it ends, a download cannot resume because `Range` is dropped, and the request fails after 600 s. A response compressed with anything but gzip or brotli fails with 502.
 - The sandbox response mask knows the same forms as the chat mask. It misses a value that an origin returns in another form, such as an HTML entity, UTF-16 text, or a value inside a compressed file, the plain and JSON-escaped forms of a value that is not ASCII, and a value with capital letters that an origin returns as a header name, which arrives lowercased. An origin that holds the value can also return it later in a response to a request with no handle, which is not masked. The secret's allowlist is your trust in that origin.
+- A preview link opens for anyone who has it, with no sign-in. Its token is 40 random hex characters. Your browser history keeps it, and so does the DNS resolver that looks up its hostname.
+- A link opened more than 10 minutes after the last command or page request shows 503, because the sandbox stopped and its server with it. Ask the agent to start the server again and share a new link.
+- A server must listen on `0.0.0.0`. In production, a server on `127.0.0.1` answers inside the sandbox but not through the link.
+- A dev server that checks the `Host` header must allow the preview domain, such as `server.allowedHosts: [".pidurableagent.app"]` in Vite.
+- An open WebSocket does not keep the sandbox running. The sandbox stops 10 minutes after the last command or HTTP request, even while a socket is open.
+- Anyone with a link keeps the sandbox running by loading pages, for up to 24 hours, at about $0.03 an hour.
+- A preview page runs in your browser, which reaches the whole Internet. A page the agent was tricked into writing can send what the sandbox holds to any site once you open it. Vault values and model keys never enter the sandbox, so they cannot leave this way. A page on the preview domain can also imitate the app's sign-in page.
+- The route `*.<domain>/*` takes every subdomain of the preview domain that has no more specific route.
 - The filter that hides one-time codes in untrusted text also hides ordinary six-digit numbers, such as a byte count.
 - Replacing vault values with handles is a guard, not a proof. It misses a value split across two tool results, a value in the middle of a longer base64 string, and values under 8 characters, such as card security codes and expiry dates.
 - While the OAuth consent screen is in **Testing** status, Google likely expires the refresh token after 7 days, and the agent then sends you the Settings link to link again. To avoid that, click **Publish app** on the consent screen. A personal app needs no verification, and Google keeps showing the unverified warning when you link.

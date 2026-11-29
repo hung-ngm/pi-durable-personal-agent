@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelAccess } from "../src/agent/harness";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
-import type { Sandbox, Session, Stopped } from "../src/sandbox/user-sandbox";
+import { PREVIEW_PROBLEM, type Sandbox, type Session, type Stopped } from "../src/sandbox/user-sandbox";
 import type { SaveProblem } from "../src/sandbox/workspace";
 
 export { DirectoryBackupGateway, default, SandboxEgress, UserSandbox } from "../src/worker";
@@ -40,6 +40,8 @@ export type SandboxCall = {
 	auditStatus: string | null;
 };
 type SandboxScript = { steps: SandboxStep[]; next: number };
+export type PreviewAnswer = { status: number } | { problem: "unreachable" | "stopped" } | { hang: true };
+export type PreviewCall = { url: string; port: string | null; session: string | null };
 
 const fakeSession = (id = "fake-1"): Session => ({ id, startedAt: 1_000 });
 
@@ -149,8 +151,36 @@ export class UserAgent extends ProductionUserAgent {
 				return { ok: true, session: fakeSession() };
 			},
 			stop: async () => kv.get<Stopped>("sandbox-stop") ?? { savedBytes: null, error: null },
-			status: async () => ({ session: null, savedAt: null }),
+			status: async () => ({ session: kv.get<Session>("sandbox-session") ?? null, savedAt: null }),
+			fetch: async (request) => {
+				kv.put("preview-calls", [
+					...this.previewCalls(),
+					{
+						url: request.url,
+						port: request.headers.get("x-sandbox-port"),
+						session: request.headers.get("x-sandbox-session"),
+					},
+				]);
+				const answer = kv.get<PreviewAnswer>("preview-answer") ?? { status: 200 };
+				if ("hang" in answer) return new Promise(() => undefined);
+				if ("problem" in answer)
+					return new Response("problem", { status: 502, headers: { [PREVIEW_PROBLEM]: answer.problem } });
+				return new Response("served", { status: answer.status });
+			},
 		};
+	}
+
+	sandboxSession(session: Session | null): void {
+		if (session === null) this.ctx.storage.kv.delete("sandbox-session");
+		else this.ctx.storage.kv.put("sandbox-session", session);
+	}
+
+	previewAnswer(answer: PreviewAnswer): void {
+		this.ctx.storage.kv.put("preview-answer", answer);
+	}
+
+	previewCalls(): PreviewCall[] {
+		return this.ctx.storage.kv.get<PreviewCall[]>("preview-calls") ?? [];
 	}
 
 	sandboxScript(steps: SandboxStep[]): void {
