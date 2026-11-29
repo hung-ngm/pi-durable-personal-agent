@@ -86,6 +86,14 @@ export class UserAgent extends ProductionUserAgent {
 		return Date.now() + (this.ctx.storage.kv.get<number>("clock-offset") ?? 0);
 	}
 
+	protected override wakeBudgetMs(): number {
+		return this.ctx.storage.kv.get<number>("wake-budget") ?? 0;
+	}
+
+	waitBudget(ms: number): void {
+		this.ctx.storage.kv.put("wake-budget", ms);
+	}
+
 	script(responses: ScriptStep[]): void {
 		this.ctx.storage.kv.put("script", { responses, next: 0 } satisfies Script);
 	}

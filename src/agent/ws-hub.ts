@@ -47,8 +47,14 @@ export function webSocketHub(ctx: DurableObjectState, db: Db, main: Conversation
 		socket: WebSocket,
 		window: ConversationWindow = savedCursor(socket),
 	): Promise<void> => {
+		await unwatch(socket);
 		const watch = await main.watch(context, window);
 		watches.set(socket, watch);
+		void watch.closed.then((end) => {
+			if (end.kind === "stopped" || end.kind === "aborted" || watches.get(socket) !== watch) return;
+			watches.delete(socket);
+			if (socket.readyState === WebSocket.OPEN) socket.close(1011, "Lost session watch");
+		});
 		try {
 			const frames = await Promise.all([build("approvals"), build("setups"), build("browser")]);
 			sendView(socket, serverFrame({ type: "view", view: watch.value }), watch.value);

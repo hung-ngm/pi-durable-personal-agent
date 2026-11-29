@@ -1,4 +1,4 @@
-import { evictDurableObject, runDurableObjectAlarm, SELF } from "cloudflare:test";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { ApprovalCard, ServerFrame } from "../shared/contracts";
 
 import { ORIGIN, type Session, script as scriptFor, signIn } from "./helpers";
-import type { ScriptStep } from "./worker";
+import type { ScriptStep, UserAgent } from "./worker";
 
 let session: Session;
 beforeAll(async () => {
@@ -15,6 +15,8 @@ beforeAll(async () => {
 
 const owner = () => env.USER_AGENT.getByName(session.userId);
 const script = (responses: ScriptStep[]) => scriptFor(session.userId, responses);
+const waitBudget = (ms: number) =>
+	runInDurableObject(owner(), (instance: UserAgent) => instance.waitBudget(ms));
 
 class Tab {
 	view: ConversationView | undefined;
@@ -136,6 +138,24 @@ describe("web chat", () => {
 			if (!answered) await new Promise((resolve) => setTimeout(resolve, 250));
 		}
 		expect(answered).toBe(true);
+	});
+
+	it("holds the alarm open while a turn runs, and lets it end once the turn is done", async () => {
+		const answer = "slowly ".repeat(300).trim();
+		await script([answer]);
+		await waitBudget(30_000);
+		const tab = await Tab.open();
+		tab.send("hold-1", "take your time");
+		await tab.until((view) => live(view)?.run !== undefined);
+		tab.close();
+
+		expect(await runDurableObjectAlarm(owner())).toBe(true);
+		const check = await Tab.open();
+		const view = await check.until(() => true);
+		check.close();
+		await waitBudget(0);
+		expect(live(view)?.run).toBeUndefined();
+		expect(texts(view)).toContain(answer);
 	});
 
 	it("sends a reconnecting socket the current conversation", async () => {

@@ -21,7 +21,7 @@ import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
-import { HEARTBEAT_MS, nextAlarm } from "./alarm";
+import { HEARTBEAT_MS, nextAlarm, WAIT_BUDGET_MS } from "./alarm";
 import { Decision } from "./approvals/gate";
 import { type ApprovalNoticeDeps, approvalClosed, approvalOpened, decide } from "./approvals/notices";
 import { type Effects, effects, settleInterruptedEffects } from "./audit";
@@ -103,6 +103,8 @@ export class UserAgent extends DurableObject<Env> {
 	#main!: Conversation;
 	#hub!: WebSocketHub;
 	#arming: Promise<void> = Promise.resolve();
+	#waiting: Promise<void> | undefined;
+	#wakeChanged: (() => void) | undefined;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -115,6 +117,10 @@ export class UserAgent extends DurableObject<Env> {
 
 	protected now(): number {
 		return Date.now();
+	}
+
+	protected wakeBudgetMs(): number {
+		return WAIT_BUDGET_MS;
 	}
 
 	protected devTools(): boolean {
@@ -171,7 +177,10 @@ export class UserAgent extends DurableObject<Env> {
 			now: () => this.now(),
 			reply: this.#reply,
 			sendToOwner: (key, text) => this.#sendToOwner(key, text),
-			routinesChanged: () => this.#arm(),
+			routinesChanged: () => {
+				this.#wakeChanged?.();
+				return this.#arm();
+			},
 			approvalOpened: (approval) => approvalOpened(this.#notices, approval),
 			approvalClosed: (approval) => approvalClosed(this.#notices, approval),
 			vault: this.#vault,
@@ -195,11 +204,21 @@ export class UserAgent extends DurableObject<Env> {
 				models: this.#access.models,
 				registry,
 				now: () => this.now(),
-				onWake: (wake) => void this.#arm({ wake }).catch(() => this.ctx.abort("Alarm write failed")),
+				onWake: (wake) => {
+					this.#wakeChanged?.();
+					void this.#arm({ wake }).catch(() => this.ctx.abort("Alarm write failed"));
+				},
+				onReport: (report) =>
+					logTiming({
+						event: "pi_report",
+						kind: report.kind,
+						error: report.error instanceof Error ? report.error.message : String(report.error),
+					}),
 			},
 			context,
 		);
 		void this.#harness.closed.then((end) => {
+			this.#wakeChanged?.();
 			if (end.kind === "failed") this.ctx.abort("Harness failed");
 		});
 		const { model, thinkingLevel } = this.#access;
@@ -231,6 +250,36 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	override async alarm(): Promise<void> {
+		await this.#wakeStep();
+		if (this.#waiting !== undefined || !this.#harness.wake().active) return;
+		this.#waiting = this.#waitWhileActive(this.now() + this.wakeBudgetMs()).finally(() => {
+			this.#waiting = undefined;
+		});
+		await this.#waiting;
+		await this.#arm();
+	}
+
+	async #waitWhileActive(deadline: number): Promise<void> {
+		let wake = this.#harness.wake();
+		while (wake.active) {
+			const due = await nextDueAt(this.#db);
+			const now = this.now();
+			if (now >= deadline || (due !== undefined && now >= due)) return;
+			const until = Math.min(deadline, due ?? deadline, wake.at ?? deadline);
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, until - now);
+				this.#wakeChanged = () => {
+					clearTimeout(timer);
+					resolve();
+				};
+			});
+			this.#wakeChanged = undefined;
+			if (wake.at !== undefined && this.now() >= wake.at) this.#harness.resume();
+			wake = this.#harness.wake();
+		}
+	}
+
+	async #wakeStep(): Promise<void> {
 		await this.#arm({ beforeWork: true });
 		this.#harness.resume();
 		await failStaleRuns(this.#db, this.now());
@@ -247,7 +296,7 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async runAlarmIfLost(): Promise<void> {
-		await this.alarm();
+		await this.#wakeStep();
 	}
 
 	#ownerChat(): Promise<string | null> {

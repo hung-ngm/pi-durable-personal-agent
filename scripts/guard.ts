@@ -181,8 +181,8 @@ const SITES: Site[] = [
 	},
 	{
 		what: "a timer",
-		only: [],
-		why: "A timer dies when the Durable Object is evicted. Wait with the alarm or a Pi sleep.",
+		only: ["src/agent/user-agent.ts"],
+		why: "A timer dies when the Durable Object is evicted. Wait with the alarm or a Pi sleep. The one timer holds the alarm handler open, and the heartbeat alarm covers its eviction.",
 		matches: (node) =>
 			ts.isCallExpression(node) &&
 			ts.isIdentifier(node.expression) &&
