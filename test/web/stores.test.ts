@@ -151,6 +151,35 @@ describe("chat store", () => {
 		}
 	});
 
+	it("replays a sent decision after a drop until an approvals frame no longer lists it", () => {
+		vi.useFakeTimers();
+		const { socket, unsubscribe } = connectChat();
+		const card = { id: "a1", tool: "send_email", arguments: "{}", expiresAt: 0 };
+		const decided = (each: FakeSocket) => each.sent.map((frame) => JSON.parse(frame));
+		try {
+			socket.open();
+			socket.frame({ type: "approvals", approvals: [card] });
+			chat.decide("a1", true);
+			expect(decided(socket)).toEqual([{ type: "decide", approvalId: "a1", allow: true }]);
+			socket.onclose?.({ code: 1006 });
+			vi.runOnlyPendingTimers();
+			const second = FakeSocket.all.at(-1);
+			if (second === undefined || second === socket) throw new Error("The chat store did not reconnect");
+			second.open();
+			expect(decided(second)).toEqual([{ type: "decide", approvalId: "a1", allow: true }]);
+			second.frame({ type: "approvals", approvals: [card] });
+			second.frame({ type: "approvals", approvals: [] });
+			second.onclose?.({ code: 1006 });
+			vi.runOnlyPendingTimers();
+			const third = FakeSocket.all.at(-1);
+			third?.open();
+			expect(third === undefined ? undefined : decided(third)).toEqual([]);
+		} finally {
+			unsubscribe();
+			vi.useRealTimers();
+		}
+	});
+
 	it("closes the live browser viewer when the session ends", () => {
 		const { unsubscribe } = connectChat();
 		viewer.set({ kind: "lost", why: "Gone", taskId: "t1", mode: "watch", full: false });
@@ -174,5 +203,39 @@ describe("live activity", () => {
 		});
 		expect(live.thinking).toBeUndefined();
 		expect(live.tools).toEqual([]);
+	});
+
+	it("reads running and parked tools from the tool slots, not the finished model message", () => {
+		const live = liveOf({
+			run: {},
+			generation: {
+				message: {
+					content: [
+						{ type: "toolCall", id: "t1", name: "run_browser", arguments: {} },
+						{ type: "toolCall", id: "t4", name: "web_search", arguments: {} },
+					],
+				},
+			},
+			tools: [
+				{ callId: "t1", name: "run_browser", status: "sleeping" },
+				{ callId: "t2", name: "send_email", status: "running" },
+				{ callId: "t3", name: "memory", status: "done" },
+			],
+		});
+		expect(live.tools).toEqual([
+			{ callId: "t1", name: "run_browser", parked: true },
+			{ callId: "t2", name: "send_email", parked: false },
+			{ callId: "t4", name: "web_search", parked: false },
+		]);
+	});
+
+	it("exposes a model retry, drops an aborted run's failure, and ignores a malformed doc", () => {
+		expect(liveOf({ run: {}, generation: { attempt: 2, retry: { at: 5, error: "429" } } }).retry).toEqual({
+			at: 5,
+			error: "429",
+		});
+		expect(liveOf({ runFailure: { reason: "aborted", detail: "Stopped" } }).failure).toBeUndefined();
+		expect(liveOf({ runFailure: { reason: "faulted" } }).failure).toBe("No answer: faulted");
+		expect(liveOf({ run: {}, tools: "broken" })).toMatchObject({ running: false, tools: [] });
 	});
 });

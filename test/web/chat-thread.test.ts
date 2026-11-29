@@ -128,6 +128,73 @@ describe("chat thread", () => {
 		expect(text(both)).toContain("|Here|");
 	});
 
+	it("keeps showing a tool once the model has finished and the tool runs or waits", () => {
+		const html = render(items, {
+			run: {},
+			tools: [
+				{ callId: "t1", name: "web_search", status: "done" },
+				{ callId: "t2", name: "run_browser", status: "running" },
+				{ callId: "t3", name: "send_email", status: "waiting" },
+			],
+		});
+		expect(text(html)).toContain("|Using run_browser|Waiting on send_email|");
+		expect(html).not.toContain("web_search");
+		expect(html).not.toContain("Thinking");
+		expect(html).toMatch(/data-status="pending"[^>]*>.*?Waiting on/);
+	});
+
+	it("shows a retry notice while the model call backs off", () => {
+		const html = text(
+			render(items, { run: {}, generation: { attempt: 2, retry: { at: 9, error: "Overloaded" } } }),
+		);
+		expect(html).toContain("|Retrying|Overloaded|");
+	});
+
+	it("shows no error after the owner stops a run", () => {
+		const html = render(items, { runFailure: { reason: "aborted" } });
+		expect(html).not.toContain('role="alert"');
+		expect(html).not.toContain("No answer");
+	});
+
+	it("folds a compaction into a collapsed summary marker instead of an owner bubble", () => {
+		const compaction = entry(6, {
+			kind: "pi.compaction",
+			model: [
+				{
+					role: "user",
+					content: [
+						{
+							type: "text",
+							text: "The conversation history before this point was compacted into the following summary:\n\n<summary>\nOwner asked about flights.\n</summary>",
+						},
+					],
+					timestamp: 0,
+				},
+			],
+		});
+		const html = render([...items, compaction, agent(7, "Next")]);
+		expect(text(html)).toContain("|Second answer|Earlier messages summarized|Next|");
+		expect(rowsOf([compaction])).toEqual([{ kind: "summary", id: 6, text: "Owner asked about flights." }]);
+		expect(html).not.toContain("compacted into");
+		expect(html).toContain('data-slot="trace-collapsible-trigger"');
+		const aligns = [...html.matchAll(/<div data-slot="message" data-align="(\w+)"/g)].map(
+			([, align]) => align,
+		);
+		expect(aligns).toEqual(["end", "start", "end", "start", "start"]);
+	});
+
+	it("starts the thread at the newest context reset", () => {
+		const reset = entry(6, {
+			kind: "pi.reset",
+			model: [{ role: "user", content: "Handoff notes", timestamp: 0 }],
+		});
+		const html = render([{ kind: "earlier" }, ...items, reset, agent(7, "Fresh start")]);
+		expect(text(html)).toContain("|Start of conversation|Context reset|Fresh start|");
+		expect(html).not.toContain("First question");
+		expect(html).not.toContain("Handoff notes");
+		expect(html).not.toContain("Load earlier");
+	});
+
 	it("offers Copy under each finished reply and not under the streaming one", () => {
 		const html = render(items, {
 			run: {},

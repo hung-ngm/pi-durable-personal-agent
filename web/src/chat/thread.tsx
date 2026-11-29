@@ -18,11 +18,12 @@ import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
 	TraceCollapsibleTrigger,
+	TraceDescription,
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
 } from "@web/components/ui/trace";
-import { WrenchIcon } from "lucide-react";
+import { HourglassIcon, RotateCwIcon, ScrollTextIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
@@ -30,7 +31,7 @@ import { ErrorAlert } from "../shell/page";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
 import { Markdown } from "./markdown";
-import { type Edge, edgeOf, liveOf, type Row, rowsOf, turnsOf } from "./rows";
+import { type Edge, edgeOf, type LiveTool, liveOf, type Retry, type Row, rowsOf, turnsOf } from "./rows";
 import { chat, type Outgoing } from "./store";
 
 const BAND_PX = 600;
@@ -85,7 +86,7 @@ export function Thread({
 }) {
 	const items = view?.items;
 	const rows = useMemo(() => (items === undefined ? [] : rowsOf(items)), [items]);
-	const { running, thinking, tools, streaming, failure } = liveOf(view?.docs["pi.live"]);
+	const { running, thinking, tools, streaming, retry, failure } = liveOf(view?.docs["pi.live"]);
 	const empty =
 		view !== undefined &&
 		rows.length === 0 &&
@@ -126,11 +127,15 @@ export function Thread({
 								</Item>
 							),
 						)}
-						{running && (thinking !== undefined || tools.length > 0 || streaming === undefined) && (
-							<Item>
-								<Activity thinking={thinking} tools={tools} />
-							</Item>
-						)}
+						{running &&
+							(thinking !== undefined ||
+								tools.length > 0 ||
+								retry !== undefined ||
+								streaming === undefined) && (
+								<Item>
+									<Activity thinking={thinking} tools={tools} retry={retry} />
+								</Item>
+							)}
 						{streaming && (
 							<Item id="live">
 								<Message>
@@ -186,7 +191,15 @@ function Item({
 	);
 }
 
-function Activity({ thinking, tools }: { thinking: string | undefined; tools: string[] }) {
+function Activity({
+	thinking,
+	tools,
+	retry,
+}: {
+	thinking: string | undefined;
+	tools: LiveTool[];
+	retry: Retry | undefined;
+}) {
 	const thought = (
 		<TraceLine status="running">
 			<TraceTitle>Thinking</TraceTitle>
@@ -200,16 +213,25 @@ function Activity({ thinking, tools }: { thinking: string | undefined; tools: st
 					<TraceCollapsibleContent className="whitespace-pre-wrap">{thinking}</TraceCollapsibleContent>
 				</TraceCollapsible>
 			) : (
-				tools.length === 0 && thought
+				tools.length === 0 && retry === undefined && thought
 			)}
 			{tools.map((tool, index) => (
-				<TraceLine key={`${index}:${tool}`} status="running">
-					<TraceIcon>
-						<WrenchIcon />
-					</TraceIcon>
-					<TraceTitle>Using {tool}</TraceTitle>
+				<TraceLine key={`${index}:${tool.callId}`} status={tool.parked ? "pending" : "running"}>
+					<TraceIcon>{tool.parked ? <HourglassIcon /> : <WrenchIcon />}</TraceIcon>
+					<TraceTitle>
+						{tool.parked ? "Waiting on" : "Using"} {tool.name}
+					</TraceTitle>
 				</TraceLine>
 			))}
+			{retry !== undefined && (
+				<TraceLine status="pending">
+					<TraceIcon>
+						<RotateCwIcon />
+					</TraceIcon>
+					<TraceTitle>Retrying</TraceTitle>
+					<TraceDescription>{retry.error}</TraceDescription>
+				</TraceLine>
+			)}
 		</Trace>
 	);
 }
@@ -251,7 +273,8 @@ function OwnerMessage({
 
 const sameRow = ({ row: a }: { row: Row }, { row: b }: { row: Row }) => {
 	if (a.kind === "gap") return b.kind === "gap" && a.gap === b.gap;
-	if (a.kind === "note") return b.kind === "note" && a.id === b.id && a.text === b.text;
+	if (a.kind === "note" || a.kind === "summary")
+		return b.kind === a.kind && a.id === b.id && a.text === b.text;
 	return (
 		b.kind === "message" &&
 		a.id === b.id &&
@@ -276,6 +299,22 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
 				<Marker className="justify-center">
 					<MarkerContent>{row.text}</MarkerContent>
 				</Marker>
+			);
+		case "summary":
+			return (
+				<Trace>
+					<TraceCollapsible>
+						<TraceCollapsibleTrigger>
+							<TraceLine>
+								<TraceIcon>
+									<ScrollTextIcon />
+								</TraceIcon>
+								<TraceTitle>Earlier messages summarized</TraceTitle>
+							</TraceLine>
+						</TraceCollapsibleTrigger>
+						<TraceCollapsibleContent className="whitespace-pre-wrap">{row.text}</TraceCollapsibleContent>
+					</TraceCollapsible>
+				</Trace>
 			);
 		case "message":
 			return row.role === "user" ? (

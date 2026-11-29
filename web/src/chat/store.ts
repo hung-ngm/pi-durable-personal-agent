@@ -69,14 +69,16 @@ const state = store<ChatState>(initial, (self) => {
 			patch({ status: "open" });
 			for (const message of self.get().outbox) ws.send(outgoing(message));
 			for (const [approvalId, allow] of decisions) ws.send(decision(approvalId, allow));
-			decisions.clear();
 		};
 		ws.onmessage = (event) => {
 			if (stopped) return;
 			const message = frameOf(event.data);
 			if (message === undefined) return;
-			if (message.type === "approvals") patch({ approvals: message.approvals });
-			else if (message.type === "setups") patch({ setups: message.setups });
+			if (message.type === "approvals") {
+				const pending = new Set(message.approvals.map((approval) => approval.id));
+				for (const approvalId of decisions.keys()) if (!pending.has(approvalId)) decisions.delete(approvalId);
+				patch({ approvals: message.approvals });
+			} else if (message.type === "setups") patch({ setups: message.setups });
 			else if (message.type === "browser") {
 				const before = self.get().cards;
 				patch({ cards: message.cards });
@@ -126,8 +128,8 @@ export const chat = {
 		showView(current, await current.fillGap(gap, BACKGROUND_CONTEXT));
 	},
 	decide(approvalId: string, allow: boolean): void {
+		decisions.set(approvalId, allow);
 		if (socket?.readyState === WebSocket.OPEN) socket.send(decision(approvalId, allow));
-		else decisions.set(approvalId, allow);
 	},
 };
 
