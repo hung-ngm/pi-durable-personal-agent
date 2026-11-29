@@ -4,7 +4,6 @@ import {
 	ConversationTranscript,
 	type ConversationView,
 	type EntryLoader,
-	type EntryRecord,
 	type TranscriptItem,
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
@@ -19,6 +18,7 @@ import {
 } from "../../../shared/contracts";
 import { closeViewer, syncCards } from "../browser/live-view";
 import { type Store, store } from "../lib/store";
+import { outgoingOf } from "./rows";
 
 export type Status = "connecting" | "open" | "offline";
 export type Outgoing = { id: string; text: string };
@@ -152,18 +152,11 @@ function decision(approvalId: string, allow: boolean): string {
 	return JSON.stringify({ type: "decide", approvalId, allow } satisfies ClientFrame);
 }
 
-export function inboundOf(entry: EntryRecord): string | undefined {
-	const data = entry.data;
-	return typeof data === "object" && data !== null && !Array.isArray(data) && typeof data.inbound === "string"
-		? data.inbound
-		: undefined;
-}
-
 function unplaced(outbox: Outgoing[], view: TranscriptView): Outgoing[] {
 	const placed = new Set(
-		view.items.map((item) => (item.kind === "entry" ? inboundOf(item.entry) : undefined)),
+		view.items.map((item) => (item.kind === "entry" ? outgoingOf(item.entry) : undefined)),
 	);
-	const waiting = outbox.filter((message) => !placed.has(`web:${message.id}`));
+	const waiting = outbox.filter((message) => !placed.has(message.id));
 	return waiting.length === outbox.length ? outbox : waiting;
 }
 

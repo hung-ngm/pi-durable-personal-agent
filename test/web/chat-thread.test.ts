@@ -8,6 +8,7 @@ import type {
 	TranscriptView,
 } from "@earendil-works/pi-durable";
 import { Markdown } from "@web/chat/markdown";
+import { rowsOf, turnsOf } from "@web/chat/rows";
 import { Thread } from "@web/chat/thread";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,11 +20,11 @@ function entry(id: number, fields: Omit<EntryRecord, "id" | "conversationId">): 
 	return { kind: "entry", entry: { id: id as EntryId, conversationId, ...fields } };
 }
 
-const owner = (id: number, text: string, channel = "web") =>
+const owner = (id: number, text: string, channel = "web", inbound = `${channel}:${id}`) =>
 	entry(id, {
 		kind: "app.inbound",
 		model: [{ role: "user", content: text, timestamp: 0 }],
-		data: { channel },
+		data: { channel, inbound },
 	});
 const agent = (id: number, text: string) =>
 	entry(id, { kind: "pi.message", model: [fauxAssistantMessage(text)] });
@@ -59,7 +60,7 @@ describe("chat thread", () => {
 			{ id: "w1", text: "Still sending" },
 		]);
 		expect(text(html)).toContain(
-			"|Start of conversation|First question|An |answer|Saved as {{vault:github}}|From my phone|via Telegram|Second answer|No answer: model_error. Overloaded|Still sending|",
+			"|Start of conversation|First question|An |answer|Saved as {{vault:github}}|From my phone|via Telegram|Second answer|Still sending|No answer: model_error. Overloaded|",
 		);
 		expect(html.indexOf("Start of conversation")).toBeLessThan(
 			html.indexOf('data-slot="message-scroller-content"'),
@@ -78,6 +79,14 @@ describe("chat thread", () => {
 		const sending = render(items, {}, [{ id: "w1", text: "Still sending" }]);
 		expect(anchorsOf(sending)).toEqual(["false", "false", "false", "false", "false", "true"]);
 		expect(sending).not.toContain("content-visibility");
+	});
+
+	it("keeps every turn's key when the server places a sent message, so the scroller keeps its pinned turn", () => {
+		const keys = (all: TranscriptItem[], sending: { id: string; text: string }[]) =>
+			turnsOf(rowsOf(all), sending).map((turn) => turn.key);
+		const sending = keys(items, [{ id: "w1", text: "Hello" }]);
+		expect(keys([...items, owner(6, "Hello", "web", "web:w1")], [])).toEqual(sending);
+		expect(keys([...items, owner(6, "Hello", "telegram")], [])).not.toEqual(sending);
 	});
 
 	it("puts the load trigger before the content when older messages exist", () => {

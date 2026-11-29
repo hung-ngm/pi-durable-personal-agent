@@ -1,12 +1,22 @@
 import type { EntryId, EntryRecord, JsonObject, TranscriptItem } from "@earendil-works/pi-durable";
 import { handleOf } from "../../../shared/contracts";
-import type { Gap } from "./store";
+import type { Gap, Outgoing } from "./store";
 
 export type Role = "user" | "assistant";
 export type Row =
 	| { kind: "gap"; gap: Gap }
-	| { kind: "message"; id: EntryId; role: Role; text: string; viaTelegram: boolean }
+	| {
+			kind: "message";
+			id: EntryId;
+			role: Role;
+			text: string;
+			viaTelegram: boolean;
+			outgoing: string | undefined;
+	  }
 	| { kind: "note"; id: EntryId; text: string };
+export type Turn =
+	| { kind: "row"; key: string; row: Row }
+	| { kind: "sending"; key: string; message: Outgoing };
 
 export type Edge = "start" | "earlier";
 export type Live = {
@@ -84,11 +94,25 @@ function rowOf(item: TranscriptItem): Row | undefined {
 	const role = messages[0]?.role;
 	if (text === "" || role === undefined) return undefined;
 	const viaTelegram = objectOf(entry.data)?.channel === "telegram";
-	return { kind: "message", id: entry.id, role, text, viaTelegram };
+	return { kind: "message", id: entry.id, role, text, viaTelegram, outgoing: outgoingOf(entry) };
 }
 
 export function rowsOf(items: readonly TranscriptItem[]): Row[] {
 	return items.flatMap((item) => rowOf(item) ?? []);
+}
+
+const outgoingKey = (outgoing: string) => `out:${outgoing}`;
+
+export function outgoingOf(entry: EntryRecord): string | undefined {
+	const inbound = objectOf(entry.data)?.inbound;
+	return typeof inbound === "string" && inbound.startsWith("web:") ? inbound.slice("web:".length) : undefined;
+}
+
+export function turnsOf(rows: readonly Row[], sending: readonly Outgoing[]): Turn[] {
+	return [
+		...rows.map((row): Turn => ({ kind: "row", key: keyOf(row), row })),
+		...sending.map((message): Turn => ({ kind: "sending", key: outgoingKey(message.id), message })),
+	];
 }
 
 export function edgeOf(items: readonly TranscriptItem[]): Edge {
@@ -96,5 +120,6 @@ export function edgeOf(items: readonly TranscriptItem[]): Edge {
 }
 
 export function keyOf(row: Row): string {
-	return row.kind === "gap" ? `gap:${row.gap.after}` : String(row.id);
+	if (row.kind === "gap") return `gap:${row.gap.after}`;
+	return row.kind === "message" && row.outgoing !== undefined ? outgoingKey(row.outgoing) : String(row.id);
 }

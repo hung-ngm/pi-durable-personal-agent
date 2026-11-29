@@ -32,7 +32,7 @@ import { useStore } from "../lib/store";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
 import { Markdown } from "./markdown";
-import { type Edge, edgeOf, keyOf, liveOf, type Row, rowsOf } from "./rows";
+import { type Edge, edgeOf, liveOf, type Row, rowsOf, turnsOf } from "./rows";
 import { chat, type Outgoing } from "./store";
 
 const BAND_PX = 600;
@@ -119,11 +119,17 @@ export function Thread({
 								</Empty>
 							</Item>
 						)}
-						{rows.map((row) => (
-							<Item key={keyOf(row)} id={row.kind === "gap" ? undefined : String(row.id)}>
-								<RowView row={row} />
-							</Item>
-						))}
+						{turnsOf(rows, waiting).map((turn) =>
+							turn.kind === "row" ? (
+								<Item key={turn.key} id={turn.row.kind === "gap" ? undefined : String(turn.row.id)}>
+									<RowView row={turn.row} />
+								</Item>
+							) : (
+								<Item key={turn.key} anchor>
+									<OwnerMessage text={turn.message.text} pending />
+								</Item>
+							),
+						)}
 						{running && (thinking !== undefined || tools.length > 0 || streaming === undefined) && (
 							<Item>
 								<Activity thinking={thinking} tools={tools} />
@@ -146,11 +152,6 @@ export function Thread({
 								</Alert>
 							</Item>
 						)}
-						{waiting.map((message) => (
-							<Item key={message.id} anchor>
-								<OwnerMessage text={message.text} pending />
-							</Item>
-						))}
 						{cards?.map((card) => (
 							<Item key={card.id}>
 								<BrowserCardView card={card} />
