@@ -1,3 +1,4 @@
+import { sha256Hex } from "../../lib/encoding";
 import type { Db } from "../db";
 
 export type ImageSource = "viewport" | "full_page" | "element" | "image_resource";
@@ -32,8 +33,7 @@ export async function saveImage(
 	now: number,
 ): Promise<void> {
 	const key = `browser-images/${image.id}`;
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-	const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+	const sha256 = await sha256Hex(bytes);
 	await files.put(key, bytes, { httpMetadata: { contentType: image.mediaType }, sha256 });
 	await db.run(
 		`INSERT INTO browser_images (id, task_id, label, media_type, byte_size, sha256, key, source, created_at)

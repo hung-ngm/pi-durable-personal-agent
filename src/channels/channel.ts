@@ -1,4 +1,4 @@
-export type ChannelId = "web" | "telegram";
+import type { ChannelId } from "../../shared/contracts";
 
 export type ChannelLimits = {
 	perChatPerSecond: number;

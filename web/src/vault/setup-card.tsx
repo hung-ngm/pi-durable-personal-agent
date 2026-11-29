@@ -1,12 +1,12 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { VaultSetup } from "../../../shared/contracts";
-import { sendJson } from "../lib/http";
+import { sendAction } from "../lib/http";
 import { ErrorAlert } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";
 
 export const dismissSetup = (id: string) =>
-	sendJson("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
+	sendAction("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
 
 export function VaultSetupCard({
 	setup,
@@ -22,7 +22,7 @@ export function VaultSetupCard({
 		setError(undefined);
 		const reply = await dismissSetup(setup.id);
 		if (reply.ok) onDismissed();
-		else setError(reply.error ?? `Could not dismiss the request (${reply.status}).`);
+		else setError(reply.error);
 	};
 	return (
 		<section aria-label="Vault setup request">

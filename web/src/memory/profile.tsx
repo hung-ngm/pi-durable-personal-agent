@@ -5,15 +5,14 @@ import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/it
 import { useId, useState } from "react";
 import type { ProfileFact } from "../../../shared/contracts";
 import { useBusy } from "../lib/busy";
-import { sendJson } from "../lib/http";
+import { type OnReply, sendAction } from "../lib/http";
 import { EmptyList } from "../shell/page";
-import type { Done } from "./types";
 
-function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
+function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: OnReply }) {
 	const id = useId();
 	const [text, setText] = useState<string>();
 	const [busy, run] = useBusy();
-	const remove = () => run(async () => onChanged(await sendJson("DELETE", `/api/memory/facts/${fact.id}`)));
+	const remove = () => run(async () => onChanged(await sendAction("DELETE", `/api/memory/facts/${fact.id}`)));
 	if (text === undefined)
 		return (
 			<Item variant="outline" size="sm" role="listitem">
@@ -32,7 +31,7 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 		);
 	const save = () =>
 		run(async () => {
-			const reply = await sendJson("PUT", `/api/memory/facts/${fact.id}`, { text });
+			const reply = await sendAction("PUT", `/api/memory/facts/${fact.id}`, { text });
 			await onChanged(reply);
 			if (reply.ok) setText(undefined);
 		});
@@ -56,13 +55,13 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: Done }) {
 	);
 }
 
-function AddFact({ onAdded }: { onAdded: Done }) {
+function AddFact({ onAdded }: { onAdded: OnReply }) {
 	const id = useId();
 	const [draft, setDraft] = useState(() => ({ text: "", key: crypto.randomUUID() }));
 	const [busy, run] = useBusy();
 	const add = () =>
 		run(async () => {
-			const reply = await sendJson("POST", "/api/memory/facts", { text: draft.text }, draft.key);
+			const reply = await sendAction("POST", "/api/memory/facts", { text: draft.text }, draft.key);
 			await onAdded(reply);
 			if (reply.ok) setDraft({ text: "", key: crypto.randomUUID() });
 		});
@@ -84,7 +83,7 @@ function AddFact({ onAdded }: { onAdded: Done }) {
 	);
 }
 
-export function ProfileList({ facts, onChanged }: { facts: ProfileFact[]; onChanged: Done }) {
+export function ProfileList({ facts, onChanged }: { facts: ProfileFact[]; onChanged: OnReply }) {
 	return (
 		<>
 			{facts.length === 0 ? (

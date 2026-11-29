@@ -1,7 +1,7 @@
-import type { VaultItem } from "../../../shared/contracts";
-import type { AddVaultItem, VaultPayload } from "./parse";
+import type { VaultItem, VaultPayload } from "../../../shared/contracts";
+import type { AddVaultItem } from "./parse";
 
-export type { AddVaultItem, VaultPayload };
+export type { AddVaultItem };
 
 export type VaultError = "locked" | "conflict" | "invalid";
 
@@ -19,5 +19,3 @@ export type CardSecret = Pick<
 >;
 
 export type Secrets = { values: readonly string[]; card?: CardSecret };
-
-export const handle = (name: string) => `{{vault:${name}}}`;

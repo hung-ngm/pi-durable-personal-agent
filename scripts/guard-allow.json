@@ -5,6 +5,7 @@
 		]
 	},
 	"casts": {
+		"src/agent/memory/personal-info.ts": 1,
 		"src/agent/routines/timing.ts": 1,
 		"src/worker.ts": 1
 	},

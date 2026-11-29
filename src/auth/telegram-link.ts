@@ -1,10 +1,7 @@
+import { sha256Hex } from "../lib/encoding";
+
 const CODE_TTL_MS = 10 * 60_000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-async function sha256(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 export async function issueLinkCode(db: D1Database, userId: string, now = Date.now()) {
 	const bytes = crypto.getRandomValues(new Uint8Array(10));
@@ -14,7 +11,7 @@ export async function issueLinkCode(db: D1Database, userId: string, now = Date.n
 		db.prepare("delete from telegram_link_codes where user_id = ?").bind(userId),
 		db
 			.prepare("insert into telegram_link_codes (code_hash, user_id, expires_at) values (?, ?, ?)")
-			.bind(await sha256(code), userId, expiresAt),
+			.bind(await sha256Hex(code), userId, expiresAt),
 	]);
 	return { code, expiresAt };
 }
@@ -25,7 +22,7 @@ export async function redeemLinkCode(
 	sender: { telegramUserId: string; chatId: string },
 	now = Date.now(),
 ): Promise<string | null> {
-	const hash = await sha256(code);
+	const hash = await sha256Hex(code);
 	const valid = "select user_id from telegram_link_codes where code_hash = ?1 and expires_at > ?2";
 	const [, , redeemed] = await db.batch<{ user_id: string }>([
 		db

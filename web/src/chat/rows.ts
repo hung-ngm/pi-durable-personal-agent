@@ -1,5 +1,5 @@
 import type { EntryId, EntryRecord, JsonObject, TranscriptItem } from "@earendil-works/pi-durable";
-import { handleOf } from "../../../shared/contracts";
+import { handleOf, type VaultEntryKind } from "../../../shared/contracts";
 import type { Gap, Outgoing } from "./store";
 
 export type Role = "user" | "assistant";
@@ -27,10 +27,12 @@ export type Live = {
 	failure: string | undefined;
 };
 
-const VAULT_LINES = new Map([
-	["app.vault_saved", "Saved as"],
-	["app.vault_dismissed", "Dismissed the request for"],
-]);
+const VAULT_LINES = new Map<string, string>(
+	Object.entries({
+		"app.vault_saved": "Saved as",
+		"app.vault_dismissed": "Dismissed the request for",
+	} satisfies Record<VaultEntryKind, string>),
+);
 
 type Json = JsonObject[string];
 

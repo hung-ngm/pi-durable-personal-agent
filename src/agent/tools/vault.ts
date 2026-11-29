@@ -1,9 +1,9 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
+import { handleOf } from "../../../shared/contracts";
 import type { AgentDeps } from "../harness";
 import { inputChannel } from "../intake";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
 import { requestSetup } from "../vault/setups";
-import { handle } from "../vault/types";
 import { appTool } from "./manifest";
 import { text } from "./result";
 
@@ -35,7 +35,7 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 					items
 						.map(
 							(item) =>
-								`${handle(item.name)} ${item.kind}, ${item.label}${item.hint === "" ? "" : `, ${item.hint}`}, origins: ${item.origins.length === 0 ? "none, so it cannot be used" : item.origins.join(" ")}`,
+								`${handleOf(item.name)} ${item.kind}, ${item.label}${item.hint === "" ? "" : `, ${item.hint}`}, origins: ${item.origins.length === 0 ? "none, so it cannot be used" : item.origins.join(" ")}`,
 						)
 						.join("\n"),
 				);
@@ -71,9 +71,9 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 					deps.now(),
 				);
 				if (setup === "exists")
-					return text(`${handle(args.name)} already exists. Use it, or pick another name.`, true);
+					return text(`${handleOf(args.name)} already exists. Use it, or pick another name.`, true);
 				await deps.setupsChanged();
-				const fields = `${setup.kind} ${handle(setup.name)}, "${setup.label}", for ${setup.origin}`;
+				const fields = `${setup.kind} ${handleOf(setup.name)}, "${setup.label}", for ${setup.origin}`;
 				if (channel === "web")
 					return text(
 						`A form for ${fields} is on the owner's screen. You will get a message when the owner saves or dismisses it.`,

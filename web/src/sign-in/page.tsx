@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/
 import { Field, FieldError, FieldGroup, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@web/components/ui/input-otp";
-import { sendJson } from "@web/lib/http";
+import { sendAction } from "@web/lib/http";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { type FormEvent, type ReactNode, useState } from "react";
 
@@ -33,7 +33,7 @@ export function EmailStep({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		setBusy(true);
-		const reply = await sendJson("POST", "/api/auth/email-otp/send-verification-otp", {
+		const reply = await sendAction("POST", "/api/auth/email-otp/send-verification-otp", {
 			email,
 			type: "sign-in",
 		});
@@ -80,7 +80,7 @@ export function CodeStep({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		setBusy(true);
-		const reply = await sendJson("POST", "/api/auth/sign-in/email-otp", { email, otp });
+		const reply = await sendAction("POST", "/api/auth/sign-in/email-otp", { email, otp });
 		setBusy(false);
 		if (reply.ok) onSignedIn();
 		else setError("That code is wrong or expired.");

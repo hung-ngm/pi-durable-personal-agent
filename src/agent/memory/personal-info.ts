@@ -4,103 +4,63 @@ import type { PersonalInfo } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
-const FIELDS = {
+type Field = keyof PersonalInfo;
+
+type FieldSpec = { max: number; format?: string; check?: (value: string) => boolean };
+
+const FIELDS: Record<Field, FieldSpec> = {
 	firstName: { max: 200 },
 	lastName: { max: 200 },
-	email: { max: 320, check: (value: string) => value.length >= 3 && formats.email?.(value) === true },
+	email: { max: 320, check: (value) => value.length >= 3 && formats.email?.(value) === true },
 	phone: { max: 100 },
-	dateOfBirth: { max: 10, check: (value: string) => formats.date?.(value) === true },
+	dateOfBirth: { max: 10, format: "YYYY-MM-DD", check: (value) => formats.date?.(value) === true },
 	addressLine1: { max: 300 },
 	addressLine2: { max: 300 },
 	city: { max: 200 },
 	region: { max: 200 },
 	postalCode: { max: 100 },
-	countryCode: { max: 2, check: (value: string) => /^[A-Za-z]{2}$/.test(value) },
-} satisfies Record<string, { max: number; check?: (value: string) => boolean }>;
-
-type Field = keyof typeof FIELDS;
-
-const FIELD_NAMES: readonly Field[] = [
-	"firstName",
-	"lastName",
-	"email",
-	"phone",
-	"dateOfBirth",
-	"addressLine1",
-	"addressLine2",
-	"city",
-	"region",
-	"postalCode",
-	"countryCode",
-];
-
-const fieldSchema = (name: Field) =>
-	nullable(
-		str({ description: name === "dateOfBirth" ? "YYYY-MM-DD" : `At most ${FIELDS[name].max} characters` }),
-	);
-
-const PERSONAL_INFO_FIELDS = {
-	firstName: fieldSchema("firstName"),
-	lastName: fieldSchema("lastName"),
-	email: fieldSchema("email"),
-	phone: fieldSchema("phone"),
-	dateOfBirth: fieldSchema("dateOfBirth"),
-	addressLine1: fieldSchema("addressLine1"),
-	addressLine2: fieldSchema("addressLine2"),
-	city: fieldSchema("city"),
-	region: fieldSchema("region"),
-	postalCode: fieldSchema("postalCode"),
-	countryCode: fieldSchema("countryCode"),
+	countryCode: { max: 2, check: (value) => /^[A-Za-z]{2}$/.test(value) },
 };
+
+const isField = (name: string): name is Field => Object.hasOwn(FIELDS, name);
+
+const FIELD_NAMES: readonly Field[] = Object.keys(FIELDS).filter(isField);
+
+const eachField = <T>(make: (name: Field, spec: FieldSpec) => T) =>
+	Object.fromEntries(FIELD_NAMES.map((name) => [name, make(name, FIELDS[name])])) as Record<Field, T>;
+
+const PERSONAL_INFO_FIELDS = eachField((_, spec) =>
+	nullable(str({ description: spec.format ?? `At most ${spec.max} characters` })),
+);
 
 const PersonalInfoSchema: Schema<PersonalInfo> = obj(PERSONAL_INFO_FIELDS);
 
-export const PersonalInfoPatchSchema = obj({
-	firstName: opt(PERSONAL_INFO_FIELDS.firstName),
-	lastName: opt(PERSONAL_INFO_FIELDS.lastName),
-	email: opt(PERSONAL_INFO_FIELDS.email),
-	phone: opt(PERSONAL_INFO_FIELDS.phone),
-	dateOfBirth: opt(PERSONAL_INFO_FIELDS.dateOfBirth),
-	addressLine1: opt(PERSONAL_INFO_FIELDS.addressLine1),
-	addressLine2: opt(PERSONAL_INFO_FIELDS.addressLine2),
-	city: opt(PERSONAL_INFO_FIELDS.city),
-	region: opt(PERSONAL_INFO_FIELDS.region),
-	postalCode: opt(PERSONAL_INFO_FIELDS.postalCode),
-	countryCode: opt(PERSONAL_INFO_FIELDS.countryCode),
-});
+export const PersonalInfoPatchSchema = obj(eachField((name) => opt(PERSONAL_INFO_FIELDS[name])));
 
 type PersonalInfoPatch = Static<typeof PersonalInfoPatchSchema>;
 
-const EMPTY_PERSONAL_INFO: PersonalInfo = {
-	firstName: null,
-	lastName: null,
-	email: null,
-	phone: null,
-	dateOfBirth: null,
-	addressLine1: null,
-	addressLine2: null,
-	city: null,
-	region: null,
-	postalCode: null,
-	countryCode: null,
-};
+const EMPTY_PERSONAL_INFO: PersonalInfo = eachField(() => null);
 
-function cleanField(name: Field, value: string | null): Parsed<string | null> {
+function cleanField(
+	name: Field,
+	value: string | null,
+	mask: (text: string) => string,
+): Parsed<string | null> {
 	if (value === null) return { ok: true, value: null };
-	const spec: { max: number; check?: (value: string) => boolean } = FIELDS[name];
-	const text = trimmed(value, name, spec.max);
+	const spec = FIELDS[name];
+	const text = trimmed(mask(value), name, spec.max);
 	if (!text.ok) return text;
 	if (spec.check !== undefined && !spec.check(text.value))
 		return { ok: false, error: `${name} is not valid.` };
 	return { ok: true, value: name === "countryCode" ? text.value.toUpperCase() : text.value };
 }
 
-function cleanPatch(input: PersonalInfoPatch): Parsed<Partial<PersonalInfo>> {
+function cleanPatch(input: PersonalInfoPatch, mask: (text: string) => string): Parsed<Partial<PersonalInfo>> {
 	const out: Partial<PersonalInfo> = {};
 	for (const name of FIELD_NAMES) {
 		const value = input[name];
 		if (value === undefined) continue;
-		const cleaned = cleanField(name, value);
+		const cleaned = cleanField(name, value, mask);
 		if (!cleaned.ok) return cleaned;
 		out[name] = cleaned.value;
 	}
@@ -108,15 +68,18 @@ function cleanPatch(input: PersonalInfoPatch): Parsed<Partial<PersonalInfo>> {
 }
 
 export const parsePersonalInfo = parser(PersonalInfoSchema, (value) => {
-	const cleaned = cleanPatch(value);
+	const cleaned = cleanPatch(value, (text) => text);
 	return cleaned.ok ? { ok: true, value: { ...EMPTY_PERSONAL_INFO, ...cleaned.value } } : cleaned;
 });
 
-export const parsePersonalInfoPatch = parser(PersonalInfoPatchSchema, (value) => {
-	if (Object.keys(value).length === 0)
+export function refinePersonalInfoPatch(
+	input: PersonalInfoPatch,
+	mask: (text: string) => string,
+): Parsed<Partial<PersonalInfo>> {
+	if (Object.keys(input).length === 0)
 		return { ok: false, error: "Provide at least one profile field to update or remove." };
-	return cleanPatch(value);
-});
+	return cleanPatch(input, mask);
+}
 
 const COLUMNS = FIELD_NAMES.join(", ");
 

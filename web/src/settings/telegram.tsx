@@ -37,7 +37,7 @@ function TelegramLink() {
 	const start = async () => {
 		const reply = await sendJson<LinkCode>("POST", "/api/telegram/link-codes");
 		setError(reply.ok ? undefined : `Could not make a link code (${reply.status}).`);
-		if (reply.ok && reply.body !== undefined) setLink(reply.body);
+		if (reply.ok) setLink(reply.body);
 	};
 	if (link === undefined || expired)
 		return (

@@ -2,17 +2,20 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { AgentDeps } from "../harness";
-import { PersonalInfoPatchSchema, parsePersonalInfoPatch, updatePersonalInfo } from "../memory/personal-info";
-import { addFact, forgetFact, parseFact, replaceFact, SaveFactSchema } from "../memory/profile";
+import {
+	PersonalInfoPatchSchema,
+	refinePersonalInfoPatch,
+	updatePersonalInfo,
+} from "../memory/personal-info";
+import { addFact, forgetFact, refineFact, replaceFact, SaveFactSchema } from "../memory/profile";
 import {
 	FindWorkstreamsSchema,
 	ForgetWorkstreamSchema,
 	findWorkstreams,
 	forgetWorkstream,
-	parseWorkstreamForget,
-	parseWorkstreamSave,
 	ReadWorkstreamSchema,
 	readWorkstream,
+	refineWorkstreamSave,
 	SaveWorkstreamSchema,
 	saveWorkstream,
 } from "../memory/workstreams";
@@ -20,13 +23,6 @@ import { appTool } from "./manifest";
 import { text } from "./result";
 
 const json = (value: unknown) => text(JSON.stringify(value));
-
-function masked(value: unknown, mask: (text: string) => string): unknown {
-	if (typeof value === "string") return mask(value);
-	if (Array.isArray(value)) return value.map((item) => masked(item, mask));
-	if (typeof value !== "object" || value === null) return value;
-	return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, masked(item, mask)]));
-}
 
 async function operationId(api: ToolExecutionApi, context: Context): Promise<string> {
 	return `${api.conversationId}:${await api.memo("operation", crypto.randomUUID(), context)}`;
@@ -43,7 +39,7 @@ export function memoryTools(deps: AgentDeps) {
 			parameters: PersonalInfoPatchSchema,
 			replay: "safe",
 			async execute(args) {
-				const patch = parsePersonalInfoPatch(masked(args, deps.vault.mask));
+				const patch = refinePersonalInfoPatch(args, deps.vault.mask);
 				return patch.ok ? json(await updatePersonalInfo(deps.db, patch.value)) : text(patch.error, true);
 			},
 		}),
@@ -56,7 +52,7 @@ export function memoryTools(deps: AgentDeps) {
 			parameters: SaveFactSchema,
 			replay: "safe",
 			async execute(args, api, context) {
-				const fact = parseFact({ text: deps.vault.mask(args.text) });
+				const fact = refineFact(deps.vault.mask(args.text));
 				if (!fact.ok) return text(fact.error, true);
 				const result =
 					args.id === undefined
@@ -114,7 +110,7 @@ export function memoryTools(deps: AgentDeps) {
 			parameters: SaveWorkstreamSchema,
 			replay: "safe",
 			async execute(args, api, context) {
-				const input = parseWorkstreamSave(masked(args, deps.vault.mask));
+				const input = refineWorkstreamSave(args, deps.vault.mask);
 				if (!input.ok) return text(input.error, true);
 				const result = await saveWorkstream(
 					deps.db,
@@ -134,14 +130,7 @@ export function memoryTools(deps: AgentDeps) {
 			parameters: ForgetWorkstreamSchema,
 			replay: "safe",
 			async execute(args, api, context) {
-				const input = parseWorkstreamForget(args);
-				if (!input.ok) return text(input.error, true);
-				const result = await forgetWorkstream(
-					deps.db,
-					input.value,
-					await operationId(api, context),
-					deps.now(),
-				);
+				const result = await forgetWorkstream(deps.db, args, await operationId(api, context), deps.now());
 				return result.ok ? json({ forgotten: true }) : text(result.error, true);
 			},
 		}),

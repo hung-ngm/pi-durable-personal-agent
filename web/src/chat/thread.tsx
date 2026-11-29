@@ -1,5 +1,4 @@
 import type { TranscriptView } from "@earendil-works/pi-durable";
-import { Alert, AlertDescription } from "@web/components/ui/alert";
 import { Bubble, BubbleContent } from "@web/components/ui/bubble";
 import { Button } from "@web/components/ui/button";
 import { CodeBlockCopyButton } from "@web/components/ui/code-block";
@@ -23,12 +22,13 @@ import {
 	TraceLine,
 	TraceTitle,
 } from "@web/components/ui/trace";
-import { CircleAlertIcon, WrenchIcon } from "lucide-react";
+import { WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
 import { viewer } from "../browser/live-view";
 import { useStore } from "../lib/store";
+import { ErrorAlert } from "../shell/page";
 import { VaultSetupCard } from "../vault/setup-card";
 import { Approval } from "./approval";
 import { Markdown } from "./markdown";
@@ -146,10 +146,7 @@ export function Thread({
 						)}
 						{failure !== undefined && !running && (
 							<Item>
-								<Alert variant="destructive">
-									<CircleAlertIcon />
-									<AlertDescription>{failure}</AlertDescription>
-								</Alert>
+								<ErrorAlert>{failure}</ErrorAlert>
 							</Item>
 						)}
 						{cards?.map((card) => (

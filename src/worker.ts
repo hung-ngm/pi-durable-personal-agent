@@ -1,4 +1,4 @@
-import type { ApiError, LinkCode, Me } from "../shared/contracts";
+import type { ApiError, LinkCode, Me, MemoryResponse } from "../shared/contracts";
 import { IMAGE_ID } from "./agent/browser/images";
 import type { Inbound } from "./agent/intake";
 import type { Parsed } from "./agent/memory/parse";
@@ -107,7 +107,7 @@ const ROUTES: Route[] = [
 	}),
 	route("GET", "/api/memory", async ({ agent }) => {
 		const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
-		return Response.json({ ...memory, routines });
+		return Response.json({ ...memory, routines } satisfies MemoryResponse);
 	}),
 	route(
 		"PUT",

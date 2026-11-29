@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { compile, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
-import { base64 } from "../base64";
+import { toBase64 } from "../lib/encoding";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
@@ -229,7 +229,7 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 					region === undefined ? {} : { region },
 				);
 				return {
-					data: base64(new Uint8Array(await response.arrayBuffer())),
+					data: toBase64(new Uint8Array(await response.arrayBuffer())),
 					mimeType: response.headers.get("Content-Type")?.split(";")[0] ?? "image/png",
 				};
 			}),

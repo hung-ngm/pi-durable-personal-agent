@@ -1,4 +1,4 @@
-import { base64 } from "../../base64";
+import { fromBase64Url, toBase64, toBase64Url } from "../../lib/encoding";
 
 export type Outgoing = {
 	to: readonly string[];
@@ -12,15 +12,9 @@ export type Outgoing = {
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-const encodeBase64 = (value: string) => base64(encoder.encode(value));
-
-const encodeBase64Url = (value: string) =>
-	encodeBase64(value).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-
 export function decodeBase64Url(data: string): string {
 	try {
-		const binary = atob(data.replaceAll("-", "+").replaceAll("_", "/"));
-		return decoder.decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+		return decoder.decode(fromBase64Url(data));
 	} catch {
 		return "";
 	}
@@ -29,7 +23,7 @@ export function decodeBase64Url(data: string): string {
 const oneLine = (value: string) => value.replace(/[\r\n]+/gu, " ").trim();
 
 const encodedWord = (value: string) =>
-	/^[\x20-\x7e]*$/u.test(value) ? value : `=?UTF-8?B?${encodeBase64(value)}?=`;
+	/^[\x20-\x7e]*$/u.test(value) ? value : `=?UTF-8?B?${toBase64(encoder.encode(value))}?=`;
 
 export function rfc822(message: Outgoing, messageId: string): string {
 	const addresses = (name: string, values: readonly string[] | undefined) =>
@@ -46,5 +40,5 @@ export function rfc822(message: Outgoing, messageId: string): string {
 		'Content-Type: text/plain; charset="UTF-8"',
 		"Content-Transfer-Encoding: 8bit",
 	];
-	return encodeBase64Url(`${headers.join("\r\n")}\r\n\r\n${message.body}`);
+	return toBase64Url(encoder.encode(`${headers.join("\r\n")}\r\n\r\n${message.body}`));
 }

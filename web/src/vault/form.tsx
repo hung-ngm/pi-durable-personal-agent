@@ -3,10 +3,17 @@ import { Button } from "@web/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@web/components/ui/toggle-group";
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
+import { CircleCheckIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import { handleOf, type VaultItem, type VaultKind, type VaultSetup } from "../../../shared/contracts";
+import {
+	handleOf,
+	type VaultItem,
+	type VaultKind,
+	type VaultPayload,
+	type VaultSetup,
+} from "../../../shared/contracts";
 import { sendJson } from "../lib/http";
+import { ErrorAlert } from "../shell/page";
 
 export const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
 const KINDS: VaultKind[] = ["login", "card", "note"];
@@ -34,7 +41,7 @@ function originsOf(text: string): string[] {
 		.filter((origin) => origin !== "");
 }
 
-function payloadOf(kind: VaultKind, fields: Record<string, string>) {
+function payloadOf(kind: VaultKind, fields: Record<string, string>): VaultPayload {
 	const value = (key: string) => fields[key] ?? "";
 	if (kind === "login") return { kind, username: value("username"), password: value("password") };
 	if (kind === "note") return { kind, value: value("value") };
@@ -80,13 +87,13 @@ export function VaultForm({
 			...(setup === undefined ? {} : { setupId: setup.id }),
 		});
 		setBusy(false);
-		if (reply.ok && reply.body !== undefined) {
+		if (reply.ok) {
 			setFields({});
 			setSaved(reply.body.name);
 			onSaved(reply.body);
 			return;
 		}
-		setError((reply.ok ? undefined : reply.error) ?? `Save failed (${reply.status}).`);
+		setError(reply.error);
 	};
 
 	if (saved !== undefined)
@@ -152,12 +159,7 @@ export function VaultForm({
 						/>
 					</Field>
 				))}
-				{error && (
-					<Alert variant="destructive">
-						<CircleAlertIcon />
-						<AlertDescription>{error}</AlertDescription>
-					</Alert>
-				)}
+				{error && <ErrorAlert>{error}</ErrorAlert>}
 				<Field orientation="horizontal">
 					<Button type="submit" disabled={busy || name.trim() === ""}>
 						Save

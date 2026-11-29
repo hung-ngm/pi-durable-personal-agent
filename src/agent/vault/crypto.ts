@@ -1,20 +1,11 @@
 import type { VaultKind } from "../../../shared/contracts";
-import { base64 } from "../../base64";
+import { fromBase64, fromBase64Url, toBase64Url } from "../../lib/encoding";
 
 export type Bound = { id: string; name: string; kind: VaultKind; origins: string };
 
 const VERSION = "v1";
 
 const encoder = new TextEncoder();
-
-function toBase64Url(bytes: Uint8Array): string {
-	return base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
-	const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-	return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
 
 function associatedData(bound: Bound): Uint8Array<ArrayBuffer> {
 	return Uint8Array.from(
@@ -25,7 +16,7 @@ function associatedData(bound: Bound): Uint8Array<ArrayBuffer> {
 export async function importMasterKey(base64: string): Promise<CryptoKey | null> {
 	let raw: Uint8Array<ArrayBuffer>;
 	try {
-		raw = Uint8Array.from(atob(base64.trim()), (char) => char.charCodeAt(0));
+		raw = fromBase64(base64.trim());
 	} catch {
 		return null;
 	}

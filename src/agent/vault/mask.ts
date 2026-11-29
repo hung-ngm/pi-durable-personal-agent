@@ -1,7 +1,8 @@
-import { base64 } from "../../base64";
+import { handleOf } from "../../../shared/contracts";
+import { toBase64, toBase64Url, toHex } from "../../lib/encoding";
 import { decodedView } from "./decode-view";
 import { MIN_SECRET_LENGTH } from "./parse";
-import { type CardSecret, handle, type Secrets } from "./types";
+import type { CardSecret, Secrets } from "./types";
 
 export type MaskStream = { push(text: string): string; peek(): string; end(): string };
 
@@ -24,22 +25,19 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$
 const caseless = (text: string) =>
 	text.replace(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);
 
-const hexOf = (value: number, width: number) => value.toString(16).padStart(width, "0");
-
 function base64Windows(value: string): string[] {
 	const bytes = encoder.encode(value);
 	return [0, 1, 2].flatMap((offset) => {
 		const shifted = new Uint8Array(offset + bytes.length);
 		shifted.set(bytes, offset);
-		const encoded = base64(shifted);
-		const inner = encoded.slice(Math.ceil((offset * 8) / 6), Math.floor((shifted.length * 8) / 6));
-		return [inner, inner.replaceAll("+", "-").replaceAll("/", "_")];
+		const [start, end] = [Math.ceil((offset * 8) / 6), Math.floor((shifted.length * 8) / 6)];
+		return [toBase64(shifted).slice(start, end), toBase64Url(shifted).slice(start, end)];
 	});
 }
 
 function valueForms(name: string, value: string): Form[] {
 	if (value.length < MIN_SECRET_LENGTH) return [];
-	const hex = [...encoder.encode(value)].map((byte) => hexOf(byte, 2)).join("");
+	const hex = toHex(encoder.encode(value));
 	const windows = base64Windows(value).filter((form) => form.length >= MIN_SECRET_LENGTH);
 	return [
 		{ pattern: escapeRegex(value), length: value.length },
@@ -114,7 +112,7 @@ export function compileMask(entries: readonly MaskEntry[]): Mask {
 	if (forms.length === 0) return identity;
 	forms.sort((left, right) => right.length - left.length);
 	const pattern = new RegExp(forms.map((form) => `(${form.pattern})`).join("|"), "g");
-	const handles = forms.map((form) => handle(form.name));
+	const handles = forms.map((form) => handleOf(form.name));
 	const span = MAX_ENCODED_CHAR * Math.max(...forms.map((form) => form.length)) + 1;
 	const spaced = entries.some(({ values }) => values.some((value) => value.includes(" ")));
 	const behind = MAX_ENCODED_CHAR * Math.max(1, ...forms.map((form) => form.behind));

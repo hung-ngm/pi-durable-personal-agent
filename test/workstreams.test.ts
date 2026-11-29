@@ -9,6 +9,7 @@ import {
 	parseWorkstreamSave,
 	readWorkstream,
 	recallWorkstreams,
+	refineWorkstreamSave,
 	SAVE_CONFLICT,
 	saveWorkstream,
 } from "../src/agent/memory/workstreams";
@@ -207,5 +208,22 @@ describe("workstream memory", () => {
 				content: { ...content, notes: "x".repeat(3_000) },
 			}).ok,
 		).toBe(true);
+	});
+
+	it("stores a vault value in free text as its handle and refuses one in an id or a timestamp", () => {
+		const mask = (text: string) => text.replaceAll("2026-09-08", "{{vault:date}}");
+		const masked = refineWorkstreamSave(
+			{ id: "trip", expectedRevision: 0, content: { ...content, notes: "Leave 2026-09-08.", sources: [] } },
+			mask,
+		);
+		expect(masked).toMatchObject({ ok: true, value: { content: { notes: "Leave {{vault:date}}." } } });
+		expect(refineWorkstreamSave({ id: "trip-2026-09-08", expectedRevision: 0, content }, mask)).toEqual({
+			ok: false,
+			error: "id is not valid.",
+		});
+		expect(refineWorkstreamSave({ id: "trip", expectedRevision: 0, content }, mask)).toEqual({
+			ok: false,
+			error: "observedAt is not valid.",
+		});
 	});
 });

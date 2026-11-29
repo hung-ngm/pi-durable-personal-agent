@@ -2,7 +2,7 @@ import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { GoogleLink } from "../../../shared/contracts";
-import { sendJson } from "../lib/http";
+import { sendAction, sendJson } from "../lib/http";
 import { me } from "../lib/me";
 import { useQuery, useStore } from "../lib/store";
 import { Page } from "../shell/page";
@@ -16,7 +16,7 @@ const LINK_ERRORS = new Map([
 export const linkError = (code: string) => LINK_ERRORS.get(code);
 
 export const unlinkGoogle = (accountId: string) =>
-	sendJson("POST", "/api/auth/unlink-account", { providerId: "google", accountId });
+	sendAction("POST", "/api/auth/unlink-account", { providerId: "google", accountId });
 
 const scopeName = (scope: string) => scope.split("/").at(-1);
 
@@ -94,7 +94,7 @@ export function SettingsPage() {
 			callbackURL: "/settings",
 			errorCallbackURL: "/settings",
 		});
-		const url = reply.ok ? reply.body?.url : undefined;
+		const url = reply.ok ? reply.body.url : undefined;
 		if (url !== undefined) location.assign(url);
 		else setError(`Could not start Google linking (${reply.status}).`);
 	};
@@ -106,7 +106,7 @@ export function SettingsPage() {
 	};
 
 	const signOut = async () => {
-		const reply = await sendJson("POST", "/api/auth/sign-out", {});
+		const reply = await sendAction("POST", "/api/auth/sign-out", {});
 		if (reply.ok) await me.refresh();
 		else setError(`Sign out failed (${reply.status}).`);
 	};

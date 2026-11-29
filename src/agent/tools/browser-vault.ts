@@ -1,7 +1,7 @@
 import { compile, obj, oneOf, type Static, str } from "@earendil-works/pi-schema";
+import { handleOf, type VaultPayload } from "../../../shared/contracts";
 import { markVaultFilled } from "../browser/sessions";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
-import { handle, type VaultPayload } from "../vault/types";
 import {
 	type BrowserDeps,
 	kernelFailure,
@@ -132,7 +132,7 @@ export function vaultFillTool(deps: BrowserDeps) {
 				}),
 			);
 			if (Object.keys(values).length === 0)
-				return text(`${handle(item.name)} has no value for the focused fields. Nothing was filled.`, true);
+				return text(`${handleOf(item.name)} has no value for the focused fields. Nothing was filled.`, true);
 			await markVaultFilled(deps.db, owned.session.id);
 			const fill = await runScript(
 				deps,

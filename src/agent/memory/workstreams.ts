@@ -1,16 +1,15 @@
 import { arr, compile, int, obj, oneOf, opt, type Schema, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
-import type {
-	Source,
-	WorkstreamContent,
-	WorkstreamRecord,
-	WorkstreamStatus,
-	WorkstreamSummary,
+import {
+	MAX_WORKSTREAMS,
+	type Source,
+	type WorkstreamContent,
+	type WorkstreamRecord,
+	type WorkstreamStatus,
 } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { type Parsed, parser, trimmed } from "./parse";
 
-export const MAX_WORKSTREAMS = 100;
 const PAGE_SIZE = 20;
 const INDEX_SIZE = 8;
 
@@ -51,28 +50,32 @@ export const FindWorkstreamsSchema = obj({
 export type SaveWorkstreamInput = Static<typeof SaveWorkstreamSchema>;
 export type ForgetWorkstreamInput = Static<typeof ForgetWorkstreamSchema>;
 
+export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
+	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
+
 export const SAVE_CONFLICT =
 	"Workstream changed or was forgotten. Read it again and reconcile your update; use a new ID for a forgotten workstream.";
-export const MEMORY_FULL =
-	"Workstream memory is full (100 records). Ask which obsolete workstream to forget before adding another.";
+export const MEMORY_FULL = `Workstream memory is full (${MAX_WORKSTREAMS} records). Ask which obsolete workstream to forget before adding another.`;
 export const FORGET_CONFLICT = "Workstream changed. Read the current revision before forgetting it.";
 export const FORGET_MISSING = "There is no workstream with that ID. Use workstreams_find to look it up.";
 
-function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
-	const title = trimmed(content.title, "title", 100);
+function cleanContent(content: WorkstreamContent, mask: (text: string) => string): Parsed<WorkstreamContent> {
+	const title = trimmed(mask(content.title), "title", 100);
 	if (!title.ok) return title;
-	const objective = trimmed(content.objective, "objective", 500);
+	const objective = trimmed(mask(content.objective), "objective", 500);
 	if (!objective.ok) return objective;
-	const notes = trimmed(content.notes, "notes", 3_000, 0);
+	const notes = trimmed(mask(content.notes), "notes", 3_000, 0);
 	if (!notes.ok) return notes;
-	const nextStep = trimmed(content.nextStep, "nextStep", 300, 0);
+	const nextStep = trimmed(mask(content.nextStep), "nextStep", 300, 0);
 	if (!nextStep.ok) return nextStep;
 	const sources: Source[] = [];
 	for (const source of content.sources) {
-		const reference = trimmed(source.reference, "reference", 300);
+		const reference = trimmed(mask(source.reference), "reference", 300);
 		if (!reference.ok) return reference;
-		const observation = trimmed(source.observation, "observation", 300);
+		const observation = trimmed(mask(source.observation), "observation", 300);
 		if (!observation.ok) return observation;
+		if (mask(source.observedAt) !== source.observedAt)
+			return { ok: false, error: "observedAt is not valid." };
 		sources.push({
 			reference: reference.value,
 			observation: observation.value,
@@ -92,10 +95,18 @@ function cleanContent(content: WorkstreamContent): Parsed<WorkstreamContent> {
 	};
 }
 
-export const parseWorkstreamSave = parser(SaveWorkstreamSchema, (input) => {
-	const content = cleanContent(input.content);
+export function refineWorkstreamSave(
+	input: SaveWorkstreamInput,
+	mask: (text: string) => string,
+): Parsed<SaveWorkstreamInput> {
+	if (mask(input.id) !== input.id) return { ok: false, error: "id is not valid." };
+	const content = cleanContent(input.content, mask);
 	return content.ok ? { ok: true, value: { ...input, content: content.value } } : content;
-});
+}
+
+export const parseWorkstreamSave = parser(SaveWorkstreamSchema, (input) =>
+	refineWorkstreamSave(input, (text) => text),
+);
 
 export const parseWorkstreamForget = parser(ForgetWorkstreamSchema, (input) => ({ ok: true, value: input }));
 
@@ -218,24 +229,23 @@ export function saveWorkstream(
 				0;
 			if (live >= MAX_WORKSTREAMS) return { ok: false, error: MEMORY_FULL };
 		}
-		const saved: Row & { content: string } = {
+		const record: WorkstreamRecord = {
 			id: input.id,
 			revision: input.expectedRevision + 1,
-			content: JSON.stringify(input.content),
-			last_operation_id: operationId,
-			updated_at: now,
+			content: input.content,
+			updatedAt: new Date(now).toISOString(),
 		};
 		await tx.run(
 			`INSERT INTO workstreams (id, revision, content, last_operation_id, updated_at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, content = excluded.content,
 				last_operation_id = excluded.last_operation_id, updated_at = excluded.updated_at`,
-			saved.id,
-			saved.revision,
-			saved.content,
-			saved.last_operation_id,
-			saved.updated_at,
+			record.id,
+			record.revision,
+			JSON.stringify(record.content),
+			operationId,
+			now,
 		);
-		return { ok: true, record: toRecord(saved) };
+		return { ok: true, record };
 	});
 }
 
@@ -248,7 +258,10 @@ export function forgetWorkstream(
 	now: number,
 ): Promise<ForgetWorkstreamResult> {
 	return db.transaction(async (tx) => {
-		const current = await tx.get<Row>("SELECT revision, content FROM workstreams WHERE id = ?", input.id);
+		const current = await tx.get<Pick<Row, "revision" | "content">>(
+			"SELECT revision, content FROM workstreams WHERE id = ?",
+			input.id,
+		);
 		if (current === undefined) return { ok: false, error: FORGET_MISSING };
 		if (current.content === null) return { ok: true, forgotten: true };
 		if (current.revision !== input.expectedRevision) return { ok: false, error: FORGET_CONFLICT };

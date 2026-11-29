@@ -1,5 +1,6 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { fromBase64 } from "../../lib/encoding";
 import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../browser/images";
 import {
 	type BrowserDeps,
@@ -26,13 +27,6 @@ const SOURCE = oneOf(["viewport", "full_page", "element", "image_resource"]);
 
 type Captured = { error: ToolExecutionResult } | { mediaType: string; bytes: Uint8Array };
 
-function decoded(data: string): Uint8Array {
-	const binary = atob(data);
-	const bytes = new Uint8Array(binary.length);
-	for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-	return bytes;
-}
-
 async function captureImage(
 	deps: BrowserDeps,
 	owned: Owned,
@@ -42,7 +36,7 @@ async function captureImage(
 	if (source === "viewport") {
 		const shot = await captureScreenshot(deps, owned.session.id, undefined);
 		if (!shot.ok) return { error: kernelFailure(await closedIfGone(deps, owned.session.id, shot)) };
-		return { mediaType: shot.value.mimeType, bytes: decoded(shot.value.data) };
+		return { mediaType: shot.value.mimeType, bytes: fromBase64(shot.value.data) };
 	}
 	const run = await runScript(
 		deps,
@@ -60,7 +54,7 @@ async function captureImage(
 	const { status, mediaType, data } = run.value;
 	if (status < 200 || status > 299)
 		return { error: text(`The image download returned HTTP ${status}.`, true) };
-	return { mediaType, bytes: decoded(data) };
+	return { mediaType, bytes: fromBase64(data) };
 }
 
 export function imageTool(deps: BrowserDeps) {

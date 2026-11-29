@@ -2,14 +2,25 @@ import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Conversation, defineDoc, Harness, type Tx, type Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import type { EntryPage, Memory, PersonalInfo, Routine, VaultItem, VaultSetup } from "../../shared/contracts";
+import {
+	type ChannelId,
+	type EntryPage,
+	MESSAGE_ENTRY,
+	type Memory,
+	type MessageEntryData,
+	type PersonalInfo,
+	type Routine,
+	type VaultItem,
+	type VaultSetup,
+} from "../../shared/contracts";
 import { linkedChatId } from "../auth/telegram-link";
-import { type ChannelId, deliveryOutcome } from "../channels/channel";
+import { deliveryOutcome } from "../channels/channel";
 import { type TelegramClient, telegramClient } from "../channels/telegram";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/web-socket";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
+import { sha256Hex } from "../lib/encoding";
 import { HEARTBEAT_MS, nextAlarm } from "./alarm";
 import { Decision } from "./approvals/gate";
 import { type ApprovalNoticeDeps, approvalClosed, approvalOpened, decide } from "./approvals/notices";
@@ -26,7 +37,7 @@ import {
 	type ModelAccess,
 	type SendOutcome,
 } from "./harness";
-import { type Inbound, MESSAGE_ENTRY, type MessageInbound, modelText } from "./intake";
+import { type Inbound, type MessageInbound, modelText } from "./intake";
 import { updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
 import { readMemory } from "./memory/recall";
@@ -63,9 +74,7 @@ const ADMITTED_LIMIT = 2_000;
 const ENTRY_PAGE = 50;
 
 async function profileName(userId: string): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId));
-	const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-	return `pda-${hex.slice(0, 40)}`;
+	return `pda-${(await sha256Hex(userId)).slice(0, 40)}`;
 }
 
 const AdmittedInbound = defineDoc<{ seen: string[] }>({
@@ -350,7 +359,10 @@ export class UserAgent extends DurableObject<Env> {
 			{
 				requestId: inbound.id,
 				content: this.#vault.mask(modelText(inbound)),
-				entry: { kind: MESSAGE_ENTRY, data: { inbound: inbound.id, channel: inbound.channel } },
+				entry: {
+					kind: MESSAGE_ENTRY,
+					data: { inbound: inbound.id, channel: inbound.channel } satisfies MessageEntryData,
+				},
 			},
 			inbound.channel === "telegram" ? inbound.chatId : undefined,
 		);
@@ -378,8 +390,7 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async addFact(text: string, idempotencyKey: string): Promise<FactResult> {
-		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`web:${idempotencyKey}`));
-		const id = [...new Uint8Array(digest, 0, 4)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+		const id = (await sha256Hex(`web:${idempotencyKey}`)).slice(0, 8);
 		return addFact(this.#db, id, text, this.now());
 	}
 

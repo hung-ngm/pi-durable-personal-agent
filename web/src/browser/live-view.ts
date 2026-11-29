@@ -13,12 +13,12 @@ export async function openViewer(taskId: string, mode: Mode): Promise<void> {
 	const seq = ++mints;
 	dispatch({ type: "open", taskId, mode, seq });
 	const reply = await sendJson<{ url?: string }>("POST", `/api/browser/tasks/${taskId}/live-view`);
-	const url = reply.ok ? reply.body?.url : undefined;
+	const url = reply.ok ? reply.body.url : undefined;
 	if (url === undefined)
 		dispatch({
 			type: "mintFailed",
 			seq,
-			why: (reply.ok ? undefined : reply.error) ?? `Could not open the browser (${reply.status}).`,
+			why: reply.ok ? `Could not open the browser (${reply.status}).` : reply.error,
 		});
 	else dispatch({ type: "minted", seq, url });
 }

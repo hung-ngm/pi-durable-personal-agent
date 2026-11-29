@@ -1,15 +1,15 @@
-import { Alert, AlertDescription } from "@web/components/ui/alert";
 import { Button } from "@web/components/ui/button";
 import { ButtonGroup } from "@web/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardHeader } from "@web/components/ui/card";
 import { TraceIcon, TraceLine, TraceTitle } from "@web/components/ui/trace";
 import { cn } from "@web/lib/utils";
-import { CircleAlertIcon, GlobeIcon } from "lucide-react";
+import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 import type { BrowserCard } from "../../../shared/contracts";
 import { chat } from "../chat/store";
-import { sendJson } from "../lib/http";
+import { sendAction } from "../lib/http";
 import { clock, useStore } from "../lib/store";
+import { ErrorAlert } from "../shell/page";
 import { attachFrame, attachShell, closeViewer, openViewer, setFull, setMode, viewer } from "./live-view";
 import type { Viewer } from "./viewer";
 
@@ -28,16 +28,11 @@ export function BrowserCardView({ card }: { card: BrowserCard }) {
 	};
 	const stop = async () => {
 		setStopError(undefined);
-		const reply = await sendJson("POST", `/api/browser/tasks/${card.id}/stop`);
+		const reply = await sendAction("POST", `/api/browser/tasks/${card.id}/stop`);
 		if (!reply.ok) setStopError(`Could not stop the task (${reply.status}).`);
 	};
 
-	const notice = stopError && (
-		<Alert variant="destructive">
-			<CircleAlertIcon />
-			<AlertDescription>{stopError}</AlertDescription>
-		</Alert>
-	);
+	const notice = stopError && <ErrorAlert>{stopError}</ErrorAlert>;
 	const actions = (
 		<ButtonGroup className="flex-wrap">
 			<ButtonGroup>

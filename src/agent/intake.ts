@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { LiveDoc, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { ChannelId } from "../channels/channel";
+import type { ChannelId } from "../../shared/contracts";
 
 export type InboundId = `${ChannelId}:${string}`;
 
@@ -16,8 +16,6 @@ export type Inbound =
 			chatId: string;
 			images: string[];
 	  };
-
-export const MESSAGE_ENTRY = "app.message";
 
 export type MessageInbound = Extract<Inbound, { kind: "message" }>;
 

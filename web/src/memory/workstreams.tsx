@@ -22,9 +22,8 @@ import { Textarea } from "@web/components/ui/textarea";
 import { useId, useState } from "react";
 import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "../../../shared/contracts";
 import { useBusy } from "../lib/busy";
-import { type Reply, sendJson } from "../lib/http";
+import { type ActionReply, type OnReply, sendAction } from "../lib/http";
 import { EmptyList } from "../shell/page";
-import type { Done } from "./types";
 
 const STATUSES: WorkstreamStatus[] = ["active", "waiting", "completed", "cancelled"];
 const STATUS_ITEMS = STATUSES.map((status) => ({ label: status, value: status }));
@@ -111,12 +110,12 @@ function WorkstreamEditor({
 	);
 }
 
-function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: Done }) {
+function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecord; onChanged: OnReply }) {
 	const [draft, setDraft] = useState<{ content: WorkstreamContent; revision: number; key: string }>();
 	const [busy, run] = useBusy();
 	const { content } = workstream;
 	const path = `/api/memory/workstreams/${workstream.id}`;
-	const finish = async (reply: Reply<unknown>) => {
+	const finish = async (reply: ActionReply) => {
 		await onChanged(reply);
 		if (reply.ok) setDraft(undefined);
 	};
@@ -130,7 +129,7 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 					onSave={() =>
 						void run(async () =>
 							finish(
-								await sendJson(
+								await sendAction(
 									"PUT",
 									path,
 									{ expectedRevision: draft.revision, content: draft.content },
@@ -173,7 +172,7 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 					disabled={busy}
 					onClick={() =>
 						void run(async () =>
-							finish(await sendJson("DELETE", `${path}?expectedRevision=${workstream.revision}`)),
+							finish(await sendAction("DELETE", `${path}?expectedRevision=${workstream.revision}`)),
 						)
 					}
 				>
@@ -189,7 +188,7 @@ export function WorkstreamList({
 	onChanged,
 }: {
 	workstreams: WorkstreamRecord[];
-	onChanged: Done;
+	onChanged: OnReply;
 }) {
 	if (workstreams.length === 0) return <EmptyList>None yet.</EmptyList>;
 	return (

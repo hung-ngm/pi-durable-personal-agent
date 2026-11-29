@@ -1,10 +1,9 @@
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import type { ProfileFact } from "../../../shared/contracts";
+import { MAX_FACTS, type ProfileFact } from "../../../shared/contracts";
 import type { Db } from "../db";
 import { parser, trimmed } from "./parse";
 
 export const MAX_FACT_LENGTH = 300;
-export const MAX_FACTS = 100;
 
 const FactText = str({
 	maxLength: MAX_FACT_LENGTH,
@@ -18,7 +17,9 @@ export const SaveFactSchema = obj({
 	text: FactText,
 });
 
-export const parseFact = parser(FactSchema, ({ text }) => trimmed(text, "text", MAX_FACT_LENGTH));
+export const refineFact = (text: string) => trimmed(text, "text", MAX_FACT_LENGTH);
+
+export const parseFact = parser(FactSchema, ({ text }) => refineFact(text));
 
 export type FactResult =
 	| { kind: "saved"; fact: ProfileFact }

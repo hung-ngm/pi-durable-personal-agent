@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
+import { sha256Hex } from "../../lib/encoding";
 
 export type Risk = "approve" | "audit";
 
@@ -21,7 +22,5 @@ export function canonicalJson(value: JsonValue | undefined): string {
 }
 
 export async function actionHash(tool: string, args: JsonObject): Promise<string> {
-	const bytes = new TextEncoder().encode(canonicalJson({ tool, args }));
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
-	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	return sha256Hex(canonicalJson({ tool, args }));
 }

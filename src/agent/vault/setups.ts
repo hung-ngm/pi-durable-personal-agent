@@ -1,9 +1,14 @@
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
-import type { VaultItem, VaultSetup } from "../../../shared/contracts";
-import type { ChannelId } from "../../channels/channel";
+import {
+	type ChannelId,
+	handleOf,
+	type VaultEntryData,
+	type VaultEntryKind,
+	type VaultItem,
+	type VaultSetup,
+} from "../../../shared/contracts";
 import type { Db } from "../db";
 import type { ReplyInput } from "../reply";
-import { handle } from "./types";
 
 export type SetupStatus = "pending" | "saved" | "dismissed";
 
@@ -94,7 +99,7 @@ export type SetupFollowUpDeps = {
 async function setupFollowUp(
 	deps: SetupFollowUpDeps,
 	setup: SetupRow,
-	kind: string,
+	kind: VaultEntryKind,
 	name: string,
 	content: string,
 ): Promise<void> {
@@ -103,7 +108,7 @@ async function setupFollowUp(
 	await deps.submitInput(conversation, setup.channel, {
 		requestId: `vault-setup:${setup.id}`,
 		content,
-		entry: { kind, data: { setupId: setup.id, name, channel: setup.channel } },
+		entry: { kind, data: { setupId: setup.id, name, channel: setup.channel } satisfies VaultEntryData },
 	});
 }
 
@@ -115,7 +120,7 @@ export function setupSaved(deps: SetupFollowUpDeps, setup: SetupRow, item: Vault
 		setup,
 		"app.vault_saved",
 		item.name,
-		`The owner saved ${handle(item.name)} for ${origins}.`,
+		`The owner saved ${handleOf(item.name)} for ${origins}.`,
 	);
 }
 
@@ -125,6 +130,6 @@ export function setupDismissed(deps: SetupFollowUpDeps, setup: SetupRow & { name
 		setup,
 		"app.vault_dismissed",
 		setup.name,
-		`The owner dismissed the request to store ${handle(setup.name)}. Do not ask for it again unless the owner asks.`,
+		`The owner dismissed the request to store ${handleOf(setup.name)}. Do not ask for it again unless the owner asks.`,
 	);
 }

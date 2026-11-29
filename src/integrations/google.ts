@@ -5,6 +5,7 @@ import { refreshAccessToken } from "better-auth/oauth2";
 import type { GoogleLink } from "../../shared/contracts";
 import { getAuth } from "../auth/auth";
 import { GOOGLE_SCOPES } from "../auth/options";
+import { fromBase64Url } from "../lib/encoding";
 
 export type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 
@@ -60,7 +61,7 @@ function emailOf(idToken: string | null | undefined): string {
 	const payload = idToken?.split(".")[1];
 	if (payload === undefined) return "";
 	try {
-		const claims: unknown = JSON.parse(atob(payload.replaceAll("-", "+").replaceAll("_", "/")));
+		const claims: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(payload)));
 		return IdToken.check(claims) ? claims.email : "";
 	} catch {
 		return "";

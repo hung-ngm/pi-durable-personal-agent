@@ -1,16 +1,16 @@
 import { MemorySections } from "@web/memory/page";
-import type { MemoryData } from "@web/memory/types";
 import { AccountCard, GoogleCard, linkError, unlinkGoogle } from "@web/settings/page";
 import { VaultList } from "@web/vault/page";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MemoryResponse } from "../../shared/contracts";
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(([, title]) => title);
 
-const memory: MemoryData = {
+const memory: MemoryResponse = {
 	personalInfo: {
 		firstName: "Ada",
 		lastName: null,

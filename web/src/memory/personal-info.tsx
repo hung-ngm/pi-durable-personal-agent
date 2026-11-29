@@ -4,8 +4,7 @@ import { Input } from "@web/components/ui/input";
 import { useId, useState } from "react";
 import type { PersonalInfo } from "../../../shared/contracts";
 import { useBusy } from "../lib/busy";
-import { sendJson } from "../lib/http";
-import type { Done } from "./types";
+import { type OnReply, sendAction } from "../lib/http";
 
 const LABELS: Record<keyof PersonalInfo, string> = {
 	firstName: "First name",
@@ -35,7 +34,7 @@ const FIELDS: (keyof PersonalInfo)[] = [
 	"countryCode",
 ];
 
-export function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: Done }) {
+export function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSaved: OnReply }) {
 	const id = useId();
 	const [edited, setEdited] = useState<Record<string, string>>();
 	const [busy, run] = useBusy();
@@ -43,7 +42,7 @@ export function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSave
 	const save = () =>
 		run(async () => {
 			const body = Object.fromEntries(FIELDS.map((name) => [name, draft[name]?.trim() || null]));
-			const reply = await sendJson("PUT", "/api/memory/personal-info", body);
+			const reply = await sendAction("PUT", "/api/memory/personal-info", body);
 			await onSaved(reply);
 			if (reply.ok) setEdited(undefined);
 		});

@@ -1,4 +1,16 @@
-import { arr, compile, int, lit, obj, opt, type Static, str, union } from "@earendil-works/pi-schema";
+import {
+	arr,
+	compile,
+	int,
+	lit,
+	obj,
+	opt,
+	type Schema,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-schema";
+import type { VaultPayload } from "../../../shared/contracts";
 import type { Parsed } from "../memory/parse";
 import type { Secrets } from "./types";
 
@@ -6,7 +18,7 @@ export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MIN_SECRET_LENGTH = 8;
 const MAX_ORIGINS = 20;
 
-export const VaultPayloadSchema = union([
+export const VaultPayloadSchema: Schema<VaultPayload> = union([
 	obj({ kind: lit("login"), username: str({ maxLength: 200 }), password: str({ maxLength: 1000 }) }),
 	obj({
 		kind: lit("card"),
@@ -28,7 +40,6 @@ export const AddVaultItemSchema = obj({
 	setupId: opt(str({ maxLength: 64 })),
 });
 
-export type VaultPayload = Static<typeof VaultPayloadSchema>;
 export type AddVaultItem = Static<typeof AddVaultItemSchema>;
 
 const validateAdd = compile(AddVaultItemSchema);

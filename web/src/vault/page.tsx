@@ -20,7 +20,7 @@ import {
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { handleOf, type VaultItem, type VaultSetup } from "../../../shared/contracts";
-import { sendJson } from "../lib/http";
+import { sendAction } from "../lib/http";
 import { useQuery } from "../lib/store";
 import { EmptyList, Page, PageSection } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";
@@ -101,7 +101,7 @@ export function VaultPage({ setupId }: { setupId: string | null }) {
 	const [error, setError] = useState<string>();
 
 	const remove = async (name: string) => {
-		const reply = await sendJson("DELETE", `/api/vault/items/${encodeURIComponent(name)}`);
+		const reply = await sendAction("DELETE", `/api/vault/items/${encodeURIComponent(name)}`);
 		setError(reply.ok ? undefined : `Delete failed (${reply.status}).`);
 		await vault.refresh();
 	};

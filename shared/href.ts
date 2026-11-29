@@ -1,6 +1,6 @@
 const ARTIFACT_PATH = /^\/artifacts\/([A-Za-z0-9]{1,64})$/;
 
-export const artifactUrl = (id: string) => `/api/artifacts/${id}`;
+const artifactUrl = (id: string) => `/api/artifacts/${id}`;
 
 export class Href {
 	readonly #url: string;

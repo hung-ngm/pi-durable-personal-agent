@@ -3,6 +3,10 @@ import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
 
 export const MAX_TEXT = 32_000;
 
+export const MAX_FACTS = 100;
+
+export const MAX_WORKSTREAMS = 100;
+
 export const handleOf = (name: string) => `{{vault:${name}}}`;
 
 export type Me = { email: string; telegramLinked: boolean };
@@ -34,6 +38,29 @@ export type VaultItem = {
 };
 
 export type VaultSetup = { id: string; kind: VaultKind; name: string; label: string; origin: string };
+
+export type VaultPayload =
+	| { kind: "login"; username: string; password: string }
+	| {
+			kind: "card";
+			number: string;
+			holder: string;
+			expMonth: number;
+			expYear: number;
+			code: string;
+			postalCode: string;
+	  }
+	| { kind: "note"; value: string };
+
+export type ChannelId = "web" | "telegram";
+
+export const MESSAGE_ENTRY = "app.message";
+
+export type MessageEntryData = { inbound: `${ChannelId}:${string}`; channel: ChannelId };
+
+export type VaultEntryKind = "app.vault_saved" | "app.vault_dismissed";
+
+export type VaultEntryData = { setupId: string; name: string; channel: ChannelId };
 
 export type ClientFrame =
 	| { type: "send"; id: string; text: string }
@@ -88,9 +115,6 @@ export type WorkstreamRecord = {
 	updatedAt: string;
 };
 
-export type WorkstreamSummary = Pick<WorkstreamRecord, "id" | "revision"> &
-	Pick<WorkstreamContent, "title" | "objective" | "status" | "nextStep">;
-
 export type Memory = { personalInfo: PersonalInfo; profile: ProfileFact[]; workstreams: WorkstreamRecord[] };
 
 export type Timing =
@@ -113,3 +137,5 @@ export type Routine = {
 	nextRunAt: number | null;
 	failures: number;
 };
+
+export type MemoryResponse = Memory & { routines: Routine[] };
