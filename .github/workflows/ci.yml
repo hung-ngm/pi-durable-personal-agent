@@ -31,12 +31,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # GitHub bills each job by the started minute. Four shards balanced by test/durations.json keep
-    # every job under 60s; three would land right on it. More shards would not finish sooner,
-    # because test/browser.test.ts alone takes most of one shard.
+    # Every test file boots its own workerd, so no shard finishes before its heaviest file. With no
+    # file over about 17s, eight shards balanced by test/durations.json run vitest in about 30s and
+    # each job in about 45s, under GitHub's billed minute. Four shards took 45 to 55s of vitest.
     strategy:
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
