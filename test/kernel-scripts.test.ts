@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { redact } from "../src/agent/tools/untrusted";
 import {
+	ACT_SCRIPT,
 	FILL_SCRIPT,
 	IMAGE_SCRIPT,
 	MASK_ADD_SCRIPT,
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
 	SNAPSHOT_SCRIPT,
-	WAIT_SCRIPT,
 } from "../src/integrations/kernel-scripts";
 
 type Root = { children: FakeElement[]; activeElement: FakeElement | null };
@@ -160,8 +160,6 @@ function fakeFrame(spec: FrameSpec) {
 	};
 }
 
-const clock = { now: 0 };
-
 function fakePage(frames: ReturnType<typeof fakeFrame>[], snapshot = "") {
 	const page = {
 		snapshots: 0,
@@ -174,9 +172,14 @@ function fakePage(frames: ReturnType<typeof fakeFrame>[], snapshot = "") {
 			page.snapshots += 1;
 			return snapshot;
 		},
-		waitForTimeout: async (ms: number) => {
-			clock.now += ms;
-		},
+		clicks: [] as string[],
+		locator: (selector: string) => ({
+			count: async () => (selector === "aria-ref=e1" ? 1 : 0),
+			click: async () => {
+				page.clicks.push(selector);
+			},
+		}),
+		waitForLoadState: async () => undefined,
 		evaluate: async () => page.size,
 		screenshot: async (options: unknown) => {
 			page.shot = options;
@@ -189,19 +192,12 @@ function fakePage(frames: ReturnType<typeof fakeFrame>[], snapshot = "") {
 type Page = ReturnType<typeof fakePage>;
 
 async function runScript(body: string, page: Page, input: unknown) {
-	const script = new Function(
-		"page",
-		"context",
-		"input",
-		"Date",
-		`return (async () => {\n${body}\n})();`,
-	) as (
+	const script = new Function("page", "context", "input", `return (async () => {\n${body}\n})();`) as (
 		page: Page,
 		context: unknown,
 		input: unknown,
-		date: { now: () => number },
 	) => Promise<Record<string, unknown>>;
-	return script(page, { pages: () => [page] }, input, { now: () => clock.now });
+	return script(page, { pages: () => [page] }, input);
 }
 
 function loginForm() {
@@ -318,7 +314,7 @@ function filledField(value: string) {
 	return field;
 }
 
-describe("snapshot, wait, mask and image scripts", () => {
+describe("snapshot, act, mask and image scripts", () => {
 	it("hides a vault value after extra [attr] brackets and in a YAML block scalar", async () => {
 		const note = filledField("first line\nsecond line");
 		const document = new FakeRoot([filledField("s3cr3t-pass"), note]);
@@ -347,35 +343,31 @@ describe("snapshot, wait, mask and image scripts", () => {
 		);
 	});
 
-	it("waits on the masked snapshot, so text cannot test a filled value", async () => {
+	it("clicks one ref and returns the successor snapshot with the vault value hidden", async () => {
 		const document = new FakeRoot([filledField("s3cr3t-pass")]);
 		const page = fakePage(
 			[fakeFrame({ url: "https://github.com/login", document })],
 			'- textbox "Password" [ref=e1]: s3cr3t-pass',
 		);
 
-		const waited = await runScript(WAIT_SCRIPT, page, {
-			expect: { type: "text", text: "s3cr3t" },
-			timeoutMs: 0,
-			pollMs: 250,
+		const acted = await runScript(ACT_SCRIPT, page, { action: { type: "click", ref: "e1" } });
+		expect(acted).toEqual({
+			outcome: "done",
+			error: null,
+			successor: { title: "Page", snapshot: '- textbox "Password" [ref=e1]' },
 		});
-		expect(waited.status).toBe("timed_out");
+		expect(page.clicks).toEqual(["aria-ref=e1"]);
 	});
 
-	it("polls at least once when the timeout is no longer than the poll interval", async () => {
-		clock.now = 1_000;
+	it("dispatches nothing for a ref the page no longer has", async () => {
 		const page = fakePage(
 			[fakeFrame({ url: "https://example.com/", document: new FakeRoot() })],
 			"- heading",
 		);
 
-		const waited = await runScript(WAIT_SCRIPT, page, {
-			expect: { type: "text", text: "never" },
-			timeoutMs: 250,
-			pollMs: 250,
-		});
-		expect(waited).toMatchObject({ status: "timed_out", elapsedMs: 250 });
-		expect(page.snapshots).toBe(2);
+		const acted = await runScript(ACT_SCRIPT, page, { action: { type: "click", ref: "e7" } });
+		expect(acted.outcome).toBe("stale");
+		expect(page.clicks).toEqual([]);
 	});
 
 	it("puts the screenshot mask into open shadow roots, and takes it out again", async () => {

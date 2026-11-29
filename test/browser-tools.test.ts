@@ -29,21 +29,12 @@ import {
 import { modelRequests, ORIGIN, PNG_BASE64, script, until, withDb } from "./helpers";
 
 describe("browser ref tools and computer actions", () => {
-	it("snapshots, finds and acts on refs, and returns the successor state cut to 4,000 characters", async () => {
+	it("snapshots, acts on one ref, and returns the interactive successor state cut to 4,000 characters", async () => {
 		const long = `${PAGE}\n${Array.from({ length: 400 }, (_, index) => `  - link "Result ${index}" [ref=e${index + 10}]`).join("\n")}`;
 		kernel.onExecute((code) => {
-			const call = scriptCall(code);
-			if (call.name === "act")
+			if (scriptCall(code).name === "act")
 				return {
-					value: {
-						steps: [
-							{ index: 0, type: "fill", outcome: "dispatched" },
-							{ index: 1, type: "click", outcome: "dispatched" },
-						],
-						boundary: "navigation",
-						detail: null,
-						successor: { title: "Results", snapshot: long },
-					},
+					value: { outcome: "done", error: null, successor: { title: "Results", snapshot: long } },
 					url: "https://example.com/results",
 				};
 			return snapshotResult();
@@ -51,104 +42,81 @@ describe("browser ref tools and computer actions", () => {
 		await runWorker(
 			[
 				{ tool: "browser_snapshot", args: { session_id: "kb1" } },
-				{ tool: "browser_find", args: { session_id: "kb1", query: "the search button" } },
+				{ tool: "browser_snapshot", args: { session_id: "kb1", filter: "interactive" } },
 				{
 					tool: "browser_act",
-					args: {
-						session_id: "kb1",
-						steps: [
-							{ type: "fill", ref: "e3", value: "cats" },
-							{ type: "click", ref: "e4" },
-						],
-					},
+					args: { session_id: "kb1", action: { type: "fill", ref: "e3", value: "cats" } },
 				},
 			],
 			"Searched.",
 		);
 
-		const [snapshot] = await toolResults("browser_snapshot");
+		const [snapshot, buttons] = await toolResults("browser_snapshot");
 		expect(snapshot).toBe(
 			`<untrusted source="https://example.com">\ntitle: Example Domain\nurl: https://example.com/\n\n${PAGE}\n</untrusted>`,
 		);
-		const [found] = await toolResults("browser_find");
-		expect(found?.split("\n").slice(4, 6)).toEqual([
-			'- button "Search" [ref=e4]',
+		expect(buttons?.split("\n").slice(4, -1)).toEqual([
+			'- heading "Example Domain" [level=1] [ref=e2]',
 			'- textbox "Search" [ref=e3]',
+			'- button "Search" [ref=e4]',
 		]);
 		const [act] = await toolMessages("browser_act");
 		expect(act?.isError).toBe(false);
 		const report = text(act as Message);
 		expect(report).toMatch(
-			/^browser_act: dispatched\ndispatched_steps: 2 of 2\nboundary: navigation\n<untrusted source="https:\/\/example.com">\nsuccessor: Results \(https:\/\/example.com\/results\)\ncurrent state:\n- heading "Example Domain"/,
+			/^browser_act: dispatched\n<untrusted source="https:\/\/example.com">\npage: Results \(https:\/\/example.com\/results\)\n- heading "Example Domain"/,
 		);
 		expect(report).toContain("[cut at 4000 characters]");
 		expect(report).not.toContain("paragraph");
 
 		const calls = kernel.scripts.map((call) => scriptCall(call.code));
 		expect(calls.map((call) => call.name)).toEqual(["snapshot", "snapshot", "act"]);
-		expect(calls[2]?.input).toEqual({
-			steps: [
-				{ type: "fill", ref: "e3", value: "cats" },
-				{ type: "click", ref: "e4" },
-			],
-			budgetMs: 4500,
-		});
+		expect(calls[2]?.input).toEqual({ action: { type: "fill", ref: "e3", value: "cats" } });
 		expect((await tasks())[0]?.domains).toEqual(["example.com"]);
 		const audited = await withDb(session.userId, (db) =>
 			db.all<{ action: string; status: string }>(
-				"SELECT action, status FROM audit WHERE detail LIKE '%\"cats\"%' OR action IN ('browser_snapshot', 'browser_find')",
+				"SELECT action, status FROM audit WHERE detail LIKE '%\"cats\"%' OR action = 'browser_snapshot'",
 			),
 		);
 		expect(audited).toEqual([{ action: "browser_act", status: "succeeded" }]);
 	});
 
-	it("tells the worker to snapshot again for a stale or unknown ref", async () => {
-		kernel.onExecute((code) => {
-			const name = scriptCall(code).name;
-			if (name === "snapshot") return snapshotResult();
-			if (name === "text") return { value: { found: false }, url: "https://example.com/" };
-			return {
-				value: {
-					steps: [{ index: 0, type: "click", outcome: "stale" }],
-					boundary: "stale_ref",
-					detail: "e9",
-					successor: { title: "Example Domain", snapshot: PAGE },
-				},
-				url: "https://example.com/",
-			};
-		});
+	it("tells the worker to snapshot again for a stale or unknown ref, and reports a failed action as uncertain", async () => {
+		const outcomes = [
+			{ outcome: "stale", error: null, successor: { error: "stale ref" } },
+			{
+				outcome: "failed",
+				error: "Timeout 3000ms exceeded.",
+				successor: { title: "Example Domain", snapshot: PAGE },
+			},
+		];
+		kernel.onExecute(() => ({ value: outcomes.shift(), url: "https://example.com/" }));
 		await runWorker(
 			[
-				{ tool: "browser_act", args: { session_id: "kb1", steps: [{ type: "click", ref: "e9" }] } },
-				{
-					tool: "browser_act",
-					args: { session_id: "kb1", steps: [{ type: "click", ref: "submit-button" }] },
-				},
-				{ tool: "browser_text", args: { session_id: "kb1", ref: "e7" } },
-				{ tool: "browser_snapshot", args: { session_id: "kb1", ref: "e8" } },
+				{ tool: "browser_act", args: { session_id: "kb1", action: { type: "click", ref: "e9" } } },
+				{ tool: "browser_act", args: { session_id: "kb1", action: { type: "click", ref: "submit-button" } } },
+				{ tool: "browser_act", args: { session_id: "kb1", action: { type: "hover", ref: "e4" } } },
 			],
 			"Stale.",
 		);
 
 		const again = "is stale or unknown. Call browser_snapshot again and use a ref from the new snapshot.";
-		const [stale, invalid] = await toolMessages("browser_act");
+		const [stale, invalid, failed] = await toolMessages("browser_act");
 		expect(stale?.isError).toBe(true);
-		expect(text(stale as Message)).toContain(
-			`browser_act: not_dispatched\ndispatched_steps: 0 of 1\nboundary: stale_ref\nRef e9 ${again}`,
-		);
+		expect(text(stale as Message)).toBe(`browser_act: not_dispatched\nRef e9 ${again}`);
 		expect(invalid?.isError).toBe(true);
 		expect(text(invalid as Message)).toBe(`browser_act: not_dispatched\nRef submit-button ${again}`);
-		expect((await toolResults("browser_text"))[0]).toBe(`Ref e7 ${again}`);
-		expect((await toolResults("browser_snapshot"))[0]).toBe(`Ref e8 ${again}`);
-		expect(kernel.scripts.map((call) => scriptCall(call.code).name)).toEqual(["act", "text", "snapshot"]);
+		expect(text(failed as Message)).toMatch(
+			/^browser_act: uncertain\n<untrusted source="https:\/\/example.com">\nfailed: Timeout 3000ms exceeded.\npage: Example Domain/,
+		);
+		expect(kernel.scripts.map((call) => scriptCall(call.code).name)).toEqual(["act", "act"]);
 	});
 
-	it("rejects a ninth browser_act step, a sleep above 2,000 ms and a twenty-first computer action", async () => {
-		const click = { type: "click", ref: "e4" };
+	it("rejects a browser_act wait above 4,000 ms, a sleep above 2,000 ms and a twenty-first computer action", async () => {
 		const move = { type: "move_mouse", x: 1, y: 1 };
 		await runWorker(
 			[
-				{ tool: "browser_act", args: { session_id: "kb1", steps: Array.from({ length: 9 }, () => click) } },
+				{ tool: "browser_act", args: { session_id: "kb1", action: { type: "wait", ms: 4001 } } },
 				{
 					tool: "computer_action",
 					args: { session_id: "kb1", actions: [{ type: "sleep", duration_ms: 2001 }] },
@@ -164,7 +132,7 @@ describe("browser ref tools and computer actions", () => {
 		const [act] = await toolMessages("browser_act");
 		const [sleep, many] = await toolMessages("computer_action");
 		expect(act?.isError).toBe(true);
-		expect(text(act as Message)).toContain("steps: expected at most 8 items");
+		expect(text(act as Message)).toContain("action.ms: expected <= 4000");
 		expect(sleep?.isError).toBe(true);
 		expect(text(sleep as Message)).toContain("actions.0.duration_ms: expected <= 2000");
 		expect(many?.isError).toBe(true);
@@ -260,10 +228,7 @@ describe("browser ref tools and computer actions", () => {
 		await script(session.userId, [
 			delegate("Task: Second task\n\nUse the other browser."),
 			{ tool: "browser_snapshot", args: { session_id: "kb1" } },
-			{ tool: "browser_text", args: { session_id: "kb1" } },
-			{ tool: "browser_find", args: { session_id: "kb1", query: "search" } },
-			{ tool: "browser_wait_for", args: { session_id: "kb1", expect: { type: "text", text: "Example" } } },
-			{ tool: "browser_act", args: { session_id: "kb1", steps: [{ type: "click", ref: "e4" }] } },
+			{ tool: "browser_act", args: { session_id: "kb1", action: { type: "click", ref: "e4" } } },
 			{ tool: "computer_action", args: { session_id: "kb1", actions: [{ type: "screenshot" }] } },
 			complete("failure", "No browser."),
 			"Ended.",
@@ -272,53 +237,12 @@ describe("browser ref tools and computer actions", () => {
 		await say("second");
 		await until(() => telegram.sent().includes("Second done."));
 
-		for (const tool of [
-			"browser_snapshot",
-			"browser_text",
-			"browser_find",
-			"browser_wait_for",
-			"browser_act",
-			"computer_action",
-		])
+		for (const tool of ["browser_snapshot", "browser_act", "computer_action"])
 			expect((await toolResults(tool))[0]).toBe(
 				"Browser session not found. Use a session_id that manage_browsers created.",
 			);
 		expect(kernel.scripts).toEqual([]);
 		expect(kernel.computer).toEqual([]);
-	});
-
-	it("waits for a condition in the browser and reports a match or a timeout", async () => {
-		const outcomes = ["matched", "timed_out"];
-		kernel.onExecute(() => ({
-			value: { status: outcomes.shift(), elapsedMs: 120, title: "Example Domain" },
-			url: "https://example.com/",
-		}));
-		const expectation = {
-			all: [
-				{ type: "text", text: "Example" },
-				{ type: "url", contains: "example" },
-			],
-		};
-		await runWorker(
-			[
-				{ tool: "browser_wait_for", args: { session_id: "kb1", expect: expectation, timeout_ms: 3000 } },
-				{ tool: "browser_wait_for", args: { session_id: "kb1", expect: { type: "title", changed: true } } },
-				{ tool: "browser_wait_for", args: { session_id: "kb1", expect: { type: "role_name" } } },
-			],
-			"Waited.",
-		);
-
-		const [matched, timedOut, incomplete] = await toolResults("browser_wait_for");
-		const page =
-			'<untrusted source="https://example.com">\ntitle: Example Domain\nurl: https://example.com/\n</untrusted>';
-		expect(matched).toBe(`browser_wait_for: matched after 120 ms\n${page}`);
-		expect(timedOut).toBe(`browser_wait_for: timed_out after 120 ms. The condition did not hold.\n${page}`);
-		expect(incomplete).toBe("A role_name condition needs a role or a name.");
-		const calls = kernel.scripts.map((call) => scriptCall(call.code));
-		expect(calls.map((call) => call.input)).toEqual([
-			{ expect: expectation, timeoutMs: 3000, pollMs: 250 },
-			{ expect: { type: "title", changed: true }, timeoutMs: 2000, pollMs: 250 },
-		]);
 	});
 });
 describe("browser images", () => {
@@ -383,7 +307,7 @@ describe("browser images", () => {
 		);
 
 		const results = await toolResults("capture_browser_image");
-		expect(results[0]).toBe("source element needs a ref from browser_snapshot or browser_find.");
+		expect(results[0]).toBe("source element needs a ref from browser_snapshot.");
 		expect(results[1]).toContain("as image/png");
 		expect(results[2]).toContain("as image/jpeg");
 		expect(kernelSequence()).toEqual(["image", "image"]);

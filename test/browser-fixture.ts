@@ -14,8 +14,6 @@ import {
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
 	SNAPSHOT_SCRIPT,
-	TEXT_SCRIPT,
-	WAIT_SCRIPT,
 } from "../src/integrations/kernel-scripts";
 import {
 	fakeKernel,
@@ -39,9 +37,6 @@ export const WORKER_TOOLS = [
 	"manage_browsers",
 	"playwright_execute",
 	"browser_snapshot",
-	"browser_text",
-	"browser_find",
-	"browser_wait_for",
 	"browser_act",
 	"computer_action",
 	"vault_list",
@@ -147,8 +142,6 @@ export async function approvalCard() {
 
 const SCRIPT_BODIES = {
 	snapshot: SNAPSHOT_SCRIPT,
-	text: TEXT_SCRIPT,
-	wait: WAIT_SCRIPT,
 	act: ACT_SCRIPT,
 	probe: PROBE_SCRIPT,
 	fill: FILL_SCRIPT,

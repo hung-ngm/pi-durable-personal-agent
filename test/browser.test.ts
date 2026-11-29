@@ -2,7 +2,6 @@ import { evictDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
 import { WORKER_PROMPT } from "../src/agent/browser/instructions";
-import { findInSnapshot, subtree } from "../src/agent/browser/snapshot";
 import { runBrowserTools } from "../src/agent/tools/run-browser";
 import { UNTRUSTED_RULE } from "../src/agent/tools/untrusted";
 import { kernelClient } from "../src/integrations/kernel";
@@ -18,7 +17,6 @@ import {
 	kernel,
 	OWNER_TG,
 	owner,
-	PAGE,
 	say,
 	session,
 	tasks,
@@ -465,26 +463,6 @@ describe("browser worker", () => {
 		expect(closed).toEqual(["cancelled"]);
 		expect(kernel.active()).toEqual([]);
 		expect((await tasks())[0]?.status).toBe("cancelled");
-	});
-});
-describe("snapshot helpers", () => {
-	const TRAP = [
-		"- generic [ref=e1]:",
-		'  - heading "Click [ref=e2] now" [level=1] [ref=e9]',
-		"  - paragraph [ref=e8]: also [ref=e2] here",
-		'  - button "X" [ref=e2]',
-		'  - link "Preferences" [ref=e3]',
-	].join("\n");
-
-	it("finds a ref only in the node's attributes, never in page text", () => {
-		expect(subtree(TRAP, "e2")).toBe('- button "X" [ref=e2]');
-		expect(subtree(TRAP, "e1")?.split("\n")).toHaveLength(5);
-	});
-
-	it("matches a one-character query and never the ref syntax", () => {
-		expect(findInSnapshot(TRAP, "X")).toEqual(['- button "X" [ref=e2]']);
-		expect(findInSnapshot(TRAP, "ref")).toEqual(['- link "Preferences" [ref=e3]']);
-		expect(findInSnapshot(PAGE, "ref")).toEqual([]);
 	});
 });
 describe("kernel client", () => {

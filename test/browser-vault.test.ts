@@ -46,8 +46,15 @@ describe("vault autofill and screenshot masks", () => {
 						},
 						url: LOGIN_URL,
 					};
-				case "text":
-					return { value: { found: true, text: `Signed in with ${LOGIN_PASSWORD}` }, url: LOGIN_URL };
+				case "act":
+					return {
+						value: {
+							outcome: "done",
+							error: null,
+							successor: { title: "Sign in", snapshot: `- textbox "Password" [ref=e4]: ${LOGIN_PASSWORD}` },
+						},
+						url: LOGIN_URL,
+					};
 				default:
 					return { value: { done: true }, url: LOGIN_URL };
 			}
@@ -61,8 +68,7 @@ describe("vault autofill and screenshot masks", () => {
 			{ tool: "vault_list", args: {} },
 			fillFromVault(),
 			{ tool: "browser_snapshot", args: { session_id: "kb1" } },
-			{ tool: "browser_text", args: { session_id: "kb1" } },
-			{ tool: "browser_find", args: { session_id: "kb1", query: "password" } },
+			{ tool: "browser_act", args: { session_id: "kb1", action: { type: "press", key: "Enter" } } },
 			screenshot,
 			complete("success", "Signed in."),
 			"Finished.",
@@ -93,16 +99,14 @@ describe("vault autofill and screenshot masks", () => {
 		expect((await toolResults("browser_snapshot"))[0]).toContain(
 			'- textbox "Password" [ref=e4]: {{vault:github}}',
 		);
-		expect((await toolResults("browser_text"))[0]).toContain("Signed in with {{vault:github}}");
-		expect((await toolResults("browser_find"))[0]).toContain(
+		expect((await toolResults("browser_act"))[0]).toContain(
 			'- textbox "Password" [ref=e4]: {{vault:github}}',
 		);
 		expect(kernelSequence()).toEqual([
 			"probe",
 			"fill",
 			"snapshot",
-			"text",
-			"snapshot",
+			"act",
 			"maskAdd",
 			"screenshot",
 			"maskRemove",

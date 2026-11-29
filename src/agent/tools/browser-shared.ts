@@ -7,7 +7,6 @@ import {
 	int,
 	lit,
 	nullable,
-	num,
 	obj,
 	oneOf,
 	opt,
@@ -33,9 +32,8 @@ export const RESULT_LIMIT = 12_000;
 
 export const sessionId = str({ minLength: 1, description: "A session_id from manage_browsers." });
 
-export const refProperty = (
-	description = 'Element reference from browser_snapshot or browser_find, e.g. "e12".',
-) => str({ minLength: 1, maxLength: 40, description });
+export const refProperty = (description = 'Element reference from browser_snapshot, e.g. "e12".') =>
+	str({ minLength: 1, maxLength: 40, description });
 
 const KERNEL_FAILURE = {
 	not_found: "Kernel has no such browser. Create a new one.",
@@ -77,32 +75,17 @@ export const origin = (url: string | undefined) =>
 export const staleRef = (ref?: string) =>
 	`${ref === undefined ? "A ref" : `Ref ${ref}`} is stale or unknown. Call browser_snapshot again and use a ref from the new snapshot.`;
 
-export const knownRef = (ref: string | undefined) =>
-	ref !== undefined && REF_PATTERN.test(ref) ? ref : undefined;
-
 export const refProblem = (ref: string | undefined) =>
-	ref !== undefined && knownRef(ref) === undefined ? staleRef(ref) : undefined;
+	ref !== undefined && !REF_PATTERN.test(ref) ? staleRef(ref) : undefined;
 
 const PAGE = obj({ title: str(), snapshot: str() });
 
 const SCRIPT_RESULTS = {
 	snapshot: compile(PAGE),
-	text: compile(union([obj({ found: lit(false) }), obj({ found: lit(true), text: str() })])),
-	wait: compile(
-		obj({ status: oneOf(["matched", "stale_ref", "timed_out"]), elapsedMs: num(), title: str() }),
-	),
 	act: compile(
 		obj({
-			steps: arr(
-				obj({
-					index: int(),
-					type: str(),
-					outcome: oneOf(["dispatched", "stale", "failed"]),
-					error: opt(str()),
-				}),
-			),
-			boundary: nullable(oneOf(["timeout", "stale_ref", "action_failed", "dialog", "new_tab", "navigation"])),
-			detail: nullable(str()),
+			outcome: oneOf(["done", "stale", "failed"]),
+			error: nullable(str()),
 			successor: union([PAGE, obj({ error: str() })]),
 		}),
 	),

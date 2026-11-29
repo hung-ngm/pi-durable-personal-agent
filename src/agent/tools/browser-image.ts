@@ -75,7 +75,7 @@ export function imageTool(deps: BrowserDeps) {
 			const owned = await sessionFor(deps, api, args.session_id);
 			if ("error" in owned) return owned.error;
 			if ((args.source === "element" || args.source === "image_resource") && args.ref === undefined)
-				return text(`source ${args.source} needs a ref from browser_snapshot or browser_find.`, true);
+				return text(`source ${args.source} needs a ref from browser_snapshot.`, true);
 			const bad = refProblem(args.ref);
 			if (bad !== undefined) return text(bad, true);
 			const id = await api.memo("image.id", `i${crypto.randomUUID().replaceAll("-", "")}`, context);

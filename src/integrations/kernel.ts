@@ -11,8 +11,6 @@ import {
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
 	SNAPSHOT_SCRIPT,
-	TEXT_SCRIPT,
-	WAIT_SCRIPT,
 } from "./kernel-scripts";
 
 export type KernelError = "not_found" | "conflict" | "rate_limited" | "failed";
@@ -25,8 +23,6 @@ export type Executed = { success: true; value: unknown; url?: string } | { succe
 
 const SCRIPTS = {
 	snapshot: SNAPSHOT_SCRIPT,
-	text: TEXT_SCRIPT,
-	wait: WAIT_SCRIPT,
 	act: ACT_SCRIPT,
 	probe: PROBE_SCRIPT,
 	fill: FILL_SCRIPT,
