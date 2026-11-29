@@ -8,9 +8,10 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelAccess } from "../src/agent/harness";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
-import type { Sandbox, Session } from "../src/sandbox/user-sandbox";
+import type { Sandbox, Session, Stopped } from "../src/sandbox/user-sandbox";
+import type { SaveProblem } from "../src/sandbox/workspace";
 
-export { default, UserSandbox } from "../src/worker";
+export { DirectoryBackupGateway, default, UserSandbox } from "../src/worker";
 
 export type ToolCall = { tool: string; args: JsonObject };
 export type ScriptStep =
@@ -22,7 +23,7 @@ export type ScriptStep =
 type Script = { responses: ScriptStep[]; next: number };
 
 export type SandboxStep =
-	| { exitCode: number; output: string; cutBytes?: number; session?: string }
+	| { exitCode: number; output: string; cutBytes?: number; session?: string; saveError?: SaveProblem }
 	| { hang: true }
 	| { fail: string };
 export type SandboxCall = {
@@ -126,7 +127,7 @@ export class UserAgent extends ProductionUserAgent {
 					exitCode: step.exitCode,
 					output: step.output,
 					cutBytes: step.cutBytes ?? 0,
-					saveError: null,
+					saveError: step.saveError ?? null,
 				};
 			},
 			read: async (path) => {
@@ -139,13 +140,17 @@ export class UserAgent extends ProductionUserAgent {
 				kv.put("sandbox-files", { ...files(), [path]: content });
 				return { ok: true, session: fakeSession() };
 			},
-			stop: async () => ({ savedBytes: null, error: null }),
+			stop: async () => kv.get<Stopped>("sandbox-stop") ?? { savedBytes: null, error: null },
 			status: async () => ({ session: null, savedAt: null }),
 		};
 	}
 
 	sandboxScript(steps: SandboxStep[]): void {
 		this.ctx.storage.kv.put("sandbox-script", { steps, next: 0 } satisfies SandboxScript);
+	}
+
+	sandboxStop(result: Stopped): void {
+		this.ctx.storage.kv.put("sandbox-stop", result);
 	}
 
 	sandboxCalls(): SandboxCall[] {

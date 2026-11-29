@@ -1,5 +1,6 @@
 import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { ExecInput, ExecResult } from "../../sandbox/user-sandbox";
+import type { SaveProblem } from "../../sandbox/workspace";
 import type { AgentDeps } from "../harness";
 import { closeSessions, recordSession } from "../sandbox/sessions";
 import { logTiming } from "../tool-timing";
@@ -30,10 +31,19 @@ function exitLine(result: ExecResult, input: ExecInput): string {
 			? ` The command hit its ${input.timeoutSeconds} s time limit.`
 			: result.exitCode === 137
 				? " The command was killed, usually because it ignored its time limit."
-				: "";
+				: result.exitCode === 143
+					? " The command was ended by sandbox_stop."
+					: "";
 	const cut = result.cutBytes > 0 ? ` ${result.cutBytes} bytes were cut from the middle of the output.` : "";
 	return `Exit code ${result.exitCode}.${why}${cut}`;
 }
+
+const saveLine = (problem: SaveProblem | null) =>
+	problem === null
+		? ""
+		: problem.kind === "failing"
+			? `\nThe last save of /workspace failed (${problem.error}), so the work since the last good save is not kept yet.`
+			: `\nThe sandbox stopped while its saves were failing (${problem.error}), so the work in /workspace since the last good save is lost.`;
 
 export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
 	return [
@@ -67,7 +77,9 @@ export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
 					);
 				const result = answered.value;
 				await recordSession(deps.db, result.session, deps.now());
-				return text(`${exitLine(result, input)}\n${untrusted("sandbox", result.output, OUTPUT_LIMIT)}`);
+				return text(
+					`${exitLine(result, input)}${saveLine(result.saveError)}\n${untrusted("sandbox", result.output, OUTPUT_LIMIT)}`,
+				);
 			},
 		}),
 		appTool({
@@ -121,15 +133,25 @@ export function sandboxTools(deps: Pick<AgentDeps, "sandbox" | "db" | "now">) {
 			modes: ["chat", "routine"],
 			risk: "none",
 			description:
-				"Stop the owner's sandbox, ending every process in it. Nothing in it survives a stop yet. It also stops by itself after 30 idle minutes.",
+				"Stop the owner's sandbox, ending every process in it, background commands included. Only /workspace survives: it is saved first and restored on the next start. The sandbox also stops by itself after 10 idle minutes.",
 			parameters: obj({}),
 			replay: "safe",
 			async execute() {
 				const answered = await answer("sandbox_stop", deps.sandbox.stop());
 				if (!answered.ok)
 					return text(`The sandbox call failed (${answered.error}), so it may still be running.`, true);
+				const { savedBytes, error } = answered.value;
+				if (error !== null)
+					return text(
+						`The save of /workspace failed (${error}), so the sandbox was not stopped and keeps its files. It tries the save again, and stops anyway after 6 hours of failed saves.`,
+						true,
+					);
 				await closeSessions(deps.db, deps.now());
-				return text("Stopped the sandbox. The next command starts a fresh one.");
+				return text(
+					savedBytes === null
+						? "Stopped the sandbox. The next command starts a fresh one with /workspace as it was last saved."
+						: `Saved /workspace (${savedBytes} bytes stored) and stopped the sandbox. The next command starts a fresh one with /workspace restored.`,
+				);
 			},
 		}),
 	];

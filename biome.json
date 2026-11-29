@@ -71,7 +71,7 @@
 			}
 		},
 		{
-			"includes": ["src/agent/tool-timing.ts"],
+			"includes": ["src/agent/tool-timing.ts", "src/sandbox/user-sandbox.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {

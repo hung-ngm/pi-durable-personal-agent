@@ -107,11 +107,9 @@ describe("sandbox commands", () => {
 		expect((await run("cat notes/a.txt")).session).toEqual(first);
 		expect(await stub.status()).toEqual({ session: first, savedAt: null });
 
-		expect(await stub.stop()).toEqual({ savedBytes: null, error: null });
-		expect(await stub.status()).toEqual({ session: null, savedAt: null });
-		const next = await run("cat notes/a.txt");
-		expect(next.session.id).not.toBe(first.id);
-		expect(next.exitCode).not.toBe(0);
+		expect(await stub.stop()).toEqual({ savedBytes: expect.any(Number), error: null });
+		expect(await stub.status()).toEqual({ session: null, savedAt: expect.any(Number) });
+		expect((await run("true")).session.id).not.toBe(first.id);
 	});
 
 	it("finishes the start again when the session marker is gone, in the same container", async () => {

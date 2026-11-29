@@ -21,6 +21,7 @@ import {
 import { parseEntryQuery } from "./channels/web-socket";
 import { googleClient } from "./integrations/google";
 
+export { DirectoryBackupGateway } from "@cloudflare/sandbox";
 export { UserAgent } from "./agent/user-agent";
 export { UserSandbox } from "./sandbox/user-sandbox";
 

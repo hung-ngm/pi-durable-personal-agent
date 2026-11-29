@@ -205,8 +205,8 @@ const SITES: Site[] = [
 	},
 	{
 		what: "an alarm write",
-		only: ["src/agent/user-agent.ts"],
-		why: "One place computes the next alarm, so one write cannot undo another.",
+		only: ["src/agent/user-agent.ts", SANDBOX],
+		why: "Each Durable Object computes its next alarm in one file, so one write cannot undo another.",
 		matches: (node) => mentions(node, ["setAlarm", "deleteAlarm"]),
 	},
 	{
@@ -679,6 +679,7 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		message: /Google token/,
 	},
 	{ file: "src/agent/t.ts", text: 'import { setAlarm } from "./x";\nsetAlarm(1);', message: /alarm write/ },
+	{ file: "src/agent/tools/t.ts", text: "storage.setAlarm(Date.now());", message: /alarm write/ },
 	{ file: "src/agent/tools/t.ts", text: "const { TELEGRAM_BOT_TOKEN } = env;", message: /secret binding/ },
 	{ file: "src/agent/tools/t.ts", text: 'env["VAULT_MASTER_KEY"];', message: /secret binding/ },
 	{ file: "src/agent/t.ts", text: "const { DB } = env;", message: /D1 binding/ },

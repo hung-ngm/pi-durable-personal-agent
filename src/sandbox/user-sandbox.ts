@@ -1,5 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
-import { Files, SandboxFileError } from "@cloudflare/sandbox";
+import { DirectoryBackup, type DirectoryBackupRecord, Files, SandboxFileError } from "@cloudflare/sandbox";
+import {
+	afterFailure,
+	afterSave,
+	givenUp,
+	IDLE_MS,
+	NOTHING_SAVED,
+	type Saved,
+	type SaveProblem,
+	saveDue,
+} from "./workspace";
 
 export type Session = { id: string; startedAt: number };
 export type ExecInput = { command: string; timeoutSeconds: number; background: boolean };
@@ -8,18 +18,22 @@ export type ExecResult = {
 	exitCode: number;
 	output: string;
 	cutBytes: number;
-	saveError: string | null;
+	saveError: SaveProblem | null;
 };
 export type FileResult<T> = ({ ok: true; session: Session } & T) | { ok: false; error: string };
 export type Sandbox = {
 	exec(input: ExecInput): Promise<ExecResult>;
 	read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>>;
 	write(path: string, content: string): Promise<FileResult<object>>;
-	stop(): Promise<{ savedBytes: number | null; error: string | null }>;
+	stop(): Promise<Stopped>;
 	status(): Promise<{ session: Session | null; savedAt: number | null }>;
 };
+export type Stopped = { savedBytes: number | null; error: string | null };
 
-const IDLE_MS = 30 * 60 * 1000;
+type SaveOutcome = { kind: "saved"; bytes: number } | { kind: "skipped" } | { kind: "failed"; error: string };
+
+const INACTIVITY_MS = 30 * 60 * 1000;
+const SAVED = "saved";
 const WORKSPACE = "/workspace";
 const MARKER_DIR = "/run/sandbox";
 const MARKER = `${MARKER_DIR}/session`;
@@ -32,6 +46,9 @@ const READ_BYTES = READ_LIMIT * 4;
 const IN_WORKSPACE = { cwd: WORKSPACE };
 const COMMAND: ContainerExecOptions = { cwd: WORKSPACE, env: { HOME: "/root" }, stderr: "combined" };
 const BACKGROUND = 'mkdir -p /tmp/sandbox && setsid bash -lc "$1" >"$2" 2>&1 </dev/null & echo $!';
+
+const log = (fields: { event: string } & Record<string, unknown>) => console.log(JSON.stringify(fields));
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 const encoder = new TextEncoder();
 const utf8Length = (text: string) => encoder.encode(text).length;
@@ -107,75 +124,138 @@ async function fileResult<T extends object>(
 export class UserSandbox extends DurableObject<Env> implements Sandbox {
 	readonly #container: Container;
 	readonly #files: Files;
+	readonly #backups: DirectoryBackup;
 	#queue: Promise<unknown> = Promise.resolve();
 	#starting: Promise<Session> | undefined;
+	#inFlight = 0;
+	#running: ExecProcess | undefined;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		const container = ctx.container;
 		if (container === undefined)
 			throw new Error("UserSandbox needs the container declared in wrangler.jsonc");
+		const ownerId = ctx.id.name;
+		if (ownerId === undefined) throw new Error("A UserSandbox must be addressed by its owner's user id");
 		this.#container = container;
 		this.#files = new Files(container);
-		if (container.running) void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(IDLE_MS));
+		this.#backups = new DirectoryBackup(container, ctx.exports.DirectoryBackupGateway, {
+			binding: "FILES",
+			prefix: `sandbox/${ownerId}/`,
+		});
+		if (container.running)
+			void ctx.blockConcurrencyWhile(async () => {
+				await this.#backups.intercept();
+				await container.setInactivityTimeout(INACTIVITY_MS);
+			});
 	}
 
 	exec({ command, timeoutSeconds, background }: ExecInput): Promise<ExecResult> {
-		return this.#serial(async () => {
-			const session = await this.#session();
-			const ran = background
-				? await this.#background(command)
-				: await this.#run([
-						"timeout",
-						"--kill-after=5",
-						String(seconds(timeoutSeconds)),
-						"bash",
-						"-lc",
-						command,
-					]);
-			return { session, ...ran, saveError: null };
-		});
-	}
-
-	async read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>> {
-		const found = await fileResult(async () => ({
-			session: await this.#session(),
-			stat: await this.#files.stat(path, IN_WORKSPACE),
-		}));
-		if (!found.ok) return found;
-		const { session, stat } = found;
-		if (stat.type !== "file") return { ok: false, error: `${path} is a ${stat.type}, not a file.` };
-		const child = await this.#container.exec(["head", "-c", String(READ_BYTES), "--", path], COMMAND);
-		const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exitCode]);
-		if (exitCode !== 0) return { ok: false, error: output.trim() || `head exited with code ${exitCode}` };
-		const text = output.slice(0, READ_LIMIT);
-		return { ok: true, session, text, cutBytes: Math.max(0, Number(stat.size) - utf8Length(text)) };
-	}
-
-	write(path: string, content: string): Promise<FileResult<object>> {
-		return this.#serial(() =>
-			fileResult(async () => {
+		return this.#call(() =>
+			this.#serial(async () => {
 				const session = await this.#session();
-				await this.#files.mkdir(parentOf(path), { ...IN_WORKSPACE, recursive: true });
-				await this.#files.writeFile(path, content, IN_WORKSPACE);
-				return { session };
+				const ran = background
+					? await this.#background(command)
+					: await this.#run([
+							"timeout",
+							"--kill-after=5",
+							String(seconds(timeoutSeconds)),
+							"bash",
+							"-lc",
+							command,
+						]);
+				await this.#saveIfDue(session);
+				return { session, ...ran, saveError: this.#takeSaveError() };
 			}),
 		);
 	}
 
-	async stop(): Promise<{ savedBytes: number | null; error: string | null }> {
-		if (this.#container.running) await this.#container.destroy();
-		return { savedBytes: null, error: null };
+	read(path: string): Promise<FileResult<{ text: string; cutBytes: number }>> {
+		return this.#call(async () => {
+			const found = await fileResult(async () => ({
+				session: await this.#session(),
+				stat: await this.#files.stat(path, IN_WORKSPACE),
+			}));
+			if (!found.ok) return found;
+			const { session, stat } = found;
+			if (stat.type !== "file") return { ok: false, error: `${path} is a ${stat.type}, not a file.` };
+			const child = await this.#container.exec(["head", "-c", String(READ_BYTES), "--", path], COMMAND);
+			const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exitCode]);
+			if (exitCode !== 0) return { ok: false, error: output.trim() || `head exited with code ${exitCode}` };
+			const text = output.slice(0, READ_LIMIT);
+			return { ok: true, session, text, cutBytes: Math.max(0, Number(stat.size) - utf8Length(text)) };
+		});
+	}
+
+	write(path: string, content: string): Promise<FileResult<object>> {
+		return this.#call(() =>
+			this.#serial(async () => {
+				const written = await fileResult(async () => {
+					const session = await this.#session();
+					await this.#files.mkdir(parentOf(path), { ...IN_WORKSPACE, recursive: true });
+					await this.#files.writeFile(path, content, IN_WORKSPACE);
+					return { session };
+				});
+				if (written.ok) await this.#saveIfDue(written.session);
+				return written;
+			}),
+		);
+	}
+
+	stop(): Promise<Stopped> {
+		this.#running?.kill(15);
+		return this.#serial(() => this.#saveAndStop("stop"));
 	}
 
 	async status(): Promise<{ session: Session | null; savedAt: number | null }> {
-		return { session: this.#container.running ? await this.#marker() : null, savedAt: null };
+		return {
+			session: this.#container.running ? await this.#marker() : null,
+			savedAt: this.#saved().last?.at ?? null,
+		};
+	}
+
+	override async alarm(): Promise<void> {
+		try {
+			if (this.#inFlight > 0 || !this.#container.running) return;
+			await this.#serial(async () => {
+				if (this.#inFlight === 0) await this.#saveAndStop("idle");
+			});
+		} catch (error) {
+			log({ event: "sandbox_alarm_failed", error: errorText(error) });
+			await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+		}
+	}
+
+	async #call<T>(run: () => Promise<T>): Promise<T> {
+		this.#inFlight += 1;
+		try {
+			return await run();
+		} finally {
+			this.#inFlight -= 1;
+			await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+		}
 	}
 
 	#serial<T>(run: () => Promise<T>): Promise<T> {
 		const result = this.#queue.then(run);
 		this.#queue = result.catch(() => undefined);
 		return result;
+	}
+
+	#saved(): Saved {
+		return this.ctx.storage.kv.get<Saved>(SAVED) ?? NOTHING_SAVED;
+	}
+
+	#store(saved: Saved): void {
+		this.ctx.storage.kv.put(SAVED, saved);
+	}
+
+	#takeSaveError(): SaveProblem | null {
+		const saved = this.#saved();
+		if (saved.failed === null) return null;
+		const { kind, error } = saved.failed;
+		if (kind === "lost") this.#store({ ...saved, failed: null });
+		return { kind, error };
 	}
 
 	#session(): Promise<Session> {
@@ -190,14 +270,24 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 			const image = this.#container.images.sandbox;
 			if (image === undefined) throw new Error("wrangler.jsonc declares no sandbox image");
 			this.#container.start({ image, instance: "basic", enableInternet: false });
+			await this.#backups.intercept();
+			const saved = this.#saved();
+			if (saved.failed?.kind === "failing")
+				this.#store({ ...saved, failed: { ...saved.failed, kind: "lost" } });
 		}
 		const found = await this.#marker();
 		if (found !== null) return found;
-		await this.#files.mkdir(WORKSPACE, { recursive: true });
+		const { last } = this.#saved();
+		if (last === null) await this.#files.mkdir(WORKSPACE, { recursive: true });
+		else {
+			const begin = Date.now();
+			await this.#backups.restore(last.record);
+			log({ event: "sandbox_restore", bytes: last.record.size, ms: Date.now() - begin });
+		}
 		await this.#files.mkdir(MARKER_DIR, { recursive: true });
 		const session = { id: crypto.randomUUID(), startedAt: Date.now() };
 		await this.#files.writeFile(MARKER, `${session.id} ${session.startedAt}\n`);
-		await this.#container.setInactivityTimeout(IDLE_MS);
+		await this.#container.setInactivityTimeout(INACTIVITY_MS);
 		return session;
 	}
 
@@ -211,16 +301,64 @@ export class UserSandbox extends DurableObject<Env> implements Sandbox {
 		}
 	}
 
+	async #saveIfDue(session: Session): Promise<void> {
+		if (saveDue(this.#saved(), session.startedAt, Date.now())) await this.#save();
+	}
+
+	async #save(): Promise<SaveOutcome> {
+		const begin = Date.now();
+		let record: DirectoryBackupRecord;
+		try {
+			if (!this.#container.running || (await this.#marker()) === null) return { kind: "skipped" };
+			record = await this.#backups.backup({ dir: WORKSPACE });
+		} catch (error) {
+			const message = errorText(error);
+			this.#store(afterFailure(this.#saved(), message, Date.now()));
+			log({ event: "sandbox_save_failed", error: message });
+			return { kind: "failed", error: message };
+		}
+		const saved = afterSave(this.#saved(), record, Date.now());
+		this.#store(saved);
+		log({ event: "sandbox_save", bytes: record.size, ms: Date.now() - begin });
+		for (const stale of saved.stale) {
+			try {
+				await this.#backups.delete(stale);
+				const now = this.#saved();
+				this.#store({ ...now, stale: now.stale.filter((old) => old.id !== stale.id) });
+			} catch (error) {
+				log({ event: "sandbox_delete_failed", error: errorText(error) });
+			}
+		}
+		return { kind: "saved", bytes: record.size };
+	}
+
+	async #saveAndStop(reason: "stop" | "idle"): Promise<Stopped> {
+		if (!this.#container.running) return { savedBytes: null, error: null };
+		const saved = await this.#save();
+		if (saved.kind === "failed" && !givenUp(this.#saved(), Date.now())) {
+			await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+			return { savedBytes: null, error: saved.error };
+		}
+		await this.#container.destroy();
+		log({ event: "sandbox_stop", reason: saved.kind === "failed" ? "save_failed" : reason });
+		return { savedBytes: saved.kind === "saved" ? saved.bytes : null, error: null };
+	}
+
 	async #run(argv: string[]): Promise<Ran> {
 		const child = await this.#container.exec(argv, COMMAND);
-		const [captured, exitCode] = await Promise.all([headAndTail(child.stdout), child.exitCode]);
-		return { exitCode, ...captured };
+		this.#running = child;
+		try {
+			const [captured, exitCode] = await Promise.all([headAndTail(child.stdout), child.exitCode]);
+			return { exitCode, ...captured };
+		} finally {
+			if (this.#running === child) this.#running = undefined;
+		}
 	}
 
 	async #background(command: string): Promise<Ran> {
-		const log = `/tmp/sandbox/${crypto.randomUUID()}.log`;
-		const started = await this.#run(["sh", "-c", BACKGROUND, "sh", command, log]);
+		const logFile = `/tmp/sandbox/${crypto.randomUUID()}.log`;
+		const started = await this.#run(["sh", "-c", BACKGROUND, "sh", command, logFile]);
 		if (started.exitCode !== 0) return started;
-		return { exitCode: 0, output: `pid ${started.output.trim()}, log ${log}`, cutBytes: 0 };
+		return { exitCode: 0, output: `pid ${started.output.trim()}, log ${logFile}`, cutBytes: 0 };
 	}
 }
