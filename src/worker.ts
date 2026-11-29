@@ -276,6 +276,7 @@ export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		if (url.pathname === "/health") return Response.json({ ok: true });
+		if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
 		if (url.pathname === "/api/telegram/webhook" && request.method === "POST")
 			return telegramWebhook(request, env, ctx);
 		if (crossOrigin(request, url)) return errorResponse(403, "Forbidden");
