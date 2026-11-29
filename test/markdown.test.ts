@@ -127,14 +127,20 @@ describe("markdown for Telegram", () => {
 	});
 
 	it("parses a full message of unclosed emphasis in linear time", () => {
-		const source = "**a ".repeat(MAX_TEXT / 4);
-		const timed = () => {
+		const full = "**a ".repeat(MAX_TEXT / 4);
+		const quarter = "**a ".repeat(MAX_TEXT / 16);
+		const timed = (sources: string[]) => {
 			const start = performance.now();
-			parse(source);
+			for (const source of sources) parse(source);
 			return performance.now() - start;
 		};
-		timed();
-		expect(Math.min(timed(), timed(), timed())).toBeLessThan(250);
+		timed([full]);
+		const rounds = Array.from(
+			{ length: 5 },
+			() => [timed([quarter, quarter, quarter, quarter]), timed([full])] as const,
+		);
+		const best = (pick: 0 | 1) => Math.min(...rounds.map((round) => round[pick]));
+		expect(best(1) / best(0)).toBeLessThan(1.5);
 		expect(plainText(parse("**a ".repeat(2000)))).toContain("**a **a");
 	});
 
