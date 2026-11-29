@@ -25,14 +25,14 @@ export function ownerTools(deps: AgentDeps) {
 					if ((await routineForConversation(deps.db, api.conversationId)) === undefined)
 						return text("Only a scheduled run can use ask_user. Ask in your reply.", true);
 					const questionId = await api.memo("question", crypto.randomUUID(), context);
-					const until = await api.memo("until", api.now() + QUESTION_TTL_MS, context);
-					const askedAt = deps.now();
+					const askedAt = await api.memo("askedAt", deps.now(), context);
+					const until = await api.memo("until", askedAt + QUESTION_TTL_MS, context);
 					await openQuestion(deps.db, {
 						id: questionId,
 						taskId: api.taskId,
 						text: question,
 						askedAt,
-						expiresAt: askedAt + QUESTION_TTL_MS,
+						expiresAt: until,
 					});
 					const sent = await deps.sendToOwner(
 						`ask_user:${questionId}`,

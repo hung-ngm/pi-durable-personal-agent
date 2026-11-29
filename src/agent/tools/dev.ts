@@ -1,4 +1,5 @@
 import { obj, str } from "@earendil-works/pi-schema";
+import { base64 } from "../../base64";
 import type { AgentDeps } from "../harness";
 import { appTool } from "./manifest";
 import { text } from "./result";
@@ -7,14 +8,14 @@ const encoder = new TextEncoder();
 
 function encodings(value: string): string[] {
 	const bytes = encoder.encode(value);
-	const base64 = btoa(String.fromCharCode(...bytes));
+	const encoded = base64(bytes);
 	return [
 		`plain ${value}`,
 		`json ${JSON.stringify({ value })}`,
 		`url ${encodeURIComponent(value)}`,
 		`hex ${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`,
-		`base64 ${base64}`,
-		`base64url ${base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`,
+		`base64 ${encoded}`,
+		`base64url ${encoded.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`,
 	];
 }
 

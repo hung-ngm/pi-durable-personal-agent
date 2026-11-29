@@ -1285,6 +1285,24 @@ describe("vault autofill and screenshot masks", () => {
 		);
 	});
 
+	it("keeps playwright_execute on after a fill_from_vault that filled nothing", async () => {
+		await owner().addVaultItem(GITHUB_LOGIN);
+		await script(session.userId, [
+			delegate("Task: Sign in to GitHub\n\nSign in at https://github.com/login."),
+			create({ save_changes: true, start_url: LOGIN_URL }),
+			fillFromVault("{{vault:nope}}"),
+			execute("kb1"),
+			complete("success", "Checked."),
+			"Finished.",
+			"Checked the page.",
+		]);
+		await say("check github");
+		await until(() => telegram.sent().includes("Checked the page."));
+
+		expect((await toolMessages("fill_from_vault"))[0]?.isError).toBe(true);
+		expect((await toolMessages("playwright_execute")).map((result) => result.isError)).toEqual([false]);
+	});
+
 	it("creates browsers with telemetry and replays off", async () => {
 		await runWorker([], "Opened.");
 		const created = kernel.calls.find((call) => call.method === "POST" && call.url.pathname === "/browsers");

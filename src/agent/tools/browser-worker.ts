@@ -24,7 +24,14 @@ import type {
 	ScriptName,
 } from "../../integrations/kernel";
 import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../browser/images";
-import { closeSession, openSessions, openWriter, ownedSession, recordSession } from "../browser/sessions";
+import {
+	closeSession,
+	markVaultFilled,
+	openSessions,
+	openWriter,
+	ownedSession,
+	recordSession,
+} from "../browser/sessions";
 import { findInSnapshot, interactive, limitDepth, REF_PATTERN, subtree } from "../browser/snapshot";
 import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
 import type { AgentDeps } from "../harness";
@@ -531,14 +538,6 @@ const PAGE_CHANGED =
 const FILLED_SESSION =
 	"A vault secret was filled in this browser, so playwright_execute is off for it. Use browser_snapshot, browser_act and the other browser tools, or delete it and create a new browser.";
 
-async function vaultFilled(deps: BrowserDeps, sessionId: string): Promise<boolean> {
-	const row = await deps.db.get<{ found: number }>(
-		"SELECT 1 AS found FROM audit WHERE action = 'fill_from_vault' AND json_extract(detail, '$.session_id') = ? LIMIT 1",
-		sessionId,
-	);
-	return row !== undefined;
-}
-
 const FILL_FAILED = "The fill did not complete. Call browser_snapshot to see the form, then try again.";
 
 function fillReport(fields: {
@@ -605,6 +604,7 @@ function vaultTool(deps: BrowserDeps) {
 			);
 			if (Object.keys(values).length === 0)
 				return text(`${handle(item.name)} has no value for the focused fields. Nothing was filled.`, true);
+			await markVaultFilled(deps.db, owned.session.id);
 			const fill = await runScript(
 				deps,
 				owned,
@@ -1124,7 +1124,7 @@ export function browserWorkerTools(deps: BrowserDeps) {
 			async execute(args, api) {
 				const owned = await sessionFor(deps, api, args.session_id);
 				if ("error" in owned) return owned.error;
-				if (await vaultFilled(deps, owned.session.id)) return text(FILLED_SESSION, true);
+				if (owned.session.vaultFilled) return text(FILLED_SESSION, true);
 				const executed = await deps.browsers.execute(
 					owned.session.id,
 					wrapped(args.code),

@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
+import { base64 } from "../base64";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
@@ -105,13 +106,6 @@ const browser = (value: {
 	profileWriter: value.profile_save_changes === true,
 	deleted: value.deleted_at !== undefined && value.deleted_at !== null,
 });
-
-function base64(bytes: Uint8Array): string {
-	let binary = "";
-	for (let start = 0; start < bytes.length; start += 0x8000)
-		binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-	return btoa(binary);
-}
 
 function kernelPath(input: string | URL | Request): string {
 	const url = new URL(input instanceof Request ? input.url : input);

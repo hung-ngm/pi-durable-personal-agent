@@ -6,13 +6,19 @@ export type BrowserSession = {
 	writer: boolean;
 	status: "open" | "closed";
 	openedAt: number;
+	vaultFilled: boolean;
 };
 
-type Row = Omit<BrowserSession, "writer"> & { writer: number };
+type Row = Omit<BrowserSession, "writer" | "vaultFilled"> & { writer: number; vaultFilled: number };
 
-const SELECT = "SELECT id, task_id AS taskId, writer, status, opened_at AS openedAt FROM browser_sessions";
+const SELECT =
+	"SELECT id, task_id AS taskId, writer, status, opened_at AS openedAt, vault_filled AS vaultFilled FROM browser_sessions";
 
-const toSession = (row: Row): BrowserSession => ({ ...row, writer: row.writer === 1 });
+const toSession = (row: Row): BrowserSession => ({
+	...row,
+	writer: row.writer === 1,
+	vaultFilled: row.vaultFilled === 1,
+});
 
 export async function ownedSession(
 	db: Db,
@@ -59,4 +65,8 @@ export async function closeSession(db: Db, sessionId: string, now: number): Prom
 		now,
 		sessionId,
 	);
+}
+
+export async function markVaultFilled(db: Db, sessionId: string): Promise<void> {
+	await db.run("UPDATE browser_sessions SET vault_filled = 1 WHERE id = ?", sessionId);
 }

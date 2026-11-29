@@ -55,8 +55,6 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 				const origin = canonicalOrigin(args.origin);
 				if (origin === null)
 					return text("origin must be an exact https origin, such as https://github.com.", true);
-				if ((await deps.vault.list()).some((item) => item.name === args.name))
-					return text(`${handle(args.name)} already exists. Use it, or pick another name.`, true);
 				const channel = await api.memo("channel", await inputChannel(api, context), context);
 				const id = await api.memo("setup", crypto.randomUUID(), context);
 				const setup = await requestSetup(
@@ -72,6 +70,8 @@ export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "setup
 					},
 					deps.now(),
 				);
+				if (setup === "exists")
+					return text(`${handle(args.name)} already exists. Use it, or pick another name.`, true);
 				await deps.setupsChanged();
 				const fields = `${setup.kind} ${handle(setup.name)}, "${setup.label}", for ${setup.origin}`;
 				if (channel === "web")

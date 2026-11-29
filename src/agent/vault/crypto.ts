@@ -1,4 +1,5 @@
 import type { VaultKind } from "../../../shared/contracts";
+import { base64 } from "../../base64";
 
 export type Bound = { id: string; name: string; kind: VaultKind; origins: string };
 
@@ -7,10 +8,7 @@ const VERSION = "v1";
 const encoder = new TextEncoder();
 
 function toBase64Url(bytes: Uint8Array): string {
-	return btoa(String.fromCharCode(...bytes))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replace(/=+$/, "");
+	return base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {

@@ -207,6 +207,13 @@ INSERT OR IGNORE INTO conversation_modes (conversation_id, mode)
 	SELECT conversation_id, 'routine' FROM routines WHERE conversation_id IS NOT NULL;
 `;
 
+const SESSION_VAULT_FILLED = `
+ALTER TABLE browser_sessions ADD COLUMN vault_filled INTEGER NOT NULL DEFAULT 0;
+UPDATE browser_sessions SET vault_filled = 1 WHERE status = 'open' AND id IN (
+	SELECT json_extract(detail, '$.session_id') FROM audit WHERE action = 'fill_from_vault'
+);
+`;
+
 const MIGRATIONS = [
 	INITIAL_TABLES,
 	MEMORY_SLOTS,
@@ -215,6 +222,7 @@ const MIGRATIONS = [
 	BROWSER,
 	RUN_STARTED_AT,
 	CONVERSATION_MODES,
+	SESSION_VAULT_FILLED,
 ];
 
 export async function openDb(

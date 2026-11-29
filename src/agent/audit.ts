@@ -21,18 +21,20 @@ export type AuditStart = Pick<AuditRow, "key" | "action" | "detail" | "startedAt
 };
 
 export async function startAudit(db: Db, entry: AuditStart): Promise<"new" | AuditStatus> {
-	const inserted = await db.runCounted(
-		`INSERT INTO audit (key, action, detail, approval_id, status, started_at)
-		VALUES (?, ?, ?, ?, 'started', ?) ON CONFLICT DO NOTHING`,
-		entry.key,
-		entry.action,
-		entry.detail,
-		entry.approvalId ?? null,
-		entry.startedAt,
-	);
-	if (inserted === 1) return "new";
-	const row = await db.get<{ status: AuditStatus }>("SELECT status FROM audit WHERE key = ?", entry.key);
-	return row?.status ?? "started";
+	return db.transaction(async (tx) => {
+		const inserted = await tx.runCounted(
+			`INSERT INTO audit (key, action, detail, approval_id, status, started_at)
+			VALUES (?, ?, ?, ?, 'started', ?) ON CONFLICT DO NOTHING`,
+			entry.key,
+			entry.action,
+			entry.detail,
+			entry.approvalId ?? null,
+			entry.startedAt,
+		);
+		if (inserted === 1) return "new";
+		const row = await tx.get<{ status: AuditStatus }>("SELECT status FROM audit WHERE key = ?", entry.key);
+		return row?.status ?? "started";
+	});
 }
 
 export async function settleAudit(
@@ -73,7 +75,7 @@ export type EffectIntent = Pick<AuditRow, "key" | "action" | "detail"> & { appro
 
 export type EffectOutcome = { status: Exclude<Settled, "blocked">; outcome: string | null };
 
-export type Effect<T> = { ran: true; value: T } | { ran: false; status: Settled };
+export type Effect<T> = { ran: true; value: T } | { ran: false; status: AuditStatus };
 
 export type Effects = {
 	run<T>(
@@ -86,23 +88,30 @@ export type Effects = {
 const INTERRUPTED = "the Durable Object restarted during this action";
 
 export function effects(db: Db, now: () => number, mask: (text: string) => string): Effects {
+	const active = new Set<string>();
 	return {
 		async run(intent, perform, settle) {
 			const key = intent.key;
-			const started = await startAudit(db, { ...intent, detail: mask(intent.detail), startedAt: now() });
-			if (started === "started") {
-				await settleAudit(db, key, "outcome_unknown", INTERRUPTED, now());
-				return { ran: false, status: "outcome_unknown" };
-			}
-			if (started !== "new") return { ran: false, status: started };
+			if (active.has(key)) return { ran: false, status: "started" };
+			active.add(key);
 			try {
-				const value = await perform();
-				const { status, outcome } = settle(value);
-				await settleAudit(db, key, status, outcome === null ? null : mask(outcome), now());
-				return { ran: true, value };
-			} catch (error) {
-				await settleAudit(db, key, "failed", mask(String(error)), now());
-				throw error;
+				const started = await startAudit(db, { ...intent, detail: mask(intent.detail), startedAt: now() });
+				if (started === "started") {
+					await settleAudit(db, key, "outcome_unknown", INTERRUPTED, now());
+					return { ran: false, status: "outcome_unknown" };
+				}
+				if (started !== "new") return { ran: false, status: started };
+				try {
+					const value = await perform();
+					const { status, outcome } = settle(value);
+					await settleAudit(db, key, status, outcome === null ? null : mask(outcome), now());
+					return { ran: true, value };
+				} catch (error) {
+					await settleAudit(db, key, "failed", mask(String(error)), now());
+					throw error;
+				}
+			} finally {
+				active.delete(key);
 			}
 		},
 	};

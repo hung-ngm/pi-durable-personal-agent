@@ -574,6 +574,7 @@ export class UserAgent extends DurableObject<Env> {
 	async stopBrowserTask(taskId: string): Promise<boolean> {
 		const task = await getTask(this.#db, taskId);
 		if (task === undefined) return false;
+		let closed: Approval[] = [];
 		if (task.status === "running") {
 			await completeTask(
 				this.#db,
@@ -581,8 +582,8 @@ export class UserAgent extends DurableObject<Env> {
 				{ status: "cancelled", message: "The owner stopped this task.", images: [] },
 				this.now(),
 			);
-			await cancelConversationApprovals(
-				{ db: this.#db, now: () => this.now(), approvalClosed: (approval) => this.#approvalClosed(approval) },
+			closed = await cancelConversationApprovals(
+				{ db: this.#db, now: () => this.now() },
 				async (id) => (await this.#harness.getTask(id, context))?.conversationId,
 				task.conversationId,
 			);
@@ -590,6 +591,7 @@ export class UserAgent extends DurableObject<Env> {
 			await worker?.abort(context);
 		}
 		await closeTaskBrowsers(this.#deps, taskId);
+		await Promise.allSettled(closed.map((approval) => this.#approvalClosed(approval)));
 		await this.#broadcastBrowser();
 		return true;
 	}

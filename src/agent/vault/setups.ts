@@ -17,8 +17,14 @@ export type SetupRequest = VaultSetup & { conversationId: ConversationId; channe
 
 const SETUP_COLUMNS = "id, kind, name, label, origin";
 
-export async function requestSetup(db: Db, request: SetupRequest, now: number): Promise<VaultSetup> {
+export async function requestSetup(
+	db: Db,
+	request: SetupRequest,
+	now: number,
+): Promise<VaultSetup | "exists"> {
 	return db.transaction(async (tx) => {
+		if ((await tx.get("SELECT 1 FROM vault_items WHERE name = ?", request.name)) !== undefined)
+			return "exists";
 		const pending = await tx.get<{ id: string }>(
 			"SELECT id FROM vault_setups WHERE name = ? AND status = 'pending'",
 			request.name,

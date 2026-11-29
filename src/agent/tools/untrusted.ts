@@ -47,8 +47,8 @@ export function redact(value: string): string {
 }
 
 export function untrusted(source: string, value: string, limit = UNTRUSTED_LIMIT): string {
-	const cut = value.length > limit ? `${value.slice(0, limit)}\n[cut at ${limit} characters]` : value;
-	const body = redact(cut).replace(/<\/?\s*untrusted/giu, "[tag removed]");
+	const clean = redact(value).replace(/<\/?\s*untrusted/giu, "[tag removed]");
+	const body = clean.length > limit ? `${clean.slice(0, limit)}\n[cut at ${limit} characters]` : clean;
 	const label = source.replace(/["<>\r\n]/gu, "");
 	return `<untrusted source="${label}">\n${body}\n</untrusted>`;
 }

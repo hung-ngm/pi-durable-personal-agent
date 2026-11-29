@@ -106,11 +106,11 @@ export async function addDomain(db: Db, id: string, url: string | undefined): Pr
 	if (url === undefined || !URL.canParse(url)) return;
 	const { protocol, hostname } = new URL(url);
 	if (!["http:", "https:"].includes(protocol) || hostname === "") return;
-	const task = await getTask(db, id);
-	if (task === undefined || task.domains.includes(hostname)) return;
 	await db.run(
-		"UPDATE browser_tasks SET domains = ? WHERE id = ?",
-		[...task.domains, hostname].join(" "),
+		`UPDATE browser_tasks SET domains = trim(domains || ' ' || ?)
+		WHERE id = ? AND instr(' ' || domains || ' ', ' ' || ? || ' ') = 0`,
+		hostname,
 		id,
+		hostname,
 	);
 }

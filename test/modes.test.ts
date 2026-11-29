@@ -175,6 +175,7 @@ describe("conversation modes", () => {
 				const sql = state.storage.sql;
 				await openDb(state.storage);
 				sql.exec("DROP TABLE conversation_modes");
+				sql.exec("ALTER TABLE browser_sessions DROP COLUMN vault_filled");
 				sql.exec("UPDATE app_schema SET version = 6");
 				sql.exec(
 					"INSERT INTO routines (id, title, instruction, timing, missed, status, conversation_id, created_at) VALUES ('r', 't', 'i', '{}', 'skip', 'active', 41, 0)",

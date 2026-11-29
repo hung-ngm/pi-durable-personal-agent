@@ -35,26 +35,28 @@ export async function openApproval(
 	db: Db,
 	opened: Pick<Approval, "id" | "taskId" | "hash" | "tool" | "arguments" | "createdAt" | "expiresAt">,
 ): Promise<Approval> {
-	await db.run(
-		`INSERT INTO approvals (id, task_id, hash, tool, arguments, status, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT DO NOTHING`,
-		opened.id,
-		opened.taskId,
-		opened.hash,
-		opened.tool,
-		opened.arguments,
-		opened.createdAt,
-		opened.expiresAt,
-	);
-	const row = approval(
-		await db.get<Row>(
-			`SELECT ${COLUMNS} FROM approvals WHERE task_id = ? AND hash = ?`,
+	return db.transaction(async (tx) => {
+		await tx.run(
+			`INSERT INTO approvals (id, task_id, hash, tool, arguments, status, created_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT DO NOTHING`,
+			opened.id,
 			opened.taskId,
 			opened.hash,
-		),
-	);
-	if (row === undefined) throw new Error("Approval row vanished after insert");
-	return row;
+			opened.tool,
+			opened.arguments,
+			opened.createdAt,
+			opened.expiresAt,
+		);
+		const row = approval(
+			await tx.get<Row>(
+				`SELECT ${COLUMNS} FROM approvals WHERE task_id = ? AND hash = ?`,
+				opened.taskId,
+				opened.hash,
+			),
+		);
+		if (row === undefined) throw new Error("Approval row vanished after insert");
+		return row;
+	});
 }
 
 export async function getApproval(db: Db, id: string): Promise<Approval | undefined> {
@@ -88,24 +90,28 @@ export async function closeApproval(
 	status: Exclude<ApprovalStatus, "pending">,
 	now: number,
 ): Promise<Approval | undefined> {
-	const changed = await db.runCounted(
-		"UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND hash = ? AND status = 'pending'",
-		status,
-		now,
-		id,
-		hash,
+	return approval(
+		await db.get<Row>(
+			`UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND hash = ? AND status = 'pending'
+			RETURNING ${COLUMNS}`,
+			status,
+			now,
+			id,
+			hash,
+		),
 	);
-	return changed === 0 ? undefined : getApproval(db, id);
 }
 
 export async function cancelConversationApprovals(
-	deps: { db: Db; now(): number; approvalClosed(approval: Approval): Promise<void> },
+	deps: { db: Db; now(): number },
 	conversationOf: (taskId: TaskId) => Promise<ConversationId | undefined>,
 	conversationId: ConversationId,
-): Promise<void> {
+): Promise<Approval[]> {
+	const closed: Approval[] = [];
 	for (const pending of await pendingApprovals(deps.db)) {
 		if ((await conversationOf(pending.taskId)) !== conversationId) continue;
-		const closed = await closeApproval(deps.db, pending.id, pending.hash, "cancelled", deps.now());
-		if (closed !== undefined) await deps.approvalClosed(closed);
+		const approval = await closeApproval(deps.db, pending.id, pending.hash, "cancelled", deps.now());
+		if (approval !== undefined) closed.push(approval);
 	}
+	return closed;
 }

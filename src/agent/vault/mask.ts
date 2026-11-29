@@ -1,3 +1,4 @@
+import { base64 } from "../../base64";
 import { MIN_SECRET_LENGTH } from "./parse";
 import { type CardSecret, handle, type Secrets } from "./types";
 
@@ -120,7 +121,7 @@ function base64Windows(value: string): string[] {
 	return [0, 1, 2].flatMap((offset) => {
 		const shifted = new Uint8Array(offset + bytes.length);
 		shifted.set(bytes, offset);
-		const encoded = btoa(String.fromCharCode(...shifted));
+		const encoded = base64(shifted);
 		const inner = encoded.slice(Math.ceil((offset * 8) / 6), Math.floor((shifted.length * 8) / 6));
 		return [inner, inner.replaceAll("+", "-").replaceAll("/", "_")];
 	});

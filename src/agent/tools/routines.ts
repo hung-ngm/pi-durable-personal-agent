@@ -76,7 +76,8 @@ export function routineTools(deps: AgentDeps) {
 				),
 			}),
 			async execute(args, api, context) {
-				const timing = parseTiming(args.timing, deps.now());
+				const checkedAt = await api.memo("checkedAt", deps.now(), context);
+				const timing = parseTiming(args.timing, checkedAt);
 				if (typeof timing === "string") return text(timing, true);
 				const id = await api.memo("routine", crypto.randomUUID().slice(0, 8), context);
 				const routine = await createRoutine(

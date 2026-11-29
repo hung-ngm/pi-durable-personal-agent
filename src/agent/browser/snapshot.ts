@@ -62,7 +62,8 @@ export function subtree(snapshot: string, ref: string): string | undefined {
 
 export function limitDepth(snapshot: string, depth: number): string {
 	const lines = snapshot.split("\n").filter((line) => line.trim() !== "");
-	const base = Math.min(...lines.map(indent));
+	let base = Number.POSITIVE_INFINITY;
+	for (const line of lines) base = Math.min(base, indent(line));
 	return lines.filter((line) => (indent(line) - base) / 2 < depth).join("\n");
 }
 

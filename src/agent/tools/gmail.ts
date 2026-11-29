@@ -1,4 +1,5 @@
 import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earendil-works/pi-schema";
+import { base64 } from "../../base64";
 import type { AgentDeps } from "../harness";
 import { ADDRESS, googleFailure, googleValue } from "./google-result";
 import { appTool } from "./manifest";
@@ -14,7 +15,7 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 function encodeBase64(value: string): string {
-	return btoa(Array.from(encoder.encode(value), (byte) => String.fromCharCode(byte)).join(""));
+	return base64(encoder.encode(value));
 }
 
 const encodeBase64Url = (value: string) =>

@@ -48,20 +48,22 @@ export async function createRoutine(
 	now: number,
 ): Promise<Routine> {
 	const next = nextRun(routine.timing, now) ?? null;
-	await db.run(
-		"INSERT OR IGNORE INTO routines (id, title, instruction, timing, missed, status, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		routine.id,
-		routine.title,
-		routine.instruction,
-		JSON.stringify(routine.timing),
-		routine.missed,
-		next === null ? "done" : "active",
-		next,
-		now,
-	);
-	const row = await db.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ?`, routine.id);
-	if (row === undefined) throw new Error(`Routine ${routine.id} was not stored`);
-	return toRoutine(row);
+	return db.transaction(async (tx) => {
+		await tx.run(
+			"INSERT OR IGNORE INTO routines (id, title, instruction, timing, missed, status, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			routine.id,
+			routine.title,
+			routine.instruction,
+			JSON.stringify(routine.timing),
+			routine.missed,
+			next === null ? "done" : "active",
+			next,
+			now,
+		);
+		const row = await tx.get<RoutineRow>(`${SELECT_ROUTINE} WHERE id = ?`, routine.id);
+		if (row === undefined) throw new Error(`Routine ${routine.id} was not stored`);
+		return toRoutine(row);
+	});
 }
 
 export async function listRoutines(db: Db): Promise<Routine[]> {

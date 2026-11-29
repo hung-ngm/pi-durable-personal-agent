@@ -143,7 +143,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 				const task = id === undefined ? undefined : await getTask(deps.db, id);
 				if (id === undefined || task === undefined) return;
 				await completeTask(deps.db, id, { status: "cancelled", message: STOPPED, images: [] }, deps.now());
-				await cancelConversationApprovals(
+				const closed = await cancelConversationApprovals(
 					deps,
 					async (taskId) => (await api.getTask(taskId, context))?.conversationId,
 					task.conversationId,
@@ -151,6 +151,7 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 				const worker = await api.conversation(task.conversationId, context);
 				await worker?.abort(context);
 				await closeTaskBrowsers(deps, id);
+				await Promise.allSettled(closed.map((approval) => deps.approvalClosed(approval)));
 				await deps.browserChanged();
 			},
 		}),
