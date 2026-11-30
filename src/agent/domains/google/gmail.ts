@@ -2,8 +2,7 @@ import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earen
 import { fromBase64Url, toBase64, toBase64Url } from "../../../lib/encoding";
 import { appTool, text } from "../../core/tools";
 import { untrusted } from "../../core/untrusted";
-import type { AgentDeps } from "../../tool-kit";
-import { ADDRESS, googleFailure } from "./shared";
+import { ADDRESS, type GoogleDeps, googleFailure } from "./shared";
 
 type Outgoing = {
 	to: readonly string[];
@@ -157,7 +156,7 @@ const MessageParameters = obj({
 
 const thread = (threadId: string | undefined) => (threadId === undefined ? {} : { threadId });
 
-export function gmailTools(deps: Pick<AgentDeps, "google" | "appUrl" | "mailDomain">) {
+export function gmailTools(deps: GoogleDeps) {
 	return [
 		appTool({
 			name: "gmail_search",

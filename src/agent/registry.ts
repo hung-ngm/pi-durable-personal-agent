@@ -12,27 +12,37 @@ import {
 import { log } from "../lib/log";
 import type { Db } from "./core/db";
 import { type MemorySection, modeOf, SECTIONS } from "./core/modes";
+import type { ReplyTask } from "./core/reply";
 import { toolManifest } from "./core/tools";
 import { untrusted } from "./core/untrusted";
-import { approvalGate } from "./domains/approvals/gate";
-import { runBrowserTools } from "./domains/browser/delegate";
-import { BROWSER_STATE_TOOLS, browserOperatorTools } from "./domains/browser/operator/tools";
-import { calendarTools } from "./domains/google/calendar";
-import { contactsTools } from "./domains/google/contacts";
-import { gmailTools } from "./domains/google/gmail";
-import { personalInfoSection, profileSection, workstreamsSection } from "./domains/memory/recall";
-import { memoryTools } from "./domains/memory/tools";
-import { ownerTools } from "./domains/owner/tools";
-import { routineForConversation } from "./domains/routines/routines";
-import { routineTools } from "./domains/routines/tools";
-import { allowedHosts } from "./domains/sandbox/hosts";
-import { sandboxTools } from "./domains/sandbox/tools";
-import { devTools } from "./domains/vault/dev-tools";
-import { maskExtension } from "./domains/vault/hooks";
-import { vaultTools } from "./domains/vault/tools";
-import { webTools } from "./domains/web/tools";
+import { type ApprovalsDeps, approvalGate } from "./domains/approvals";
+import type { BrowserDeps } from "./domains/browser";
+import { BROWSER_STATE_TOOLS, browserOperatorTools, runBrowserTools } from "./domains/browser";
+import type { GoogleDeps } from "./domains/google";
+import { calendarTools, contactsTools, gmailTools } from "./domains/google";
+import type { MemoryDeps } from "./domains/memory";
+import { memoryTools, personalInfoSection, profileSection, workstreamsSection } from "./domains/memory";
+import type { OwnerToolsDeps } from "./domains/owner-tools";
+import { ownerTools } from "./domains/owner-tools";
+import type { RoutinesDeps } from "./domains/routines";
+import { routineForConversation, routineTools } from "./domains/routines";
+import type { SandboxDeps } from "./domains/sandbox";
+import { allowedHosts, sandboxTools } from "./domains/sandbox";
+import type { VaultDeps } from "./domains/vault";
+import { devTools, maskExtension, vaultTools } from "./domains/vault";
+import type { WebDeps } from "./domains/web";
+import { webTools } from "./domains/web";
 import { COORDINATOR_RULES, OPERATOR_PERSONA, PERSONA, routineRules, sandboxRules } from "./prompts";
-import type { AgentDeps } from "./tool-kit";
+
+export type AgentDeps = ApprovalsDeps &
+	BrowserDeps &
+	GoogleDeps &
+	MemoryDeps &
+	OwnerToolsDeps &
+	RoutinesDeps &
+	SandboxDeps &
+	VaultDeps &
+	WebDeps & { reply: ReplyTask; devTools: boolean };
 
 function stampSendTime(messages: readonly Message[]): readonly Message[] {
 	const index = messages.findLastIndex((message) => message.role === "user");

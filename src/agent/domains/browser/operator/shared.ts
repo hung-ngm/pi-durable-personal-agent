@@ -2,19 +2,28 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 import { str } from "@earendil-works/pi-schema";
 import type {
+	Browsers,
 	KernelResult,
 	Region,
 	Screenshot,
 	ScriptName,
 	ScriptValue,
 } from "../../../../integrations/kernel";
+import type { Db } from "../../../core/db";
 import { text } from "../../../core/tools";
 import { untrusted } from "../../../core/untrusted";
-import type { AgentDeps } from "../../../tool-kit";
+import type { Vault } from "../../vault";
 import { type BrowserSession, closeSession, ownedSession } from "../sessions";
 import { addDomain, type BrowserTask, taskForConversation } from "../tasks";
 
-export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault" | "files">;
+export type OperatorDeps = {
+	db: Db;
+	now(): number;
+	browsers: Browsers;
+	browserProfile: string;
+	vault: Vault;
+	files: R2Bucket;
+};
 
 export type Owned = { task: BrowserTask; session: BrowserSession };
 
@@ -39,14 +48,14 @@ export const failureMessage = (result: KernelFailure) =>
 
 export const kernelFailure = (result: KernelFailure) => text(failureMessage(result), true);
 
-export async function closedIfGone(deps: BrowserDeps, id: string, failure: KernelFailure) {
+export async function closedIfGone(deps: OperatorDeps, id: string, failure: KernelFailure) {
 	if (failure.error === "not_found") await closeSession(deps.db, id, deps.now());
 	return failure;
 }
 
 export const notTheOperator = () => text("Only the browser worker can use this tool.", true);
 
-export async function ownedBy(deps: BrowserDeps, task: BrowserTask, id: string) {
+export async function ownedBy(deps: OperatorDeps, task: BrowserTask, id: string) {
 	const session = await ownedSession(deps.db, task.id, id);
 	if (session === undefined)
 		return {
@@ -55,7 +64,7 @@ export async function ownedBy(deps: BrowserDeps, task: BrowserTask, id: string) 
 	return { task, session } as const;
 }
 
-export async function sessionFor(deps: BrowserDeps, api: ToolExecutionApi, id: string) {
+export async function sessionFor(deps: OperatorDeps, api: ToolExecutionApi, id: string) {
 	const task = await taskForConversation(deps.db, api.conversationId);
 	if (task === undefined) return { error: notTheOperator() } as const;
 	return ownedBy(deps, task, id);
@@ -77,7 +86,7 @@ export type ScriptRun<T> =
 	| { kind: "ok"; url: string | undefined; origin: string; value: T };
 
 export async function runScript<N extends ScriptName>(
-	deps: BrowserDeps,
+	deps: OperatorDeps,
 	owned: Owned,
 	name: N,
 	input: JsonValue,
@@ -108,7 +117,7 @@ export function runFailure(run: Exclude<ScriptRun<unknown>, { kind: "ok" }>): To
 const MASK_TIMEOUT_SECONDS = 10;
 
 export async function captureScreenshot(
-	deps: BrowserDeps,
+	deps: OperatorDeps,
 	id: string,
 	region: Region | undefined,
 ): Promise<KernelResult<Screenshot>> {

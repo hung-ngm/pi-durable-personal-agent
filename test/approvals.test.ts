@@ -314,7 +314,11 @@ describe("audited sends", () => {
 				throw new Error("no effect expected");
 			},
 		};
-		const media = { find: async () => [], load: async () => null };
+		const media = {
+			extract: (text: string) => ({ text, ids: [] }),
+			find: async () => [],
+			load: async () => null,
+		};
 		const task = replyTask(
 			channel,
 			effects,

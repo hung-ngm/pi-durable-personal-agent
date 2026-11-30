@@ -2,7 +2,7 @@ import { computerTool } from "./computer";
 import { imageTool } from "./image";
 import { lifecycleTools } from "./lifecycle";
 import { refTools } from "./ref";
-import type { BrowserDeps } from "./shared";
+import type { OperatorDeps } from "./shared";
 import { vaultFillTool } from "./vault-fill";
 
 export const BROWSER_STATE_TOOLS = [
@@ -16,7 +16,7 @@ export const BROWSER_STATE_TOOLS = [
 	"complete_browser_task",
 ];
 
-export function browserOperatorTools(deps: BrowserDeps) {
+export function browserOperatorTools(deps: OperatorDeps) {
 	const lifecycle = lifecycleTools(deps);
 	return [
 		lifecycle.manage,

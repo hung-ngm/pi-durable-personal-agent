@@ -6,10 +6,10 @@ import { taskImageIds } from "../images";
 import { closeSession, openSessions, openWriter, recordSession } from "../sessions";
 import { addDomain, completeTask, taskForConversation } from "../tasks";
 import {
-	type BrowserDeps,
 	closedIfGone,
 	kernelFailure,
 	notTheOperator,
+	type OperatorDeps,
 	type Owned,
 	origin,
 	ownedBy,
@@ -29,7 +29,7 @@ const nextActions = (id: string) =>
 const FILLED_SESSION =
 	"A vault secret was filled in this browser, so playwright_execute is off for it. Use browser_snapshot, browser_act and the other browser tools, or delete it and create a new browser.";
 
-async function described(deps: BrowserDeps, owned: Owned, found: KernelResult<KernelBrowser>) {
+async function described(deps: OperatorDeps, owned: Owned, found: KernelResult<KernelBrowser>) {
 	if (!found.ok) return kernelFailure(await closedIfGone(deps, owned.session.id, found));
 	if (found.value.deleted) await closeSession(deps.db, owned.session.id, deps.now());
 	return text(
@@ -37,7 +37,7 @@ async function described(deps: BrowserDeps, owned: Owned, found: KernelResult<Ke
 	);
 }
 
-export function lifecycleTools(deps: BrowserDeps) {
+export function lifecycleTools(deps: OperatorDeps) {
 	const manage = appTool({
 		name: "manage_browsers",
 		modes: ["browser"],

@@ -1,8 +1,7 @@
 import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { appTool, text } from "../../core/tools";
 import { untrusted } from "../../core/untrusted";
-import type { AgentDeps } from "../../tool-kit";
-import { googleFailure } from "./shared";
+import { type GoogleDeps, googleFailure } from "./shared";
 
 const SEARCH = "https://people.googleapis.com/v1/people:searchContacts";
 const READ_MASK = "names,emailAddresses,phoneNumbers,organizations";
@@ -37,7 +36,7 @@ const SearchResponse = compile(
 
 const present = (value: string | undefined) => (value === undefined || value === "" ? [] : [value]);
 
-export function contactsTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
+export function contactsTools(deps: Pick<GoogleDeps, "google" | "appUrl">) {
 	return [
 		appTool({
 			name: "contacts_search",

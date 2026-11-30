@@ -9,10 +9,11 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
+import type { Browsers } from "../../../integrations/kernel";
+import type { Db } from "../../core/db";
 import { setMode } from "../../core/modes";
 import { appTool, text } from "../../core/tools";
-import type { AgentDeps } from "../../tool-kit";
-import { cancelConversationApprovals } from "../approvals/approvals";
+import { type Approval, cancelConversationApprovals } from "../approvals";
 import { findImages, imageReference } from "./images";
 import { closeSession, openSessions } from "./sessions";
 import { type BrowserTask, completeTask, getTask, startAssignment } from "./tasks";
@@ -20,7 +21,15 @@ import { type BrowserTask, completeTask, getTask, startAssignment } from "./task
 const LIVE_VIEW_SECONDS = 600;
 export const STOPPED = "The owner stopped this task.";
 
-type ControlDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "approvalClosed" | "syncUi">;
+export type BrowserModel = { model: ModelRef; thinkingLevel: ModelThinkingLevel };
+
+type ControlDeps = {
+	db: Db;
+	now(): number;
+	browsers: Browsers;
+	approvalClosed(approval: Approval): Promise<void>;
+	syncUi(): Promise<void>;
+};
 
 type Pi = {
 	getTask(id: TaskId, context: Context): Promise<{ conversationId?: ConversationId } | undefined>;
@@ -30,7 +39,7 @@ type Pi = {
 	): Promise<{ abort(context: Context): Promise<void> } | undefined>;
 };
 
-export async function closeTaskBrowsers(deps: Pick<AgentDeps, "db" | "now" | "browsers">, taskId: string) {
+export async function closeTaskBrowsers(deps: Pick<ControlDeps, "db" | "now" | "browsers">, taskId: string) {
 	await Promise.all(
 		(await openSessions(deps.db, taskId)).map(async (session) => {
 			const deleted = await deps.browsers.delete(session.id);
@@ -66,7 +75,7 @@ export async function stopBrowserTask(deps: ControlDeps, pi: Pi, taskId: string,
 }
 
 export async function browserLiveView(
-	deps: Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi">,
+	deps: Pick<ControlDeps, "db" | "now" | "browsers" | "syncUi">,
 	taskId: string,
 ): Promise<{ url: string } | { error: string }> {
 	const [session] = await openSessions(deps.db, taskId);
@@ -81,8 +90,8 @@ export async function browserLiveView(
 	return { error: "Kernel did not open a live view. Try again." };
 }
 
-export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi" | "approvalClosed"> & {
-	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
+export type RunBrowserDeps = ControlDeps & {
+	browserModel: BrowserModel;
 	operatorTools(): ToolRegistration[];
 };
 

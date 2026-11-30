@@ -2,10 +2,10 @@ import { int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema
 import { appTool, text } from "../../../core/tools";
 import { untrusted } from "../../../core/untrusted";
 import {
-	type BrowserDeps,
 	failureMessage,
 	interactive,
 	limitDepth,
+	type OperatorDeps,
 	RESULT_LIMIT,
 	refProblem,
 	refProperty,
@@ -39,7 +39,7 @@ const ACTION = union([
 	obj({ type: lit("wait"), ms: int({ minimum: 0, maximum: 4000 }) }),
 ]);
 
-export function refTools(deps: BrowserDeps) {
+export function refTools(deps: OperatorDeps) {
 	return [
 		appTool({
 			name: "browser_snapshot",

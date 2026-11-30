@@ -1,10 +1,11 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import { handleOf } from "../../../../shared/contracts";
+import type { Db } from "../../core/db";
 import { inputChannel } from "../../core/inbound";
 import { appTool, text } from "../../core/tools";
-import type { AgentDeps } from "../../tool-kit";
 import { canonicalOrigin, NAME_PATTERN } from "./parse";
 import { requestSetup } from "./setups";
+import type { Vault } from "./vault";
 
 const SetupParameters = obj({
 	kind: oneOf(["login", "card", "note"], {
@@ -17,7 +18,9 @@ const SetupParameters = obj({
 	}),
 });
 
-export function vaultTools(deps: Pick<AgentDeps, "db" | "now" | "vault" | "syncUi" | "appUrl">) {
+export type VaultToolDeps = { db: Db; now(): number; vault: Vault; syncUi(): Promise<void>; appUrl: string };
+
+export function vaultTools(deps: VaultToolDeps) {
 	return [
 		appTool({
 			name: "vault_list",

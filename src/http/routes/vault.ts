@@ -1,5 +1,5 @@
-import { NAME_PATTERN, parseAddVaultItem } from "../../agent/domains/vault/parse";
-import type { VaultError } from "../../agent/domains/vault/types";
+import type { VaultError } from "../../agent/domains/vault";
+import { NAME_PATTERN, parseAddVaultItem } from "../../agent/domains/vault";
 import { badRequest, errorResponse, ID, noContent, notFound, type Route, route, withJson } from "../router";
 
 const VAULT_STATUS: Record<VaultError, 400 | 409 | 503> = { locked: 503, conflict: 409, invalid: 400 };

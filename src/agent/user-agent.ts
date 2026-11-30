@@ -17,27 +17,31 @@ import { sendOutbound } from "../integrations/outbound";
 import { sha256Hex } from "../lib/encoding";
 import { type Db, openDb } from "./core/db";
 import { type Inbound, type MessageInbound, modelText } from "./core/inbound";
-import { Decision } from "./domains/approvals/gate";
-import { decide } from "./domains/approvals/notices";
-import { browserLiveView, stopBrowserTask } from "./domains/browser/delegate";
-import { type BrowserImage, findImages } from "./domains/browser/images";
-import { updatePersonalInfo } from "./domains/memory/personal-info";
-import { addFact, type FactResult, forgetFact, replaceFact } from "./domains/memory/profile";
-import { readMemory } from "./domains/memory/recall";
+import { Decision, decide } from "./domains/approvals";
+import { type BrowserImage, browserLiveView, findImages, stopBrowserTask } from "./domains/browser";
 import {
+	addFact,
+	type FactResult,
+	forgetFact,
 	forgetWorkstream,
+	readMemory,
+	replaceFact,
 	type SaveWorkstreamInput,
 	type SaveWorkstreamResult,
 	saveWorkstream,
-} from "./domains/memory/workstreams";
-import { questionAnsweredBy } from "./domains/routines/questions";
-import { failStaleRuns, listRoutines, nextDueAt } from "./domains/routines/routines";
-import { startDueRuns } from "./domains/routines/start";
-import { Answer } from "./domains/routines/tools";
-import { egress } from "./domains/sandbox/egress";
-import { type PreviewTarget, previewTarget } from "./domains/sandbox/ports";
-import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault/setups";
-import type { AddResult, AddVaultItem } from "./domains/vault/types";
+	updatePersonalInfo,
+} from "./domains/memory";
+import {
+	Answer,
+	failStaleRuns,
+	listRoutines,
+	nextDueAt,
+	questionAnsweredBy,
+	startDueRuns,
+} from "./domains/routines";
+import { egress, type PreviewTarget, previewTarget } from "./domains/sandbox";
+import type { AddResult, AddVaultItem } from "./domains/vault";
+import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault";
 import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
 
 const context = BACKGROUND_CONTEXT;

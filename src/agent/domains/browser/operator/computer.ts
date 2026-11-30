@@ -15,11 +15,11 @@ import type { ComputerAction, Screenshot } from "../../../../integrations/kernel
 import { appTool, text } from "../../../core/tools";
 import { untrusted } from "../../../core/untrusted";
 import {
-	type BrowserDeps,
 	captureScreenshot,
 	closedIfGone,
 	failureMessage,
 	type KernelFailure,
+	type OperatorDeps,
 	sessionFor,
 	sessionId,
 } from "./shared";
@@ -95,7 +95,7 @@ const COMPUTER_ACTION = union([
 
 type ComputerArgs = Static<typeof COMPUTER_ACTION>;
 
-export function computerTool(deps: BrowserDeps) {
+export function computerTool(deps: OperatorDeps) {
 	return appTool({
 		name: "computer_action",
 		modes: ["browser"],

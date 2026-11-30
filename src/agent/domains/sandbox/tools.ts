@@ -10,12 +10,22 @@ import {
 import type { SaveProblem } from "../../../container/workspace";
 import { log } from "../../../lib/log";
 import { errorText } from "../../../lib/parse";
+import type { Db } from "../../core/db";
 import { appTool, text } from "../../core/tools";
 import { untrusted } from "../../core/untrusted";
-import type { AgentDeps } from "../../tool-kit";
+import type { DeniedHosts } from "./egress";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";
 import { exposePort } from "./ports";
 import { closeSessions, recordSession } from "./sessions";
+
+export type SandboxDeps = {
+	sandbox: Sandbox;
+	sandboxDenied: DeniedHosts;
+	db: Db;
+	now(): number;
+	previewDomain: string | null;
+	appUrl: string;
+};
 
 const DEFAULT_SECONDS = 60;
 const PROBE_MS = 5_000;
@@ -96,7 +106,7 @@ async function probe(sandbox: Sandbox, link: string, port: number, session: Sess
 	return `GET / on the link answered ${response.status}.`;
 }
 
-function exposeTool(deps: Pick<AgentDeps, "sandbox" | "db" | "now" | "appUrl">, domain: string) {
+function exposeTool(deps: Pick<SandboxDeps, "sandbox" | "db" | "now" | "appUrl">, domain: string) {
 	return appTool({
 		name: "sandbox_expose_port",
 		modes: ["chat", "routine"],
@@ -122,9 +132,7 @@ function exposeTool(deps: Pick<AgentDeps, "sandbox" | "db" | "now" | "appUrl">, 
 	});
 }
 
-export function sandboxTools(
-	deps: Pick<AgentDeps, "sandbox" | "sandboxDenied" | "db" | "now" | "previewDomain" | "appUrl">,
-) {
+export function sandboxTools(deps: SandboxDeps) {
 	return [
 		appTool({
 			name: "sandbox_exec",

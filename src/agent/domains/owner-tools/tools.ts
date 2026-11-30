@@ -1,8 +1,10 @@
 import { obj, str } from "@earendil-works/pi-schema";
+import type { SendOutcome } from "../../core/reply";
 import { appTool, text } from "../../core/tools";
-import type { AgentDeps } from "../../tool-kit";
 
-export function ownerTools(deps: Pick<AgentDeps, "sendToOwner">) {
+export type OwnerToolsDeps = { sendToOwner(key: string, text: string): Promise<SendOutcome> };
+
+export function ownerTools(deps: OwnerToolsDeps) {
 	return [
 		appTool({
 			name: "send_message",

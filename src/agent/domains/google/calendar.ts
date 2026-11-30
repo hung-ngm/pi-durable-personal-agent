@@ -1,8 +1,7 @@
 import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
 import { appTool, text } from "../../core/tools";
 import { untrusted } from "../../core/untrusted";
-import type { AgentDeps } from "../../tool-kit";
-import { ADDRESS, googleFailure } from "./shared";
+import { ADDRESS, type GoogleDeps, googleFailure } from "./shared";
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3";
 const EVENT_FIELDS =
@@ -44,7 +43,7 @@ const instant = (description: string) =>
 
 const timezone = () => opt(str({ minLength: 1, maxLength: 64, description: "IANA time zone. Default UTC." }));
 
-export function calendarTools(deps: Pick<AgentDeps, "google" | "appUrl">) {
+export function calendarTools(deps: Pick<GoogleDeps, "google" | "appUrl">) {
 	return [
 		appTool({
 			name: "calendar_list_events",

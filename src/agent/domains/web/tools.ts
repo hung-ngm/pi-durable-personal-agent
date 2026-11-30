@@ -1,8 +1,9 @@
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { ExaError } from "../../../integrations/exa";
+import type { ExaError, Web } from "../../../integrations/exa";
 import { appTool, text } from "../../core/tools";
 import { untrusted } from "../../core/untrusted";
-import type { AgentDeps } from "../../tool-kit";
+
+export type WebDeps = { web: Web };
 
 const FAILURE: Record<ExaError, string> = {
 	rate_limited: "Exa is rate limiting web requests. Try again in a minute.",
@@ -12,7 +13,7 @@ const FAILURE: Record<ExaError, string> = {
 const failure = (error: ExaError, detail: string) =>
 	text(error === "failed" ? `${FAILURE.failed}: ${detail}.` : FAILURE[error], true);
 
-export function webTools(deps: Pick<AgentDeps, "web">) {
+export function webTools(deps: WebDeps) {
 	return [
 		appTool({
 			name: "web_search",

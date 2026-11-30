@@ -324,7 +324,11 @@ describe("routines", () => {
 
 	it("settles an aborted routine reply as failed", async () => {
 		const settled: [RoutineRun, boolean][] = [];
-		const media = { find: async () => [], load: async () => null };
+		const media = {
+			extract: (text: string) => ({ text, ids: [] }),
+			find: async () => [],
+			load: async () => null,
+		};
 		const task = replyTask(
 			{ limits: { perChatPerSecond: 1 } } as never,
 			{} as never,

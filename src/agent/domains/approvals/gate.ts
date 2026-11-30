@@ -9,7 +9,7 @@ import { bool, obj } from "@earendil-works/pi-schema";
 import type { Db } from "../../core/db";
 import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../../core/effects";
 import type { Risk } from "../../core/tools";
-import type { Mask } from "../vault/mask";
+import type { Mask } from "../vault";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
 import { actionHash, canonicalJson } from "./policy";
 

@@ -13,6 +13,7 @@ const HTML_SINKS = new Set([
 ]);
 const CONTAINER = "src/container/";
 const MIGRATIONS = ":(glob)**/migrations/*.sql";
+const DOMAIN_FILE = /^(src\/agent\/domains\/[^/]+\/)./;
 const SECRET_NAME = /^[A-Z0-9_]*(TOKEN|SECRET|KEY)$/;
 
 type Violation = { file: string; line: number; message: string };
@@ -47,7 +48,19 @@ const LAYERS: Layer[] = [
 			"src/agent/registry",
 			"src/agent/core/reply",
 		],
-		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds.",
+		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through the deps type its index.ts exports, which src/agent/runtime.ts builds.",
+	},
+	{
+		from: "src/agent/core/",
+		mayNotImport: [
+			"src/agent/domains/",
+			"src/agent/owner/",
+			"src/agent/runtime",
+			"src/agent/registry",
+			"src/agent/user-agent",
+		],
+		why: "core/ is the plumbing every domain shares, so it depends on no domain and on nothing that composes them.",
+		types: true,
 	},
 	{
 		from: CONTAINER,
@@ -448,6 +461,17 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 			for (const layer of layers)
 				if ((!typeOnly || layer.types) && under(target, layer.mayNotImport))
 					report(node.getStart(source), `${layer.from} may not import ${target}. ${layer.why}`);
+			const domain = DOMAIN_FILE.exec(target)?.[1];
+			if (
+				file.startsWith("src/") &&
+				domain !== undefined &&
+				!file.startsWith(domain) &&
+				!target.endsWith("/index")
+			)
+				report(
+					node.getStart(source),
+					`${target} is private to ${domain}. Import it through the folder, whose index.ts is the domain's one public file.`,
+				);
 		}
 		if (file.startsWith("src/"))
 			for (const site of SITES)
@@ -530,6 +554,21 @@ function editedMigrations(): Violation[] {
 }
 
 const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
+	{
+		file: "src/agent/core/t.ts",
+		text: 'import type { Vault } from "../domains/vault";',
+		message: /may not import src\/agent\/domains\/vault/,
+	},
+	{
+		file: "src/agent/domains/sandbox/t.ts",
+		text: 'import { NAME_PATTERN } from "../vault/parse";',
+		message: /private to src\/agent\/domains\/vault\//,
+	},
+	{
+		file: "src/agent/runtime.ts",
+		text: 'import { findImages } from "./domains/browser/images";',
+		message: /private to src\/agent\/domains\/browser\//,
+	},
 	{ file: "src/agent/t.ts", text: "const a = 1; // why", message: /comment/ },
 	{ file: "web/src/t.tsx", text: "const f = <div>{/* why */}</div>;", message: /comment/ },
 	{

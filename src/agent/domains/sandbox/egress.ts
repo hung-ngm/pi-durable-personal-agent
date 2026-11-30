@@ -4,9 +4,7 @@ import { log } from "../../../lib/log";
 import { errorText } from "../../../lib/parse";
 import type { Db } from "../../core/db";
 import { type EffectOutcome, type Effects, recordBlocked } from "../../core/effects";
-import { NAME_PATTERN } from "../vault/parse";
-import type { Opened } from "../vault/types";
-import type { Vault } from "../vault/vault";
+import { NAME_PATTERN, type Opened, type Vault } from "../vault";
 import { allowedHosts, canonicalHost, isIpAddress } from "./hosts";
 
 export const DENIED_HEADER = "x-sandbox-denied";

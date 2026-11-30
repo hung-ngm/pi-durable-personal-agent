@@ -4,10 +4,10 @@ import { fromBase64 } from "../../../../lib/encoding";
 import { appTool, text } from "../../../core/tools";
 import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../images";
 import {
-	type BrowserDeps,
 	captureScreenshot,
 	closedIfGone,
 	kernelFailure,
+	type OperatorDeps,
 	type Owned,
 	refProblem,
 	refProperty,
@@ -27,7 +27,7 @@ const SOURCE = oneOf(["viewport", "full_page", "element", "image_resource"]);
 type Captured = { error: ToolExecutionResult } | { mediaType: string; bytes: Uint8Array };
 
 async function captureImage(
-	deps: BrowserDeps,
+	deps: OperatorDeps,
 	owned: Owned,
 	source: ImageSource,
 	ref: string | undefined,
@@ -56,7 +56,7 @@ async function captureImage(
 	return { mediaType, bytes: fromBase64(data) };
 }
 
-export function imageTool(deps: BrowserDeps) {
+export function imageTool(deps: OperatorDeps) {
 	return appTool({
 		name: "capture_browser_image",
 		modes: ["browser"],

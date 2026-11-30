@@ -3,8 +3,7 @@ import { deliveryOutcome } from "../../channels/telegram/types";
 import type { Db } from "../core/db";
 import { type Effects, telegramSendStatuses } from "../core/effects";
 import { MAX_RETRIES, type SendOutcome } from "../core/reply";
-import { APPROVAL_TTL_MS, type Approval, markNotified } from "../domains/approvals/approvals";
-import { CLOSED_LABEL } from "../domains/approvals/notices";
+import { APPROVAL_TTL_MS, type Approval, CLOSED_LABEL, markNotified } from "../domains/approvals";
 
 const APPROVAL_CUT = 3000;
 

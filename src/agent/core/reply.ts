@@ -6,7 +6,6 @@ import {
 	type ReplyImage,
 	type SendResult,
 } from "../../channels/telegram/types";
-import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "../domains/browser/images";
 import type { Effects } from "./effects";
 
 export type SendOutcome = { kind: "sent" } | { kind: "not_sent"; reason: string };
@@ -28,7 +27,7 @@ type ReplyState =
 			phase: "send";
 			chatId: string;
 			chunks: string[];
-			images?: BrowserImage[];
+			images?: StoredImage[];
 			next: number;
 			attempt?: number;
 			answered?: boolean;
@@ -43,9 +42,12 @@ const UNKNOWN_NOTICE =
 
 export type RoutineSettled = (run: RoutineRun, succeeded: boolean) => Promise<void>;
 
+export type StoredImage = { id: string; label: string; mediaType: string; key: string };
+
 export type ReplyMedia = {
-	find(ids: readonly string[]): Promise<BrowserImage[]>;
-	load(image: BrowserImage): Promise<ReplyImage | null>;
+	extract(text: string): { text: string; ids: string[] };
+	find(ids: readonly string[]): Promise<StoredImage[]>;
+	load(image: StoredImage): Promise<ReplyImage | null>;
 };
 
 export function replyTask(
@@ -107,8 +109,8 @@ export function replyTask(
 							? ""
 							: answerText(await runtime.entry(record.answer, context));
 				const masked = text === "" ? "" : mask(text);
-				const parsed = channel.sendImages === undefined ? { text: masked, ids: [] } : imageReferences(masked);
-				const images = (await media.find(parsed.ids)).slice(0, MAX_REPLY_IMAGES);
+				const parsed = channel.sendImages === undefined ? { text: masked, ids: [] } : media.extract(masked);
+				const images = await media.find(parsed.ids);
 				const chunks =
 					parsed.text === "" && images.length > 0
 						? []
@@ -193,7 +195,7 @@ async function sendImages(
 	channel: Channel,
 	media: ReplyMedia,
 	chatId: string,
-	images: readonly BrowserImage[],
+	images: readonly StoredImage[],
 ): Promise<SendResult> {
 	const loaded = (await Promise.all(images.map((image) => media.load(image)))).filter(
 		(image): image is ReplyImage => image !== null,

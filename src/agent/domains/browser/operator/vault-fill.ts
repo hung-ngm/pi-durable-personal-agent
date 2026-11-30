@@ -1,11 +1,11 @@
 import { compile, obj, oneOf, type Static, str } from "@earendil-works/pi-schema";
 import { handleOf, type VaultPayload } from "../../../../../shared/contracts";
 import { appTool, text } from "../../../core/tools";
-import { canonicalOrigin, NAME_PATTERN } from "../../vault/parse";
+import { canonicalOrigin, NAME_PATTERN } from "../../vault";
 import { markVaultFilled } from "../sessions";
 import {
-	type BrowserDeps,
 	kernelFailure,
+	type OperatorDeps,
 	runFailure,
 	runScript,
 	sessionFor,
@@ -86,7 +86,7 @@ function fillReport(fields: {
 	);
 }
 
-export function vaultFillTool(deps: BrowserDeps) {
+export function vaultFillTool(deps: OperatorDeps) {
 	return appTool({
 		name: "fill_from_vault",
 		modes: ["browser"],

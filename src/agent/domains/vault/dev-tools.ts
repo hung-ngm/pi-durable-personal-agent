@@ -1,7 +1,7 @@
 import { obj, str } from "@earendil-works/pi-schema";
 import { toBase64, toBase64Url, toHex } from "../../../lib/encoding";
 import { appTool, text } from "../../core/tools";
-import type { AgentDeps } from "../../tool-kit";
+import type { Vault } from "./vault";
 
 const encoder = new TextEncoder();
 
@@ -17,7 +17,7 @@ function encodings(value: string): string[] {
 	];
 }
 
-export function devTools(deps: Pick<AgentDeps, "vault">) {
+export function devTools(deps: { vault: Vault }) {
 	return [
 		appTool({
 			name: "dev_risky_echo",

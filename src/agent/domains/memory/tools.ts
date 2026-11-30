@@ -1,6 +1,7 @@
 import { obj, str } from "@earendil-works/pi-schema";
+import type { Db } from "../../core/db";
 import { appTool, text } from "../../core/tools";
-import type { AgentDeps } from "../../tool-kit";
+import type { Vault } from "../vault";
 import { PersonalInfoPatchSchema, refinePersonalInfoPatch, updatePersonalInfo } from "./personal-info";
 import { addFact, forgetFact, refineFact, replaceFact, SaveFactSchema } from "./profile";
 import {
@@ -15,9 +16,11 @@ import {
 	WorkstreamIdSchema,
 } from "./workstreams";
 
+export type MemoryDeps = { db: Db; now(): number; vault: Vault };
+
 const json = (value: unknown) => text(JSON.stringify(value));
 
-export function memoryTools(deps: Pick<AgentDeps, "db" | "now" | "vault">) {
+export function memoryTools(deps: MemoryDeps) {
 	return [
 		appTool({
 			name: "personal_info_update",

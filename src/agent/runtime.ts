@@ -24,15 +24,13 @@ import type { Db } from "./core/db";
 import { type Effects, effects, settleInterruptedEffects } from "./core/effects";
 import { type Mode, setMode } from "./core/modes";
 import { type ReplyInput, replyTask } from "./core/reply";
-import { findImages } from "./domains/browser/images";
-import { recordOutcome } from "./domains/routines/routines";
-import type { RoutineStartDeps } from "./domains/routines/start";
-import { type DeniedHosts, deniedHosts } from "./domains/sandbox/egress";
-import type { FollowUp, SetupFollowUpDeps } from "./domains/vault/setups";
-import { Vault } from "./domains/vault/vault";
+import { type BrowserModel, findImages, imageReferences, MAX_REPLY_IMAGES } from "./domains/browser";
+import { recordOutcome } from "./domains/routines";
+import { type DeniedHosts, deniedHosts } from "./domains/sandbox";
+import type { FollowUp } from "./domains/vault";
+import { Vault } from "./domains/vault";
 import { ownerOutbox } from "./owner/outbox";
-import { buildRegistry } from "./registry";
-import type { AgentDeps, BrowserModel } from "./tool-kit";
+import { type AgentDeps, buildRegistry } from "./registry";
 import { type WebSocketHub, webSocketHub } from "./ws-hub";
 
 const context = BACKGROUND_CONTEXT;
@@ -81,9 +79,7 @@ const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	checkpointWhen: () => false,
 });
 
-export type UserAgentDeps = AgentDeps &
-	SetupFollowUpDeps &
-	RoutineStartDeps & { effects: Effects; mask(text: string): string };
+export type UserAgentDeps = AgentDeps & { effects: Effects; mask(text: string): string };
 
 export type RuntimeHooks = {
 	ownerId: string;
@@ -154,7 +150,8 @@ export async function openRuntime(
 		(run, succeeded) => recordOutcome(db, run, succeeded, now()),
 		vault.mask,
 		{
-			find: (ids) => findImages(db, ids),
+			extract: imageReferences,
+			find: async (ids) => (await findImages(db, ids)).slice(0, MAX_REPLY_IMAGES),
 			load: async (image) => {
 				const object = await env.FILES.get(image.key);
 				if (object === null) return null;
