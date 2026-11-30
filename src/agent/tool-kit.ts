@@ -13,6 +13,7 @@ import type { Sandbox } from "../container/protocol";
 import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
+import { log } from "../lib/log";
 import type { Db } from "./db";
 import type { Approval } from "./domains/approvals/approvals";
 import type { Risk, ToolRisk } from "./domains/approvals/policy";
@@ -136,10 +137,6 @@ export function untrusted(source: string, value: string, limit = UNTRUSTED_LIMIT
 	return `<untrusted source="${label}">\n${body}\n</untrusted>`;
 }
 
-export function logTiming(fields: Record<string, string | number>): void {
-	console.log(JSON.stringify(fields));
-}
-
 export function toolTiming() {
 	const started = new Map<number, number>();
 	return defineExtension({
@@ -153,7 +150,7 @@ export function toolTiming() {
 				afterTool: (call, _result, api) => {
 					const at = started.get(api.taskId);
 					started.delete(api.taskId);
-					if (at !== undefined) logTiming({ tool: call.name, ms: Math.round(performance.now() - at) });
+					if (at !== undefined) log({ tool: call.name, ms: Math.round(performance.now() - at) });
 					return undefined;
 				},
 			}),

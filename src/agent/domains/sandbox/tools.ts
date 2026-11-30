@@ -8,8 +8,9 @@ import {
 	type Session,
 } from "../../../container/protocol";
 import type { SaveProblem } from "../../../container/workspace";
+import { log } from "../../../lib/log";
 import { errorText } from "../../../lib/parse";
-import { type AgentDeps, appTool, logTiming, text, untrusted } from "../../tool-kit";
+import { type AgentDeps, appTool, text, untrusted } from "../../tool-kit";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";
 import { exposePort } from "./ports";
 import { closeSessions, recordSession } from "./sessions";
@@ -25,7 +26,7 @@ async function answer<T>(tool: string, call: Promise<T>): Promise<Answer<T>> {
 		return { ok: true, value: await call };
 	} catch (error) {
 		const message = errorText(error);
-		logTiming({ event: "sandbox_error", tool, error: message });
+		log({ event: "sandbox_error", tool, error: message });
 		return { ok: false, error: message };
 	}
 }
@@ -81,7 +82,7 @@ async function probe(sandbox: Sandbox, link: string, port: number, session: Sess
 	try {
 		response = await Promise.race([sandbox.fetch(request), afterProbeLimit()]);
 	} catch (error) {
-		logTiming({ event: "sandbox_error", tool: "sandbox_expose_port", error: "probe failed" });
+		log({ event: "sandbox_error", tool: "sandbox_expose_port", error: "probe failed" });
 		return `The check of GET / failed (${error instanceof Error ? error.name : "unknown error"}).`;
 	}
 	if (response === null) return `Nothing answered GET / on port ${port} within 5 s.`;

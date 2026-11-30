@@ -19,6 +19,7 @@ import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
+import { log } from "../lib/log";
 import { effects, settleInterruptedEffects } from "./audit";
 import type { Db } from "./db";
 import { sendToOwner } from "./delivery";
@@ -32,7 +33,7 @@ import { Vault } from "./domains/vault/vault";
 import { type Mode, setMode } from "./modes";
 import { buildRegistry } from "./registry";
 import { type ReplyInput, replyTask } from "./reply";
-import { type AgentDeps, type BrowserModel, logTiming } from "./tool-kit";
+import type { AgentDeps, BrowserModel } from "./tool-kit";
 import { type WebSocketHub, webSocketHub } from "./ws-hub";
 
 const context = BACKGROUND_CONTEXT;
@@ -220,7 +221,7 @@ export async function openRuntime(
 		mailDomain: env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 		web: exaClient(env),
 		google: googleClient(env, ownerId),
-		browsers: kernelClient(env, logTiming),
+		browsers: kernelClient(env, log),
 		files: env.FILES,
 		browserProfile: await profileName(ownerId),
 		browserModel: browserModel(env, access),
@@ -242,7 +243,7 @@ export async function openRuntime(
 				void hooks.arm(wake).catch(() => hooks.abort("Alarm write failed"));
 			},
 			onReport: (report) =>
-				logTiming({
+				log({
 					event: "pi_report",
 					kind: report.kind,
 					error: report.error instanceof Error ? report.error.message : String(report.error),

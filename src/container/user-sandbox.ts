@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { DirectoryBackup, type DirectoryBackupRecord, Files, SandboxFileError } from "@cloudflare/sandbox";
+import { log } from "../lib/log";
 import { errorText } from "../lib/parse";
 import {
 	type ExecInput,
@@ -66,8 +67,6 @@ function problem(status: 502 | 503, kind: PreviewProblem, text: string): Respons
 		headers: { "content-type": "text/plain; charset=utf-8", [PREVIEW_PROBLEM]: kind },
 	});
 }
-
-const log = (fields: { event: string } & Record<string, unknown>) => console.log(JSON.stringify(fields));
 
 const encoder = new TextEncoder();
 const utf8Length = (text: string) => encoder.encode(text).length;

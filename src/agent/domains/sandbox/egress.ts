@@ -1,9 +1,9 @@
 import { handleOf } from "../../../../shared/contracts";
 import { fromBinaryString, toBinaryString } from "../../../lib/encoding";
+import { log } from "../../../lib/log";
 import { errorText } from "../../../lib/parse";
 import { type EffectOutcome, type Effects, recordBlocked } from "../../audit";
 import type { Db } from "../../db";
-import { logTiming } from "../../tool-kit";
 import { NAME_PATTERN } from "../vault/parse";
 import type { Opened } from "../vault/types";
 import type { Vault } from "../vault/vault";
@@ -87,7 +87,7 @@ export async function egress(deps: EgressDeps, request: Request): Promise<Respon
 	const url = new URL(request.url);
 	const host = canonicalHost(url.hostname);
 	const logged = (decision: string, status: number, secrets: number) =>
-		logTiming({ event: "sandbox_egress", host, decision, status, secrets, ms: deps.now() - begin });
+		log({ event: "sandbox_egress", host, decision, status, secrets, ms: deps.now() - begin });
 	const allowed = await allowedHosts(deps.db);
 	const plan = planEgress(url, request.headers, allowed);
 	if (plan.kind === "deny") {
@@ -272,7 +272,7 @@ async function answer(deps: EgressDeps, request: Request, host: string): Promise
 	const headers = new Headers();
 	for (const [name, value] of response.headers)
 		if (!UNMASKED_HEADERS.has(name)) headers.append(name, mask(value));
-	logTiming({
+	log({
 		event: "sandbox_mask",
 		bytes: read.bytes,
 		readMs: maskAt - readAt,

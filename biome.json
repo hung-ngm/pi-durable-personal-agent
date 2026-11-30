@@ -71,11 +71,7 @@
 			}
 		},
 		{
-			"includes": [
-				"src/agent/tool-kit.ts",
-				"src/container/user-sandbox.ts",
-				"src/container/egress-entrypoint.ts"
-			],
+			"includes": ["src/lib/log.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {

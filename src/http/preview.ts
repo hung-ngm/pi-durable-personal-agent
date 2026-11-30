@@ -1,7 +1,7 @@
-import { logTiming } from "../agent/tool-kit";
 import { ownerId } from "../auth/auth";
 import { previewRequest } from "../container/preview";
 import type { Sandbox } from "../container/protocol";
+import { log } from "../lib/log";
 
 export type SandboxOf = (ownerId: string) => Pick<Sandbox, "fetch">;
 
@@ -24,8 +24,8 @@ export async function preview(request: Request, env: Env, token: string | null, 
 	const found = performance.now();
 	const target = owner === null ? null : await env.USER_AGENT.getByName(owner).previewTarget(token);
 	const looked = performance.now();
-	const log = (status: number, forwarded = looked) =>
-		logTiming({
+	const report = (status: number, forwarded = looked) =>
+		log({
 			event: "sandbox_preview",
 			status,
 			ownerMs: Math.round(found - begin),
@@ -33,13 +33,13 @@ export async function preview(request: Request, env: Env, token: string | null, 
 			forwardMs: Math.round(forwarded - looked),
 		});
 	if (owner === null || target === null) {
-		log(404);
+		report(404);
 		return noPreview();
 	}
 	const response = await sandboxOf(owner)
 		.fetch(previewRequest(request, target.port, target.sessionId))
 		.catch(() => plain(502, NO_ANSWER));
-	log(response.status, performance.now());
+	report(response.status, performance.now());
 	if (response.webSocket !== null) return response;
 	const answer = new Response(response.body, response);
 	answer.headers.set("referrer-policy", "no-referrer");
