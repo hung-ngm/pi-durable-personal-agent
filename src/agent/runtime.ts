@@ -1,18 +1,11 @@
-import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import { createModels, type Message, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createModels, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cloudflareAIGatewayProvider } from "@earendil-works/pi-ai/providers/cloudflare-ai-gateway";
 import {
 	type Conversation,
-	createRegistry,
 	defineDoc,
-	defineExtension,
-	GenerationTask,
 	Harness,
-	hook,
 	type ModelRef,
-	type PromptInput,
-	section,
-	ToolTask,
 	type Tx,
 	type Wake,
 } from "@earendil-works/pi-durable";
@@ -28,40 +21,18 @@ import type { Sandbox } from "../sandbox/protocol";
 import { effects, settleInterruptedEffects } from "./audit";
 import type { Db } from "./db";
 import { sendToOwner } from "./delivery";
-import { approvalGate } from "./domains/approvals/gate";
 import { type ApprovalNoticeDeps, approvalClosed, approvalOpened } from "./domains/approvals/notices";
 import { findImages } from "./domains/browser/images";
-import { BROWSER_STATE_TOOLS, browserWorkerTools, runBrowserTools } from "./domains/browser/tools";
-import { calendarTools } from "./domains/google/calendar";
-import { contactsTools } from "./domains/google/contacts";
-import { gmailTools } from "./domains/google/gmail";
-import { personalInfoSection, profileSection, workstreamsSection } from "./domains/memory/recall";
-import { memoryTools } from "./domains/memory/tools";
-import { ownerTools } from "./domains/owner/tools";
-import { recordOutcome, routineForConversation } from "./domains/routines/routines";
+import { recordOutcome } from "./domains/routines/routines";
 import type { RoutineStartDeps } from "./domains/routines/start";
-import { routineTools } from "./domains/routines/tools";
 import { type DeniedHosts, deniedHosts } from "./domains/sandbox/egress";
-import { allowedHosts } from "./domains/sandbox/hosts";
 import { previewDomain } from "./domains/sandbox/ports";
-import { sandboxTools } from "./domains/sandbox/tools";
-import { devTools } from "./domains/vault/dev-tools";
-import { maskExtension } from "./domains/vault/hooks";
 import type { FollowUp, SetupFollowUpDeps } from "./domains/vault/setups";
-import { vaultTools } from "./domains/vault/tools";
 import { Vault } from "./domains/vault/vault";
-import { webTools } from "./domains/web/tools";
-import { type MemorySection, type Mode, modeOf, SECTIONS, setMode } from "./modes";
-import { COORDINATOR_RULES, PERSONA, routineRules, sandboxRules, WORKER_PERSONA } from "./prompts";
+import { type Mode, setMode } from "./modes";
+import { buildRegistry } from "./registry";
 import { type ReplyInput, replyTask } from "./reply";
-import {
-	type AgentDeps,
-	type BrowserModel,
-	logTiming,
-	toolManifest,
-	toolTiming,
-	untrusted,
-} from "./tool-kit";
+import { type AgentDeps, type BrowserModel, logTiming } from "./tool-kit";
 import { type WebSocketHub, webSocketHub } from "./ws-hub";
 
 const context = BACKGROUND_CONTEXT;
@@ -94,96 +65,6 @@ function browserModel(env: Pick<Env, "BROWSER_MODEL">, access: ModelAccess): Bro
 
 export function devToolsEnabled(env: Pick<Env, "BETTER_AUTH_URL">): boolean {
 	return new URL(env.BETTER_AUTH_URL).hostname === "localhost";
-}
-
-function stampSendTime(messages: readonly Message[]): readonly Message[] {
-	const index = messages.findLastIndex((message) => message.role === "user");
-	const user = messages[index];
-	if (user?.role !== "user") return messages;
-	const stamp = { type: "text" as const, text: `[Sent at ${new Date(user.timestamp).toISOString()}]` };
-	const content =
-		typeof user.content === "string" ? [{ type: "text" as const, text: user.content }] : user.content;
-	return messages.with(index, { ...user, content: [...content, stamp] });
-}
-
-function buildRegistry(deps: AgentDeps) {
-	const mode = (input: PromptInput, context: Context) =>
-		modeOf(deps.db, input.read, input.conversationId, context);
-	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
-		section(key, async (input, context) =>
-			SECTIONS[await mode(input, context)].includes(key) ? render(deps.db) : undefined,
-		);
-
-	const registry = createRegistry();
-	registry.install(
-		defineExtension({
-			name: "persona",
-			sections: [
-				section(
-					"persona",
-					async (input, context) =>
-						(await mode(input, context)) === "browser"
-							? WORKER_PERSONA
-							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
-					{ tag: false },
-				),
-				modeSection("personal_info", personalInfoSection),
-				modeSection("profile", profileSection),
-				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
-				section("routine", async (input, context) => {
-					if ((await mode(input, context)) !== "routine") return undefined;
-					const routine = await routineForConversation(deps.db, input.conversationId);
-					return routineRules(routine?.title);
-				}),
-				section("sandbox", async (input, context) =>
-					(await mode(input, context)) === "browser"
-						? undefined
-						: sandboxRules([...(await allowedHosts(deps.db))], deps.previewDomain),
-				),
-			],
-			hooks: [
-				hook(GenerationTask, {
-					beforeRequest: ({ messages }) => ({ messages: stampSendTime(messages) }),
-				}),
-			],
-		}),
-	);
-	if (deps.devTools) deps.vault.allowDevSink();
-	const manifest = toolManifest([
-		...memoryTools(deps),
-		...routineTools(deps),
-		...ownerTools(deps),
-		...vaultTools(deps),
-		...webTools(deps),
-		...gmailTools(deps),
-		...calendarTools(deps),
-		...contactsTools(deps),
-		...runBrowserTools({ ...deps, workerTools: () => manifest.inMode("browser") }),
-		...sandboxTools(deps),
-		...browserWorkerTools(deps),
-		...(deps.devTools ? devTools(deps) : []),
-	]);
-	const { tools } = manifest;
-	registry.install(defineExtension({ name: "assistant", tools }));
-	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
-	registry.install(toolTiming());
-	const browserStateTools = new Set(BROWSER_STATE_TOOLS);
-	registry.install(
-		defineExtension({
-			name: "browser-cards",
-			hooks: [
-				hook(ToolTask, {
-					afterTool: async (call) => {
-						if (browserStateTools.has(call.name)) await deps.syncUi();
-						return undefined;
-					},
-				}),
-			],
-		}),
-	);
-	registry.install(maskExtension(deps.vault.mask));
-	registry.install(approvalGate({ ...deps, mask: deps.vault.mask, riskOf: manifest.riskOf }));
-	return { registry, toolsFor: manifest.inMode };
 }
 
 async function profileName(userId: string): Promise<string> {
@@ -265,13 +146,32 @@ export async function openRuntime(
 		await conversation.configure(wanted, context);
 	};
 
+	const reply = replyTask(
+		telegram.channel,
+		audit,
+		(run, succeeded) => recordOutcome(db, run, succeeded, now()),
+		vault.mask,
+		{
+			find: (ids) => findImages(db, ids),
+			load: async (image) => {
+				const object = await env.FILES.get(image.key);
+				if (object === null) return null;
+				return {
+					label: image.label,
+					mediaType: image.mediaType,
+					bytes: new Uint8Array(await object.arrayBuffer()),
+				};
+			},
+		},
+	);
+
 	const admit = async (conversation: Conversation, input: ReplyInput): Promise<void> => {
 		await conversation.commit(async (tx: Tx) => {
 			const admitted = await tx.doc(AdmittedInbound, conversation.id);
 			if (admitted.seen.includes(input.requestId)) return;
 			admitted.seen.push(input.requestId);
 			admitted.seen.splice(0, admitted.seen.length - ADMITTED_LIMIT);
-			await tx.createTask(deps.reply, input, { ownership: { kind: "conversation" }, background: true });
+			await tx.createTask(reply, input, { ownership: { kind: "conversation" }, background: true });
 		}, context);
 	};
 
@@ -296,24 +196,7 @@ export async function openRuntime(
 		telegram,
 		vault,
 		mask: vault.mask,
-		reply: replyTask(
-			telegram.channel,
-			audit,
-			(run, succeeded) => recordOutcome(db, run, succeeded, now()),
-			vault.mask,
-			{
-				find: (ids) => findImages(db, ids),
-				load: async (image) => {
-					const object = await env.FILES.get(image.key);
-					if (object === null) return null;
-					return {
-						label: image.label,
-						mediaType: image.mediaType,
-						bytes: new Uint8Array(await object.arrayBuffer()),
-					};
-				},
-			},
-		),
+		reply,
 		ownerChat,
 		sendToOwner: (key, text) =>
 			sendToOwner({ ownerChat, channel: telegram.channel, effects: audit, mask: vault.mask }, key, text),

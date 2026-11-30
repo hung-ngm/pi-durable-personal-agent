@@ -45,6 +45,7 @@ const LAYERS: Layer[] = [
 			"src/integrations/",
 			"src/agent/user-agent",
 			"src/agent/runtime",
+			"src/agent/registry",
 			"src/agent/reply",
 		],
 		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds. Approval notices alone format the Telegram message.",
