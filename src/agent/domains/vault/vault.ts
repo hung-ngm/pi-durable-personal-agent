@@ -1,5 +1,5 @@
+import type { VaultItem } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
-import type { VaultItem } from "#shared/contracts";
 import { importMasterKey } from "./crypto";
 import { compileMask, identity, type Mask, type MaskEntry } from "./mask";
 import { type Added, addItem, deleteItem, itemSecrets, listItems, maskEntries, openSecret } from "./store";

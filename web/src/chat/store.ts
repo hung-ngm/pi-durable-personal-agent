@@ -1,5 +1,5 @@
 import type { TranscriptView } from "@earendil-works/pi-durable";
-import { type ClientFrame, MAX_TEXT, type ServerFrame } from "#shared/contracts";
+import { type ClientFrame, MAX_TEXT, type ServerFrame } from "@pi-agent/contracts";
 import { closeViewer, syncCards } from "../browser/live-view";
 import { chatSocketUrl, loadEntries } from "../lib/api";
 import { type Store, store } from "../lib/store";

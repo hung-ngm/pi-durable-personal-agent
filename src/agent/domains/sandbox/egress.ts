@@ -1,9 +1,9 @@
+import { handleOf } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
 import { type EffectOutcome, type Effects, recordBlocked } from "#agent/core/effects";
 import { fromBinaryString, toBinaryString } from "#lib/encoding";
 import { log } from "#lib/log";
 import { errorText } from "#lib/parse";
-import { handleOf } from "#shared/contracts";
 import { NAME_PATTERN, type Opened, type Vault } from "../vault";
 import { allowedHosts, canonicalHost, isIpAddress } from "./hosts";
 

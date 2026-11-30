@@ -1,5 +1,5 @@
+import type { WorkstreamContent } from "@pi-agent/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { WorkstreamContent } from "../../shared/contracts";
 import {
 	findWorkstreams,
 	forgetWorkstream,

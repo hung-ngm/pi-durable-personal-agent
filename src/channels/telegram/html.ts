@@ -1,4 +1,4 @@
-import { Href } from "#shared/href";
+import { Href } from "@pi-agent/contracts/href";
 import { type Block, type Inline, parse, plainInline, plainText, splitBlocks } from "./markdown";
 
 const escapeHtml = (text: string) =>

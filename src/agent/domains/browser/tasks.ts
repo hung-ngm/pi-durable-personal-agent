@@ -1,6 +1,6 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { BrowserCard } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
-import type { BrowserCard } from "#shared/contracts";
 
 export type BrowserTaskStatus = "running" | "success" | "failure" | "error" | "cancelled";
 

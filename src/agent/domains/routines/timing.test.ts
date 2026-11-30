@@ -1,5 +1,5 @@
+import type { Timing } from "@pi-agent/contracts";
 import { describe, expect, it } from "vitest";
-import type { Timing } from "#shared/contracts";
 import { latestRun, nextRun } from "./timing";
 
 const at = (iso: string) => Date.parse(iso);

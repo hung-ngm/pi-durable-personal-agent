@@ -1,7 +1,7 @@
 import { compile, obj, oneOf, type Static, str } from "@earendil-works/pi-schema";
+import { handleOf, type VaultPayload } from "@pi-agent/contracts";
 import { appTool, text } from "#agent/core/tools";
 import { canonicalOrigin, NAME_PATTERN } from "#agent/domains/vault";
-import { handleOf, type VaultPayload } from "#shared/contracts";
 import { markVaultFilled } from "../sessions";
 import {
 	kernelFailure,

@@ -1,5 +1,5 @@
+import type { MemoryResponse } from "@pi-agent/contracts";
 import { type FactResult, parseFact, parsePersonalInfo, parseWorkstreamSave } from "#agent/domains/memory";
-import type { MemoryResponse } from "#shared/contracts";
 import { badRequest, errorResponse, ID, noContent, notFound, type Route, route, withJson } from "../router";
 
 const WORKSTREAM_ID = "([a-z0-9\\-]{1,80})";

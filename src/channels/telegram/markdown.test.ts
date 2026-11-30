@@ -1,6 +1,6 @@
+import { MAX_TEXT } from "@pi-agent/contracts";
+import { Href } from "@pi-agent/contracts/href";
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT } from "#shared/contracts";
-import { Href } from "#shared/href";
 import { type Block, type Inline, parse, plainText, splitBlocks } from "./markdown";
 
 const HOSTILE = [

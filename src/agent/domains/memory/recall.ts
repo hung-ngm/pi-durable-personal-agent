@@ -1,5 +1,5 @@
+import type { Memory } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
-import type { Memory } from "#shared/contracts";
 import { hasPersonalInfo, readPersonalInfo } from "./personal-info";
 import { listFacts } from "./profile";
 import { listWorkstreams, recallWorkstreams } from "./workstreams";

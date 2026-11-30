@@ -1,6 +1,6 @@
+import type { ApiError } from "@pi-agent/contracts";
 import type { UserAgent } from "#agent/user-agent";
 import type { Parsed } from "#lib/parse";
-import type { ApiError } from "#shared/contracts";
 
 type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 409 | 503;
 

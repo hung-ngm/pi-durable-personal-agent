@@ -1,9 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type EntryPageQuery, parseClientFrame, parseFrom } from "#channels/web-socket";
-import type { Sandbox } from "#container/protocol";
-import { sendOutbound } from "#integrations/outbound";
-import { sha256Hex } from "#lib/encoding";
 import {
 	type EntryPage,
 	MESSAGE_ENTRY,
@@ -13,7 +9,11 @@ import {
 	type Routine,
 	type VaultItem,
 	type VaultSetup,
-} from "#shared/contracts";
+} from "@pi-agent/contracts";
+import { type EntryPageQuery, parseClientFrame, parseFrom } from "#channels/web-socket";
+import type { Sandbox } from "#container/protocol";
+import { sendOutbound } from "#integrations/outbound";
+import { sha256Hex } from "#lib/encoding";
 import { type Db, openDb } from "./core/db";
 import { type Inbound, type MessageInbound, modelText } from "./core/inbound";
 import { Decision, decide } from "./domains/approvals";

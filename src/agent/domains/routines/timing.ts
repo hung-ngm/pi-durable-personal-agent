@@ -1,4 +1,4 @@
-import type { Timing } from "#shared/contracts";
+import type { Timing } from "@pi-agent/contracts";
 
 const DAY_MS = 86_400_000;
 const SEARCH_DAYS = 14;

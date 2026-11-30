@@ -81,7 +81,7 @@
 			}
 		},
 		{
-			"includes": ["src/**", "shared/**", "web/**"],
+			"includes": ["src/**", "packages/**", "web/**"],
 			"linter": {
 				"rules": {
 					"correctness": {
@@ -153,11 +153,11 @@
 			}
 		},
 		{
-			"includes": ["src/**", "shared/**", "web/src/**", "!**/*.test.ts"],
+			"includes": ["src/**", "packages/*/src/**", "web/src/**", "!**/*.test.ts"],
 			"plugins": ["./scripts/biome/no-type-casts.grit"]
 		},
 		{
-			"includes": ["src/**", "shared/**", "web/src/**", "test/**", "scripts/**"],
+			"includes": ["src/**", "packages/*/src/**", "web/src/**", "test/**", "scripts/**"],
 			"plugins": ["./scripts/biome/no-plan-step-names.grit"]
 		},
 		{
@@ -165,8 +165,8 @@
 			"plugins": ["./scripts/biome/src-imports.grit"]
 		},
 		{
-			"includes": ["shared/**"],
-			"plugins": ["./scripts/biome/shared.grit"]
+			"includes": ["packages/contracts/src/**"],
+			"plugins": ["./scripts/biome/contracts.grit"]
 		},
 		{
 			"includes": ["src/**", "!**/*.test.ts"],

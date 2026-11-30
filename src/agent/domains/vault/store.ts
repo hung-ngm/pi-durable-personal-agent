@@ -1,5 +1,5 @@
+import type { VaultItem, VaultKind, VaultPayload } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
-import type { VaultItem, VaultKind, VaultPayload } from "#shared/contracts";
 import { type Bound, open, seal } from "./crypto";
 import type { MaskEntry } from "./mask";
 import { canonicalOrigin, hintOf, parsePayload, secretValues } from "./parse";

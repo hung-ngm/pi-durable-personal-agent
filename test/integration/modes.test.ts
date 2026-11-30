@@ -1,8 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import type { Memory } from "@pi-agent/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Memory } from "../../shared/contracts";
 import { openDb } from "../../src/agent/core/db";
 import { lastModelView, script } from "../support/agent";
 import { ORIGIN, post, type Session, signIn } from "../support/auth";

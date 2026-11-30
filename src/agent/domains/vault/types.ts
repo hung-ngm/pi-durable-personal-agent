@@ -1,4 +1,4 @@
-import type { VaultItem, VaultPayload } from "#shared/contracts";
+import type { VaultItem, VaultPayload } from "@pi-agent/contracts";
 import type { AddVaultItem } from "./parse";
 
 export type { AddVaultItem };

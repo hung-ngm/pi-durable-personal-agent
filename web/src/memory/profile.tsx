@@ -1,9 +1,9 @@
+import type { ProfileFact } from "@pi-agent/contracts";
 import { Button } from "@web/components/ui/button";
 import { Field, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/item";
 import { useId, useState } from "react";
-import type { ProfileFact } from "#shared/contracts";
 import { addFact, forgetFact, type OnReply, replaceFact } from "../lib/api";
 import { useBusy } from "../lib/busy";
 import { EmptyList } from "../shell/page";

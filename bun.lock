@@ -12,6 +12,7 @@
         "@earendil-works/pi-durable": "1.6.0",
         "@earendil-works/pi-schema": "1.6.0",
         "@onkernel/sdk": "0.154.0",
+        "@pi-agent/contracts": "workspace:*",
         "@shadcn/react": "0.3.1",
         "better-auth": "1.7.28",
         "class-variance-authority": "0.7.1",
@@ -40,6 +41,14 @@
         "vite": "8.1.7",
         "vitest": "4.1.12",
         "wrangler": "4.168.0",
+      },
+    },
+    "packages/contracts": {
+      "name": "@pi-agent/contracts",
+      "version": "0.0.0",
+      "dependencies": {
+        "@earendil-works/chord": "1.6.0",
+        "@earendil-works/pi-durable": "1.6.0",
       },
     },
   },
@@ -377,6 +386,8 @@
     "@onkernel/sdk": ["@onkernel/sdk@0.154.0", "", { "peerDependencies": { "@aws-sdk/client-sts": ">=3.935.0" }, "optionalPeers": ["@aws-sdk/client-sts"] }, "sha512-Du1s1JWby2kn3LlB+ff37wbziBGOYg4anQKYYIjfaukjZyE4+mOyg2lr/FMZwVXkMEVNIMjwQ5PEydaXgVWqLQ=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.139.0", "", {}, "sha512-r9gHphtCs+1M7J0pw6Sn/hh/Wpa/iQrOOkrNAlVLF/gHq+/CJmHIWKKUUhdWjcD6CIa8idarspCsASiXCXvFUw=="],
+
+    "@pi-agent/contracts": ["@pi-agent/contracts@workspace:packages/contracts"],
 
     "@poppinss/colors": ["@poppinss/colors@4.1.6", "", { "dependencies": { "kleur": "^4.1.5" } }, "sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg=="],
 

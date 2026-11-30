@@ -1,4 +1,4 @@
-import type { ChannelId } from "#shared/contracts";
+import type { ChannelId } from "@pi-agent/contracts";
 
 export type ChannelLimits = {
 	perChatPerSecond: number;

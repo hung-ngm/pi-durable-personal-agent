@@ -100,12 +100,15 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 	},
 	{ file: "src/c.ts", text: 'import "@web/lib/me";', message: /src\/ may not import web\// },
 	{ file: "src/agent/c.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },
-	{ file: "shared/a.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },
-	{ file: "shared/b.ts", text: 'import { a } from "#agent/core/db";', message: /shared\/ may not import/ },
 	{
-		file: "shared/contracts/a.ts",
-		text: 'import type { a } from "cloudflare:workers";',
-		message: /shared\/ may not import/,
+		file: "packages/contracts/src/a.ts",
+		text: 'const load = () => import("./x");',
+		message: /dynamic import/,
+	},
+	{
+		file: "packages/contracts/src/b.ts",
+		text: 'import { a } from "../../../src/agent/core/db";',
+		message: /may not leave packages\/contracts/,
 	},
 	{
 		file: "web/src/a.tsx",
@@ -170,7 +173,7 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 	{ file: "src/container/b.ts", text: 'const name = "VAULT_MASTER_KEY";', message: /names a secret binding/ },
 	{
 		file: "src/channels/b.ts",
-		text: 'import type { VaultPayload } from "#shared/contracts";',
+		text: 'import type { VaultPayload } from "@pi-agent/contracts";',
 		message: /hold a vault value/,
 	},
 	{ file: "src/d.ts", text: 'const sql = "create table x (a text)";', message: /Schema DDL/ },
@@ -192,6 +195,7 @@ const MAY_PASS: { file: string; text: string }[] = [
 	{ file: "src/agent/domains/web/q.ts", text: 'import { vault } from "../vault";' },
 	{ file: "src/agent/domains/web/r.ts", text: 'const id = api.memo("id", () => crypto.randomUUID());' },
 	{ file: "src/agent/q.ts", text: "harness.submit({ text, requestId });" },
+	{ file: "packages/contracts/src/c.ts", text: 'import type { Routine } from "./routines";' },
 	{ file: "web/src/chat/b.tsx", text: 'import { a } from "../lib/me";\nconst load = () => import("./x");' },
 ];
 

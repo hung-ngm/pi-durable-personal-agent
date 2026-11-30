@@ -9,8 +9,8 @@ import {
 	type LiveState,
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
+import type { EntryPage, ServerFrame } from "@pi-agent/contracts";
 import { beforeAll } from "vitest";
-import type { EntryPage, ServerFrame } from "../../shared/contracts";
 
 import { ORIGIN, type Session, signIn } from "./auth";
 

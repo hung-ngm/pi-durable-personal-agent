@@ -1,7 +1,7 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { Memory, PersonalInfo } from "@pi-agent/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Memory, PersonalInfo } from "../../shared/contracts";
 import { openDb } from "../../src/agent/core/db";
 import { addFact } from "../../src/agent/domains/memory/profile";
 import {

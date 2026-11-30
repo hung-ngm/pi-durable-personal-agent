@@ -10,8 +10,8 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-schema";
+import type { VaultPayload } from "@pi-agent/contracts";
 import { dnsName, type Parsed } from "#lib/parse";
-import type { VaultPayload } from "#shared/contracts";
 import type { Secrets } from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;

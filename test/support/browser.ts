@@ -1,8 +1,8 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
+import type { BrowserCard, ServerFrame } from "@pi-agent/contracts";
 import { afterEach, beforeEach } from "vitest";
-import type { BrowserCard, ServerFrame } from "../../shared/contracts";
 import { saveImage } from "../../src/agent/domains/browser/images";
 import { listTasks } from "../../src/agent/domains/browser/tasks";
 import type { AddVaultItem } from "../../src/agent/domains/vault/types";

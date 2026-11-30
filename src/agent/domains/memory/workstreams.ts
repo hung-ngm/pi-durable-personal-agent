@@ -1,14 +1,14 @@
 import { arr, compile, int, obj, oneOf, opt, type Schema, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
-import type { Db } from "#agent/core/db";
-import { type Parsed, parser, trimmed } from "#lib/parse";
 import {
 	MAX_WORKSTREAMS,
 	type Source,
 	type WorkstreamContent,
 	type WorkstreamRecord,
 	type WorkstreamStatus,
-} from "#shared/contracts";
+} from "@pi-agent/contracts";
+import type { Db } from "#agent/core/db";
+import { type Parsed, parser, trimmed } from "#lib/parse";
 
 const PAGE_SIZE = 20;
 const INDEX_SIZE = 8;

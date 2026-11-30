@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { Routine } from "@pi-agent/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { Routine } from "../../shared/contracts";
 import { auditRows } from "../../src/agent/core/effects";
 import { type RoutineRun, replyTask } from "../../src/agent/core/reply";
 import { openQuestion } from "../../src/agent/domains/routines/questions";
