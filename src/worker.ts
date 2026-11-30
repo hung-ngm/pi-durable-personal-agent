@@ -3,8 +3,8 @@ import { handle } from "./http/app";
 
 export { DirectoryBackupGateway } from "@cloudflare/sandbox";
 export { UserAgent } from "./agent/user-agent";
-export { SandboxEgress } from "./sandbox/egress-entrypoint";
-export { UserSandbox } from "./sandbox/user-sandbox";
+export { SandboxEgress } from "./container/egress-entrypoint";
+export { UserSandbox } from "./container/user-sandbox";
 
 export default {
 	fetch: (request, env, ctx) => handle(request, env, ctx, (owner) => env.USER_SANDBOX.getByName(owner)),

@@ -5,8 +5,8 @@ import { deniedHosts } from "../src/agent/domains/sandbox/egress";
 import { exposePort, previewDomain, previewHost, previewLink } from "../src/agent/domains/sandbox/ports";
 import { closeSessions, recordSession } from "../src/agent/domains/sandbox/sessions";
 import { sandboxTools } from "../src/agent/domains/sandbox/tools";
+import type { Sandbox, Session as SandboxSession } from "../src/container/protocol";
 import { handle } from "../src/http/app";
-import type { Sandbox, Session as SandboxSession } from "../src/sandbox/protocol";
 import {
 	fakeTelegram,
 	lastToolResults,

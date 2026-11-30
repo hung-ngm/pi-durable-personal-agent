@@ -12,7 +12,7 @@ import {
 	SAVE_AGE_MS,
 	type Saved,
 	saveDue,
-} from "../src/sandbox/workspace";
+} from "../src/container/workspace";
 import {
 	eventually,
 	fakeTelegram,

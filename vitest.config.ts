@@ -30,7 +30,7 @@ function unrecordedSeconds(file: string): number {
 // These tests drive a fake sandbox, so they read a copy of wrangler.jsonc with containers off. With them
 // on, every test file first builds the sandbox image with Docker, about 8s on a CI runner (a2101cf). The
 // copy sits next to wrangler.jsonc so its relative paths resolve the same way. The container tests in
-// test/sandbox/ run against wrangler.jsonc itself, from vitest.sandbox.config.ts.
+// test/container/ run against wrangler.jsonc itself, from vitest.container.config.ts.
 function wranglerWithoutContainers(): string {
 	const source = path.join(import.meta.dirname, "wrangler.jsonc");
 	const { config, error } = ts.parseConfigFileTextToJson(source, readFileSync(source, "utf8"));
@@ -79,7 +79,7 @@ export default defineConfig(async () => ({
 	resolve: { alias: { "@web": path.join(import.meta.dirname, "web/src") } },
 	test: {
 		include: ["test/**/*.test.ts"],
-		exclude: [...configDefaults.exclude, "test/sandbox/**"],
+		exclude: [...configDefaults.exclude, "test/container/**"],
 		setupFiles: ["./test/setup.ts"],
 		sequence: { sequencer: DurationSequencer },
 	},

@@ -1,7 +1,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Saved } from "../../src/sandbox/workspace";
+import type { Saved } from "../../src/container/workspace";
 
 const started: string[] = [];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

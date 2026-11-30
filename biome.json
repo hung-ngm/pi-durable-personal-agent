@@ -73,8 +73,8 @@
 		{
 			"includes": [
 				"src/agent/tool-kit.ts",
-				"src/sandbox/user-sandbox.ts",
-				"src/sandbox/egress-entrypoint.ts"
+				"src/container/user-sandbox.ts",
+				"src/container/egress-entrypoint.ts"
 			],
 			"linter": {
 				"rules": {

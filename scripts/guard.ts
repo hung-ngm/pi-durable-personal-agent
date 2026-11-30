@@ -11,7 +11,7 @@ const HTML_SINKS = new Set([
 	"insertAdjacentHTML",
 	"srcDoc",
 ]);
-const SANDBOX = "src/sandbox/";
+const CONTAINER = "src/container/";
 const MIGRATIONS = ["migrations", "src/agent/migrations"];
 const SECRET_NAME = /^[A-Z0-9_]*(TOKEN|SECRET|KEY)$/;
 
@@ -51,7 +51,7 @@ const LAYERS: Layer[] = [
 		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds. Approval notices alone format the Telegram message.",
 	},
 	{
-		from: SANDBOX,
+		from: CONTAINER,
 		mayNotImport: [
 			"src/agent/",
 			"src/worker",
@@ -60,13 +60,13 @@ const LAYERS: Layer[] = [
 			"src/channels/",
 			"src/integrations/",
 		],
-		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/sandbox/egress-entrypoint.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
+		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/container/egress-entrypoint.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
 	},
 	{
 		from: "src/",
-		except: ["src/worker.ts", SANDBOX],
-		mayNotImport: ["src/sandbox/user-sandbox"],
-		why: "Only the Worker entry exports the UserSandbox class. Everything else reaches it through the types and headers in src/sandbox/protocol.ts.",
+		except: ["src/worker.ts", CONTAINER],
+		mayNotImport: ["src/container/user-sandbox"],
+		why: "Only the Worker entry exports the UserSandbox class. Everything else reaches it through the types and headers in src/container/protocol.ts.",
 		types: true,
 	},
 	{
@@ -173,13 +173,13 @@ const SITES: Site[] = [
 	},
 	{
 		what: "Date.now",
-		only: ["src/agent/user-agent.ts", "src/auth/", SANDBOX],
+		only: ["src/agent/user-agent.ts", "src/auth/", CONTAINER],
 		why: "Rules take `now` as an argument, so a test can set the clock.",
 		matches: (node) => named(node, "Date", "now"),
 	},
 	{
 		what: "an alarm write",
-		only: ["src/agent/user-agent.ts", SANDBOX],
+		only: ["src/agent/user-agent.ts", CONTAINER],
 		why: "Each Durable Object computes its next alarm in one file, so one write cannot undo another.",
 		matches: (node) => mentions(node, ["setAlarm", "deleteAlarm"]),
 	},
@@ -194,7 +194,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "a random value outside api.memo",
-		only: ["src/agent/user-agent.ts", "src/auth/", SANDBOX],
+		only: ["src/agent/user-agent.ts", "src/auth/", CONTAINER],
 		why: "A tool or task phase can rerun. Pass the value through api.memo so the rerun gets the same one.",
 		matches: (node) =>
 			(named(node, "crypto", "randomUUID") || named(node, "Math", "random")) &&
@@ -228,7 +228,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "ctx.container",
-		only: [SANDBOX],
+		only: [CONTAINER],
 		why: "Only UserSandbox drives the container. The agent reaches it through the Sandbox type over RPC.",
 		matches: (node) => readsOffCtx(node, "container"),
 	},
@@ -240,7 +240,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "the USER_AGENT binding",
-		only: ["src/worker.ts", "src/http/", `${SANDBOX}egress-entrypoint.ts`],
+		only: ["src/worker.ts", "src/http/", `${CONTAINER}egress-entrypoint.ts`],
 		why: "The Worker routes each request to the owner's UserAgent. In the sandbox, only SandboxEgress may reach it, to hand over one outbound request.",
 		matches: (node) => reads(node, (name) => name === "USER_AGENT"),
 	},
@@ -435,7 +435,7 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 				`${(node.propertyName ?? node.name).text} holds a vault value, and a channel must never carry one.`,
 			);
 		if (
-			file.startsWith(SANDBOX) &&
+			file.startsWith(CONTAINER) &&
 			(ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
 			SECRET_NAME.test(node.text)
 		)
@@ -580,16 +580,16 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		text: "env.USER_SANDBOX.getByName(id);",
 		message: /USER_SANDBOX/,
 	},
-	{ file: "src/sandbox/t.ts", text: 'const name = "VAULT_MASTER_KEY";', message: /secret binding/ },
+	{ file: "src/container/t.ts", text: 'const name = "VAULT_MASTER_KEY";', message: /secret binding/ },
 	{
-		file: "src/sandbox/user-sandbox.ts",
+		file: "src/container/user-sandbox.ts",
 		text: "this.env.USER_AGENT.getByName(id);",
 		message: /USER_AGENT/,
 	},
 	{
 		file: "src/http/t.ts",
-		text: 'import type { Sandbox } from "../sandbox/user-sandbox";',
-		message: /may not import src\/sandbox\/user-sandbox/,
+		text: 'import type { Sandbox } from "../container/user-sandbox";',
+		message: /may not import src\/container\/user-sandbox/,
 	},
 	{ file: "src/t.ts", text: 'import "@web/lib/me";', message: /may not import web\/src\/lib\/me/ },
 	{ file: "src/t.ts", text: 'const sql = "create table x (a text)";', message: /schema DDL/ },

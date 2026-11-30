@@ -20,7 +20,7 @@ export default defineConfig(async () => ({
 		}),
 	],
 	test: {
-		include: ["test/sandbox/**/*.test.ts"],
+		include: ["test/container/**/*.test.ts"],
 		setupFiles: ["./test/setup.ts"],
 		testTimeout: 300_000,
 		hookTimeout: 900_000,

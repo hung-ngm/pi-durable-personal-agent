@@ -51,7 +51,7 @@ jobs:
 
   # The container tests need Docker, which ubuntu-latest has. The plugin builds the sandbox image before
   # the first test.
-  sandbox:
+  container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -60,10 +60,10 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun run test:sandbox
+      - run: bun run test:container
 
   deploy:
-    needs: [static, test, sandbox]
+    needs: [static, test, container]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:

@@ -27,7 +27,7 @@ You need Bun 1.4.4 and Docker.
 
 4. Open `http://localhost:8787` and sign in. The code is in the subject line of the message that `wrangler dev` prints.
 
-`bun run check` runs the typecheck, the linter, and the tests. `bun run test:sandbox` runs the container tests, which need Docker. After you add a test file, run `bun scripts/test-durations.ts`.
+`bun run check` runs the typecheck, the linter, and the tests. `bun run test:container` runs the container tests, which need Docker. After you add a test file, run `bun scripts/test-durations.ts`.
 
 ## Deploy
 

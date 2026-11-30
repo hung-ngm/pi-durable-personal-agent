@@ -1,13 +1,13 @@
 import { arr, bool, int, obj, opt, str } from "@earendil-works/pi-schema";
-import { errorText } from "../../../lib/parse";
 import {
 	type ExecInput,
 	type ExecResult,
 	PREVIEW_PROBLEM,
 	type Sandbox,
 	type Session,
-} from "../../../sandbox/protocol";
-import type { SaveProblem } from "../../../sandbox/workspace";
+} from "../../../container/protocol";
+import type { SaveProblem } from "../../../container/workspace";
+import { errorText } from "../../../lib/parse";
 import { type AgentDeps, appTool, logTiming, text, untrusted } from "../../tool-kit";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";
 import { exposePort, previewLink, previewRequest } from "./ports";

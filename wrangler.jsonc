@@ -38,7 +38,7 @@
 			"class_name": "UserSandbox",
 			"name": "pi-durable-personal-agent-user-sandbox",
 			"scheduling_policy": "durable_object",
-			"images": { "sandbox": { "dockerfile": "./src/sandbox/Dockerfile" } }
+			"images": { "sandbox": { "dockerfile": "./src/container/Dockerfile" } }
 		}
 	],
 	"d1_databases": [

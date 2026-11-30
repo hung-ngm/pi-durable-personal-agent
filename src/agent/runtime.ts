@@ -13,11 +13,11 @@ import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/stora
 import type { ChannelId } from "../../shared/contracts";
 import { linkedChatId } from "../auth/telegram-link";
 import { telegramClient } from "../channels/telegram";
+import type { Sandbox } from "../container/protocol";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
-import type { Sandbox } from "../sandbox/protocol";
 import { effects, settleInterruptedEffects } from "./audit";
 import type { Db } from "./db";
 import { sendToOwner } from "./delivery";
