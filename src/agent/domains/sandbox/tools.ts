@@ -1,4 +1,5 @@
 import { arr, bool, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { previewLink, previewRequest } from "../../../container/preview";
 import {
 	type ExecInput,
 	type ExecResult,
@@ -10,7 +11,7 @@ import type { SaveProblem } from "../../../container/workspace";
 import { errorText } from "../../../lib/parse";
 import { type AgentDeps, appTool, logTiming, text, untrusted } from "../../tool-kit";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";
-import { exposePort, previewLink, previewRequest } from "./ports";
+import { exposePort } from "./ports";
 import { closeSessions, recordSession } from "./sessions";
 
 const DEFAULT_SECONDS = 60;

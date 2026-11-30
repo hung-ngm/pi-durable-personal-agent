@@ -13,6 +13,7 @@ import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/stora
 import type { ChannelId } from "../../shared/contracts";
 import { linkedChatId } from "../auth/telegram-link";
 import { telegramClient } from "../channels/telegram";
+import { previewDomain } from "../container/preview";
 import type { Sandbox } from "../container/protocol";
 import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
@@ -26,7 +27,6 @@ import { findImages } from "./domains/browser/images";
 import { recordOutcome } from "./domains/routines/routines";
 import type { RoutineStartDeps } from "./domains/routines/start";
 import { type DeniedHosts, deniedHosts } from "./domains/sandbox/egress";
-import { previewDomain } from "./domains/sandbox/ports";
 import type { FollowUp, SetupFollowUpDeps } from "./domains/vault/setups";
 import { Vault } from "./domains/vault/vault";
 import { type Mode, setMode } from "./modes";
