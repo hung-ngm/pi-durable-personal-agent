@@ -29,10 +29,10 @@ import {
 	type SaveWorkstreamResult,
 	saveWorkstream,
 } from "./domains/memory/workstreams";
-import { Answer } from "./domains/owner/tools";
 import { questionAnsweredBy } from "./domains/routines/questions";
 import { failStaleRuns, listRoutines, nextDueAt } from "./domains/routines/routines";
 import { startDueRuns } from "./domains/routines/start";
+import { Answer } from "./domains/routines/tools";
 import { egress } from "./domains/sandbox/egress";
 import { type PreviewTarget, previewTarget } from "./domains/sandbox/ports";
 import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault/setups";
