@@ -1,5 +1,19 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import { compile, obj, opt, str, unknown } from "@earendil-works/pi-schema";
+import {
+	arr,
+	bool,
+	compile,
+	int,
+	lit,
+	nullable,
+	obj,
+	oneOf,
+	opt,
+	str,
+	union,
+	unknown,
+	type Validator,
+} from "@earendil-works/pi-schema";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
 import { toBase64 } from "../lib/encoding";
@@ -21,17 +35,65 @@ export type KernelBrowser = { sessionId: string; profileWriter: boolean; deleted
 
 export type Executed = { success: true; value: unknown; url?: string } | { success: false; error: string };
 
-const SCRIPTS = {
-	snapshot: SNAPSHOT_SCRIPT,
-	act: ACT_SCRIPT,
-	probe: PROBE_SCRIPT,
-	fill: FILL_SCRIPT,
-	image: IMAGE_SCRIPT,
-	maskAdd: MASK_ADD_SCRIPT,
-	maskRemove: MASK_REMOVE_SCRIPT,
-} as const;
+export type Scripted<T> =
+	| { success: true; value: T; url?: string }
+	| { success: false; error: string }
+	| { success: "unexpected"; url?: string };
 
-export type ScriptName = keyof typeof SCRIPTS;
+const PAGE = obj({ title: str(), snapshot: str() });
+
+const SCRIPT_TABLE = {
+	snapshot: { body: SNAPSHOT_SCRIPT, result: compile(PAGE) },
+	act: {
+		body: ACT_SCRIPT,
+		result: compile(
+			obj({
+				outcome: oneOf(["done", "stale", "failed"]),
+				error: nullable(str()),
+				successor: union([PAGE, obj({ error: str() })]),
+			}),
+		),
+	},
+	probe: {
+		body: PROBE_SCRIPT,
+		result: compile(
+			union([
+				obj({ status: lit("no_focus") }),
+				obj({
+					status: oneOf(["ok", "no_fields"]),
+					origin: str(),
+					frame: obj({ index: int(), url: str() }),
+					roles: arr(str()),
+				}),
+			]),
+		),
+	},
+	fill: {
+		body: FILL_SCRIPT,
+		result: compile(
+			obj({ filledClaims: arr(str()), success: bool(), reason: opt(oneOf(["origin", "frame"])) }),
+		),
+	},
+	image: {
+		body: IMAGE_SCRIPT,
+		result: compile(
+			union([
+				obj({ found: lit(false) }),
+				obj({ found: lit(true), image: lit(false) }),
+				obj({ found: lit(true), status: int(), mediaType: str(), data: str() }),
+			]),
+		),
+	},
+	maskAdd: { body: MASK_ADD_SCRIPT, result: compile(unknown()) },
+	maskRemove: { body: MASK_REMOVE_SCRIPT, result: compile(unknown()) },
+};
+
+export type ScriptName = keyof typeof SCRIPT_TABLE;
+
+export type ScriptValue<N extends ScriptName> =
+	(typeof SCRIPT_TABLE)[N]["result"] extends Validator<infer T> ? T : never;
+
+const SCRIPTS: { [N in ScriptName]: { body: string; result: Validator<ScriptValue<N>> } } = SCRIPT_TABLE;
 
 export type ComputerAction = ComputerBatchParams.Action;
 
@@ -57,12 +119,12 @@ export type Browsers = {
 	): Promise<KernelResult<KernelBrowser>>;
 	delete(sessionId: string): Promise<KernelResult<null>>;
 	execute(sessionId: string, code: string, timeoutSeconds: number): Promise<KernelResult<Executed>>;
-	script(
+	script<N extends ScriptName>(
 		sessionId: string,
-		name: ScriptName,
+		name: N,
 		input: JsonValue,
 		timeoutSeconds: number,
-	): Promise<KernelResult<Executed>>;
+	): Promise<KernelResult<Scripted<ScriptValue<N>>>>;
 	computer(sessionId: string, actions: ComputerAction[]): Promise<KernelResult<null>>;
 	screenshot(sessionId: string, region?: Region): Promise<KernelResult<Screenshot>>;
 	readClipboard(sessionId: string): Promise<KernelResult<string>>;
@@ -211,8 +273,22 @@ export function kernelClient(env: Pick<Env, "KERNEL_API_KEY">, timed: (call: Ker
 			return !deleted.ok && deleted.error !== "not_found" ? deleted : { ok: true, value: null };
 		},
 		execute,
-		script: (sessionId, name, input, timeoutSeconds) =>
-			execute(sessionId, `const input = ${JSON.stringify(input)};\n${SCRIPTS[name]}`, timeoutSeconds),
+		script: async (sessionId, name, input, timeoutSeconds) => {
+			const { body, result } = SCRIPTS[name];
+			const executed = await execute(
+				sessionId,
+				`const input = ${JSON.stringify(input)};\n${body}`,
+				timeoutSeconds,
+			);
+			if (!executed.ok) return executed;
+			if (!executed.value.success) return { ok: true, value: executed.value };
+			const { value, url } = executed.value;
+			const at = url === undefined ? {} : { url };
+			return {
+				ok: true,
+				value: result.check(value) ? { success: true, value, ...at } : { success: "unexpected", ...at },
+			};
+		},
 		computer: (sessionId, actions) =>
 			attempt(async () => {
 				await kernel.browsers.computer.batch(sessionId, { actions }, { maxRetries: 0 });

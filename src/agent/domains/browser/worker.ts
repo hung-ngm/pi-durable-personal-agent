@@ -1,20 +1,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
-import {
-	arr,
-	bool,
-	compile,
-	int,
-	lit,
-	nullable,
-	obj,
-	oneOf,
-	opt,
-	str,
-	union,
-	type Validator,
-} from "@earendil-works/pi-schema";
-import type { KernelResult, Region, Screenshot } from "../../../integrations/kernel";
+import { str } from "@earendil-works/pi-schema";
+import type { KernelResult, Region, Screenshot, ScriptName, ScriptValue } from "../../../integrations/kernel";
 import { type AgentDeps, text, untrusted } from "../../tool-kit";
 import { type BrowserSession, closeSession, ownedSession } from "./sessions";
 import { addDomain, type BrowserTask, taskForConversation } from "./tasks";
@@ -75,53 +62,13 @@ export const staleRef = (ref?: string) =>
 export const refProblem = (ref: string | undefined) =>
 	ref !== undefined && !REF_PATTERN.test(ref) ? staleRef(ref) : undefined;
 
-const PAGE = obj({ title: str(), snapshot: str() });
-
-const SCRIPT_RESULTS = {
-	snapshot: compile(PAGE),
-	act: compile(
-		obj({
-			outcome: oneOf(["done", "stale", "failed"]),
-			error: nullable(str()),
-			successor: union([PAGE, obj({ error: str() })]),
-		}),
-	),
-	probe: compile(
-		union([
-			obj({ status: lit("no_focus") }),
-			obj({
-				status: oneOf(["ok", "no_fields"]),
-				origin: str(),
-				frame: obj({ index: int(), url: str() }),
-				roles: arr(str()),
-			}),
-		]),
-	),
-	fill: compile(obj({ filledClaims: arr(str()), success: bool(), reason: opt(oneOf(["origin", "frame"])) })),
-	image: compile(
-		union([
-			obj({ found: lit(false) }),
-			obj({ found: lit(true), image: lit(false) }),
-			obj({ found: lit(true), status: int(), mediaType: str(), data: str() }),
-		]),
-	),
-};
-
-type Scripts = typeof SCRIPT_RESULTS;
-
-type Scripted = keyof Scripts;
-
-export type ScriptValue<N extends Scripted> = Scripts[N] extends Validator<infer T> ? T : never;
-
-const VALIDATORS: { [N in Scripted]: Validator<ScriptValue<N>> } = SCRIPT_RESULTS;
-
 export type ScriptRun<T> =
 	| { kind: "kernel"; failure: KernelFailure }
 	| { kind: "failed"; error: string }
 	| { kind: "unexpected" }
 	| { kind: "ok"; url: string | undefined; origin: string; value: T };
 
-export async function runScript<N extends Scripted>(
+export async function runScript<N extends ScriptName>(
 	deps: BrowserDeps,
 	owned: Owned,
 	name: N,
@@ -130,11 +77,11 @@ export async function runScript<N extends Scripted>(
 ): Promise<ScriptRun<ScriptValue<N>>> {
 	const executed = await deps.browsers.script(owned.session.id, name, input, timeoutSeconds);
 	if (!executed.ok) return { kind: "kernel", failure: await closedIfGone(deps, owned.session.id, executed) };
-	if (!executed.value.success) return { kind: "failed", error: executed.value.error };
-	const { url, value } = executed.value;
-	await addDomain(deps.db, owned.task.id, url);
-	if (!VALIDATORS[name].check(value)) return { kind: "unexpected" };
-	return { kind: "ok", url, origin: origin(url), value };
+	const ran = executed.value;
+	if (ran.success === false) return { kind: "failed", error: ran.error };
+	await addDomain(deps.db, owned.task.id, ran.url);
+	if (ran.success === "unexpected") return { kind: "unexpected" };
+	return { kind: "ok", url: ran.url, origin: origin(ran.url), value: ran.value };
 }
 
 export const UNEXPECTED = text("Kernel returned an unexpected result. Call browser_snapshot again.", true);
@@ -159,7 +106,8 @@ export async function captureScreenshot(
 ): Promise<KernelResult<Screenshot>> {
 	const added = await deps.browsers.script(id, "maskAdd", {}, MASK_TIMEOUT_SECONDS);
 	if (!added.ok) return added;
-	if (!added.value.success) return { ok: false, error: "failed", detail: "the screenshot mask failed" };
+	if (added.value.success !== true)
+		return { ok: false, error: "failed", detail: "the screenshot mask failed" };
 	try {
 		return await deps.browsers.screenshot(id, region);
 	} finally {

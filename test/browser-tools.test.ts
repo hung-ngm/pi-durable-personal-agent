@@ -81,6 +81,18 @@ describe("browser ref tools and computer actions", () => {
 		expect(audited).toEqual([{ action: "browser_act", status: "succeeded" }]);
 	});
 
+	it("reports a script result of the wrong shape as unexpected and still records the page's domain", async () => {
+		kernel.onExecute(() => ({ value: { title: 42 }, url: "https://news.example.org/" }));
+		await runWorker([{ tool: "browser_snapshot", args: { session_id: "kb1" } }], "Odd page.");
+
+		const [snapshot] = await toolMessages("browser_snapshot");
+		expect(snapshot?.isError).toBe(true);
+		expect(await toolResults("browser_snapshot")).toEqual([
+			"Kernel returned an unexpected result. Call browser_snapshot again.",
+		]);
+		expect((await tasks())[0]?.domains).toContain("news.example.org");
+	});
+
 	it("tells the worker to snapshot again for a stale or unknown ref, and reports a failed action as uncertain", async () => {
 		const outcomes = [
 			{ outcome: "stale", error: null, successor: { error: "stale ref" } },
