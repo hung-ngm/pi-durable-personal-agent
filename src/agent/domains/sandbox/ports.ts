@@ -1,4 +1,4 @@
-import { PORT_HEADER, SESSION_HEADER, type Session } from "../../../sandbox/user-sandbox";
+import { PORT_HEADER, SESSION_HEADER, type Session } from "../../../sandbox/protocol";
 import type { Db } from "../../db";
 
 export const LINK_MS = 24 * 60 * 60 * 1000;

@@ -1,4 +1,4 @@
-import type { Session } from "../../../sandbox/user-sandbox";
+import type { Session } from "../../../sandbox/protocol";
 import type { Db } from "../../db";
 
 export async function recordSession(db: Db, session: Session, now: number): Promise<void> {

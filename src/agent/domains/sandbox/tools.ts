@@ -6,7 +6,7 @@ import {
 	PREVIEW_PROBLEM,
 	type Sandbox,
 	type Session,
-} from "../../../sandbox/user-sandbox";
+} from "../../../sandbox/protocol";
 import type { SaveProblem } from "../../../sandbox/workspace";
 import { type AgentDeps, appTool, logTiming, text, untrusted } from "../../tool-kit";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";

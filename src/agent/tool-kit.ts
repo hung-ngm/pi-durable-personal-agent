@@ -12,7 +12,7 @@ import {
 import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
-import type { Sandbox } from "../sandbox/user-sandbox";
+import type { Sandbox } from "../sandbox/protocol";
 import type { Db } from "./db";
 import type { Approval } from "./domains/approvals/approvals";
 import type { Risk, ToolRisk } from "./domains/approvals/policy";

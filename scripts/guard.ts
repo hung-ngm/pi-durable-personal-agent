@@ -59,7 +59,14 @@ const LAYERS: Layer[] = [
 			"src/channels/",
 			"src/integrations/",
 		],
-		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/sandbox/egress.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
+		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/sandbox/egress-entrypoint.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
+	},
+	{
+		from: "src/",
+		except: ["src/worker.ts", SANDBOX],
+		mayNotImport: ["src/sandbox/user-sandbox"],
+		why: "Only the Worker entry exports the UserSandbox class. Everything else reaches it through the types and headers in src/sandbox/protocol.ts.",
+		types: true,
 	},
 	{
 		from: "src/",
@@ -232,7 +239,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "the USER_AGENT binding",
-		only: ["src/worker.ts", "src/http/", `${SANDBOX}egress.ts`],
+		only: ["src/worker.ts", "src/http/", `${SANDBOX}egress-entrypoint.ts`],
 		why: "The Worker routes each request to the owner's UserAgent. In the sandbox, only SandboxEgress may reach it, to hand over one outbound request.",
 		matches: (node) => reads(node, (name) => name === "USER_AGENT"),
 	},
@@ -577,6 +584,11 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		file: "src/sandbox/user-sandbox.ts",
 		text: "this.env.USER_AGENT.getByName(id);",
 		message: /USER_AGENT/,
+	},
+	{
+		file: "src/http/t.ts",
+		text: 'import type { Sandbox } from "../sandbox/user-sandbox";',
+		message: /may not import src\/sandbox\/user-sandbox/,
 	},
 	{ file: "src/t.ts", text: 'import "@web/lib/me";', message: /may not import web\/src\/lib\/me/ },
 	{ file: "src/t.ts", text: 'const sql = "create table x (a text)";', message: /schema DDL/ },

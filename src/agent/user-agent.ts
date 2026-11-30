@@ -12,9 +12,9 @@ import {
 	type VaultSetup,
 } from "../../shared/contracts";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/web-socket";
-import { sendOutbound } from "../integrations/egress";
+import { sendOutbound } from "../integrations/outbound";
 import { sha256Hex } from "../lib/encoding";
-import type { Sandbox } from "../sandbox/user-sandbox";
+import type { Sandbox } from "../sandbox/protocol";
 import { type Db, openDb } from "./db";
 import { Decision } from "./domains/approvals/gate";
 import { decide } from "./domains/approvals/notices";

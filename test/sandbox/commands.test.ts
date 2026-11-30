@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Session } from "../../src/sandbox/user-sandbox";
+import type { Session } from "../../src/sandbox/protocol";
 import { TEST_BINDINGS } from "../bindings";
 import { eventually } from "../helpers";
 

@@ -6,7 +6,7 @@ import { exposePort, previewDomain, previewHost, previewLink } from "../src/agen
 import { closeSessions, recordSession } from "../src/agent/domains/sandbox/sessions";
 import { sandboxTools } from "../src/agent/domains/sandbox/tools";
 import { handle } from "../src/http/app";
-import type { Sandbox, Session as SandboxSession } from "../src/sandbox/user-sandbox";
+import type { Sandbox, Session as SandboxSession } from "../src/sandbox/protocol";
 import {
 	fakeTelegram,
 	lastToolResults,

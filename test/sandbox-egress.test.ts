@@ -5,7 +5,7 @@ import { openDb } from "../src/agent/db";
 import { DENIED_HEADER, MAX_SECRET_RESPONSE_BYTES, planEgress } from "../src/agent/domains/sandbox/egress";
 import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
 import type { AddVaultItem } from "../src/agent/domains/vault/types";
-import { SandboxEgress } from "../src/sandbox/egress";
+import { SandboxEgress } from "../src/sandbox/egress-entrypoint";
 import { fakeHost, storedText } from "./helpers";
 import type { UserAgent } from "./worker";
 

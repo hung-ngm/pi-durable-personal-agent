@@ -1,7 +1,7 @@
 import { previewRequest } from "../agent/domains/sandbox/ports";
 import { logTiming } from "../agent/tool-kit";
 import { ownerId } from "../auth/auth";
-import type { Sandbox } from "../sandbox/user-sandbox";
+import type { Sandbox } from "../sandbox/protocol";
 
 export type SandboxOf = (ownerId: string) => Pick<Sandbox, "fetch">;
 

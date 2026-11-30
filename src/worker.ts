@@ -3,7 +3,7 @@ import { handle } from "./http/app";
 
 export { DirectoryBackupGateway } from "@cloudflare/sandbox";
 export { UserAgent } from "./agent/user-agent";
-export { SandboxEgress } from "./sandbox/egress";
+export { SandboxEgress } from "./sandbox/egress-entrypoint";
 export { UserSandbox } from "./sandbox/user-sandbox";
 
 export default {

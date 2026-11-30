@@ -24,7 +24,7 @@ import { exaClient } from "../integrations/exa";
 import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
-import type { Sandbox } from "../sandbox/user-sandbox";
+import type { Sandbox } from "../sandbox/protocol";
 import { effects, settleInterruptedEffects } from "./audit";
 import type { Db } from "./db";
 import { sendToOwner } from "./delivery";

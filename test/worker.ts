@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelAccess } from "../src/agent/runtime";
 import { UserAgent as ProductionUserAgent } from "../src/agent/user-agent";
-import { PREVIEW_PROBLEM, type Sandbox, type Session, type Stopped } from "../src/sandbox/user-sandbox";
+import { PREVIEW_PROBLEM, type Sandbox, type Session, type Stopped } from "../src/sandbox/protocol";
 import type { SaveProblem } from "../src/sandbox/workspace";
 
 export { DirectoryBackupGateway, default, SandboxEgress, UserSandbox } from "../src/worker";
