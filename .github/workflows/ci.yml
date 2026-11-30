@@ -35,12 +35,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Every test file boots its own workerd, so no shard finishes before its heaviest file. With no
-    # file over about 17s, eight shards balanced by test/durations.json run vitest in about 30s and
-    # each job in about 45s, under GitHub's billed minute. Four shards took 45 to 55s of vitest.
+    # Each integration test file boots its own workerd; the unit project runs in Node in about a second.
     strategy:
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
