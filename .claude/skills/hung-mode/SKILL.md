@@ -39,13 +39,13 @@ A change to `src/agent/domains/routines/routines.ts`, `src/agent/scheduler.ts`, 
 
 ## The checks are the rules
 
-`bun run check` runs the typecheck, Biome with the GritQL plugins in `scripts/biome/`, the migration check, the build and the tests. A git hook refuses a commit on a tree that has not passed it.
+`bun run check` runs the typecheck, Biome with the GritQL plugins in `scripts/biome/`, the migration check, the build and the tests. A Stop hook runs `bun run check:static` when a turn ends with code changes and sends any failure back. CI runs the full check before it deploys.
 
 - `src/agent/AGENTS.md` and the `AGENTS.md` files in `domains/vault/` and `domains/sandbox/` hold the constraints a lint cannot carry. Read the one beside the code you change, and update it when a constraint changes.
-- When a check fails, fix the code. Do not add a `biome-ignore` or skip the hook.
+- When a check fails, fix the code. Do not add a `biome-ignore`.
 - When a check is wrong, change the check in its own commit and say why in the message.
 - When you correct the same mistake a second time, add a rule and show it failing on the mistake. A lint rule goes in `biome.json` or a GritQL plugin in `scripts/biome/`, with a fixture in `scripts/biome/rules.test.ts` that it catches.
-- The hook hashes the whole working tree, Markdown aside. Any write after the check, such as `covered.json` from `sync.ts --update`, needs a fresh `bun run check`. A commit that stages only `*.md` files passes without one. With a routine change, the order is `check --mutants`, then `sync.ts --update`, then `bun run check`, then commit.
+- With a routine change, run the `verify-routine-lifecycle` skill's `check --mutants` and `sync.ts --update` before `bun run check` and the commit.
 
 ## Editing and tests
 

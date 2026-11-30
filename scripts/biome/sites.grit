@@ -1,8 +1,6 @@
 language js
 
-// Each branch bans one construct outside the files its $filename check allows. The first branch that
-// matches a node reports it. Applied to src/** minus tests in biome.json; scripts/biome/rules.test.ts
-// holds a fixture for every branch.
+// Only the first branch that matches a node reports it, so a node that breaks two rules shows one.
 
 pattern member_read() {
 	or {

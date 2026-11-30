@@ -23,10 +23,9 @@
 		"lint": "biome check . --error-on-warnings",
 		"test": "vitest run",
 		"test:container": "vitest run --config vitest.container.config.ts",
-		"check": "bun run check:static && bun run test && bun scripts/checked-tree.ts record",
+		"check": "bun run check:static && bun run test",
 		"check:static": "bun run typecheck && bun run lint && bun run migrations && bun test ./.claude/hooks && bun run build",
-		"migrations": "bun scripts/check-migrations.ts",
-		"prepare": "git config core.hooksPath .githooks || true"
+		"migrations": "bun scripts/check-migrations.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
