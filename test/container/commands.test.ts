@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Session } from "../../src/container/protocol";
 import { TEST_BINDINGS } from "../bindings";
-import { eventually } from "../helpers";
+import { eventually } from "../support/wait";
 
 const started: string[] = [];
 

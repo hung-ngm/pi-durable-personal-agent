@@ -1,10 +1,12 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
-import { UNTRUSTED_RULE } from "../src/agent/core/untrusted";
-import { runBrowserTools } from "../src/agent/domains/browser/delegate";
-import { OPERATOR_PROMPT } from "../src/agent/domains/browser/prompts";
-import { kernelClient } from "../src/integrations/kernel";
+import { UNTRUSTED_RULE } from "../../src/agent/core/untrusted";
+import { runBrowserTools } from "../../src/agent/domains/browser/delegate";
+import { OPERATOR_PROMPT } from "../../src/agent/domains/browser/prompts";
+import { kernelClient } from "../../src/integrations/kernel";
+import { modelRequests, modelView, script, withDb } from "../support/agent";
+import { ORIGIN, post } from "../support/auth";
 import {
 	ASSIGNMENT,
 	approvalCard,
@@ -23,19 +25,10 @@ import {
 	tasks,
 	telegram,
 	toolResults,
-} from "./browser-fixture";
-import {
-	fakeHost,
-	modelRequests,
-	modelView,
-	ORIGIN,
-	post,
-	script,
-	tap,
-	until,
-	webhook,
-	withDb,
-} from "./helpers";
+} from "../support/browser";
+import { fakeHost } from "../support/hosts";
+import { tap, webhook } from "../support/telegram";
+import { until } from "../support/wait";
 
 describe("browser worker", () => {
 	it("gives the coordinator only run_browser and the worker only browser tools, and returns the worker's result", async () => {

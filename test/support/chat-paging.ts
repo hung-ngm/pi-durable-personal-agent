@@ -10,9 +10,9 @@ import {
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
 import { beforeAll } from "vitest";
-import type { EntryPage, ServerFrame } from "../shared/contracts";
+import type { EntryPage, ServerFrame } from "../../shared/contracts";
 
-import { ORIGIN, type Session, signIn } from "./helpers";
+import { ORIGIN, type Session, signIn } from "./auth";
 
 export let session: Session;
 beforeAll(async () => {

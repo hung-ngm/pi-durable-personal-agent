@@ -2,29 +2,17 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../src/agent/core/effects";
-import { UNTRUSTED_LIMIT } from "../src/agent/core/untrusted";
-import type { Approval } from "../src/agent/domains/approvals/approvals";
-import { GOOGLE_SCOPES } from "../src/auth/options";
-import { googleClient } from "../src/integrations/google";
-import {
-	type FakeCall,
-	fakeHost,
-	fakeTelegram,
-	lastToolResults,
-	linkTelegram,
-	ORIGIN,
-	type Session,
-	script,
-	signIn,
-	tap,
-	telegramTurn,
-	until,
-	update,
-	webhook,
-	withDb,
-} from "./helpers";
-import type { ScriptStep, UserAgent } from "./worker";
+import { auditRows } from "../../src/agent/core/effects";
+import { UNTRUSTED_LIMIT } from "../../src/agent/core/untrusted";
+import type { Approval } from "../../src/agent/domains/approvals/approvals";
+import { GOOGLE_SCOPES } from "../../src/auth/options";
+import { googleClient } from "../../src/integrations/google";
+import { lastToolResults, script, withDb } from "../support/agent";
+import { ORIGIN, type Session, signIn } from "../support/auth";
+import { type FakeCall, fakeHost } from "../support/hosts";
+import { fakeTelegram, linkTelegram, tap, telegramTurn, update, webhook } from "../support/telegram";
+import { until } from "../support/wait";
+import type { ScriptStep, UserAgent } from "../worker";
 
 const GOOGLE_HOSTS = [
 	"oauth2.googleapis.com",

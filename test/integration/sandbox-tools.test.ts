@@ -1,8 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../src/agent/core/effects";
-import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
+import { auditRows } from "../../src/agent/core/effects";
+import { allowHosts, type Host, parseHost } from "../../src/agent/domains/sandbox/hosts";
 import {
 	afterFailure,
 	afterSave,
@@ -12,23 +12,12 @@ import {
 	SAVE_AGE_MS,
 	type Saved,
 	saveDue,
-} from "../src/container/workspace";
-import {
-	eventually,
-	fakeTelegram,
-	lastToolResults,
-	linkTelegram,
-	type Session,
-	script,
-	signIn,
-	tap,
-	telegramTurn,
-	until,
-	update,
-	webhook,
-	withDb,
-} from "./helpers";
-import type { SandboxStep, ScriptStep, UserAgent } from "./worker";
+} from "../../src/container/workspace";
+import { lastToolResults, script, withDb } from "../support/agent";
+import { type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, tap, telegramTurn, update, webhook } from "../support/telegram";
+import { eventually, until } from "../support/wait";
+import type { SandboxStep, ScriptStep, UserAgent } from "../worker";
 
 const OWNER_TG = 7272;
 const CUT_OFF = "sandbox_exec was cut off";

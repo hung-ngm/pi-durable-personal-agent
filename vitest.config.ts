@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import ts from "typescript";
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { TEST_BINDINGS } from "./test/bindings.ts";
 import durations from "./test/durations.json" with { type: "json" };
@@ -43,8 +43,7 @@ function wranglerWithoutContainers(): string {
 // Each shard packs the same sorted list the same way, so together the shards run each file once.
 class DurationSequencer extends BaseSequencer {
 	#path = (spec: TestSpecification) => path.relative(this.ctx.config.root, spec.moduleId);
-	#seconds = (spec: TestSpecification) =>
-		spec.project.name === "unit" ? 0 : (SECONDS[this.#path(spec)] ?? unrecordedSeconds(this.#path(spec)));
+	#seconds = (spec: TestSpecification) => SECONDS[this.#path(spec)] ?? unrecordedSeconds(this.#path(spec));
 	#heaviestFirst = (files: TestSpecification[]) =>
 		[...files].sort((a, b) => this.#seconds(b) - this.#seconds(a) || byPath(this.#path(a), this.#path(b)));
 
@@ -96,8 +95,7 @@ export default defineConfig(async () => ({
 				],
 				test: {
 					name: "integration",
-					include: ["test/**/*.test.ts"],
-					exclude: [...configDefaults.exclude, "test/container/**"],
+					include: ["test/integration/**/*.test.ts"],
 					setupFiles: ["./test/setup.ts"],
 				},
 			},

@@ -2,10 +2,10 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach } from "vitest";
-import type { BrowserCard, ServerFrame } from "../shared/contracts";
-import { saveImage } from "../src/agent/domains/browser/images";
-import { listTasks } from "../src/agent/domains/browser/tasks";
-import type { AddVaultItem } from "../src/agent/domains/vault/types";
+import type { BrowserCard, ServerFrame } from "../../shared/contracts";
+import { saveImage } from "../../src/agent/domains/browser/images";
+import { listTasks } from "../../src/agent/domains/browser/tasks";
+import type { AddVaultItem } from "../../src/agent/domains/vault/types";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,
@@ -14,22 +14,13 @@ import {
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
 	SNAPSHOT_SCRIPT,
-} from "../src/integrations/kernel-scripts";
-import {
-	fakeKernel,
-	fakeTelegram,
-	linkTelegram,
-	modelRequests,
-	ORIGIN,
-	type Session,
-	script,
-	signIn,
-	until,
-	update,
-	webhook,
-	withDb,
-} from "./helpers";
-import type { ScriptStep, ToolCall } from "./worker";
+} from "../../src/integrations/kernel-scripts";
+import type { ScriptStep, ToolCall } from "../worker";
+import { modelRequests, script, withDb } from "./agent";
+import { ORIGIN, type Session, signIn } from "./auth";
+import { fakeKernel } from "./kernel";
+import { fakeTelegram, linkTelegram, update, webhook } from "./telegram";
+import { until } from "./wait";
 
 export const OWNER_TG = 7171;
 

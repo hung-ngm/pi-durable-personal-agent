@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { auditRows, effects } from "../src/agent/core/effects";
-import { withDb } from "./helpers";
+import { auditRows, effects } from "../../src/agent/core/effects";
+import { withDb } from "../support/agent";
 
 describe("effects.run", () => {
 	it("leaves a live effect alone when a second caller arrives with its key", async () => {

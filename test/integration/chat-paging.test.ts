@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import type { ConversationView, TranscriptView } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import { allIds, context, entries, entryIds, session, Tab } from "./chat-paging-fixture";
+import { allIds, context, entries, entryIds, session, Tab } from "../support/chat-paging";
 
 describe("chat paging", () => {
 	it("refuses the entries route without a session or with any other query", async () => {

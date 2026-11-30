@@ -1,11 +1,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { type Db, openDb } from "../src/agent/core/db";
-import { importMasterKey, seal } from "../src/agent/domains/vault/crypto";
-import type { AddVaultItem } from "../src/agent/domains/vault/types";
-import { Vault } from "../src/agent/domains/vault/vault";
-import { TEST_BINDINGS } from "./bindings";
+import { type Db, openDb } from "../../src/agent/core/db";
+import { importMasterKey, seal } from "../../src/agent/domains/vault/crypto";
+import type { AddVaultItem } from "../../src/agent/domains/vault/types";
+import { Vault } from "../../src/agent/domains/vault/vault";
+import { TEST_BINDINGS } from "../bindings";
 
 const PASSWORD = "correct-horse-battery";
 

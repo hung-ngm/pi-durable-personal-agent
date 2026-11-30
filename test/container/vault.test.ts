@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "../../src/agent/core/db";
 import { allowHosts, parseHost } from "../../src/agent/domains/sandbox/hosts";
-import { fakeHost } from "../helpers";
+import { fakeHost } from "../support/hosts";
 
 const ORIGIN = "origin.test";
 const VALUE = `sbx-${crypto.randomUUID().replaceAll("-", "")}`;

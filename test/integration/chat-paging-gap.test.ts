@@ -1,6 +1,6 @@
 import type { ConversationView } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import { allIds, context, entryIds, Tab } from "./chat-paging-fixture";
+import { allIds, context, entryIds, Tab } from "../support/chat-paging";
 
 describe("chat paging", () => {
 	it("resumes after 120 missed with the newest 50 and one gap that fillGap closes", async () => {

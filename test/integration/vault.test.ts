@@ -1,21 +1,12 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AddVaultItem } from "../src/agent/domains/vault/types";
-import {
-	fakeTelegram,
-	linkTelegram,
-	ORIGIN,
-	post,
-	type Session,
-	script,
-	signIn,
-	storedText,
-	until,
-	update,
-	webhook,
-} from "./helpers";
-import type { UserAgent } from "./worker";
+import type { AddVaultItem } from "../../src/agent/domains/vault/types";
+import { script, storedText } from "../support/agent";
+import { ORIGIN, post, type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, update, webhook } from "../support/telegram";
+import { until } from "../support/wait";
+import type { UserAgent } from "../worker";
 
 const OWNER_TG = 7171;
 const PASSWORD = "s3cret pa$$/word+?";

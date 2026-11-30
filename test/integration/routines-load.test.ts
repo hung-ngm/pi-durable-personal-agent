@@ -1,8 +1,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, it } from "vitest";
-import { fakeTelegram, linkTelegram, type Session, script, signIn, until } from "./helpers";
-import type { UserAgent } from "./worker";
+import { script } from "../support/agent";
+import { type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram } from "../support/telegram";
+import { until } from "../support/wait";
+import type { UserAgent } from "../worker";
 
 let telegram: ReturnType<typeof fakeTelegram>;
 let session: Session;

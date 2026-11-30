@@ -1,5 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
+import { modelRequests, script, storedText, withDb } from "../support/agent";
 import {
 	complete,
 	create,
@@ -21,8 +22,8 @@ import {
 	text,
 	toolMessages,
 	toolResults,
-} from "./browser-fixture";
-import { modelRequests, script, storedText, until, withDb } from "./helpers";
+} from "../support/browser";
+import { until } from "../support/wait";
 
 describe("vault autofill and screenshot masks", () => {
 	it("fills a login into an allowlisted frame, and only Kernel sees the value", async () => {

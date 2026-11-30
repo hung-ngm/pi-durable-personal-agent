@@ -1,21 +1,13 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { issueLinkCode, redeemLinkCode } from "../src/auth/telegram-link";
-import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram/client";
-import { chunkMarkdown, telegramHtml } from "../src/channels/telegram/html";
-import { parse } from "../src/channels/telegram/markdown";
-import {
-	fakeTelegram,
-	linkTelegram,
-	modelRequests,
-	post,
-	type Session,
-	script,
-	signIn,
-	until,
-	update,
-	webhook,
-} from "./helpers";
+import { issueLinkCode, redeemLinkCode } from "../../src/auth/telegram-link";
+import { parsePrivateMessage, parseTap, telegramClient } from "../../src/channels/telegram/client";
+import { chunkMarkdown, telegramHtml } from "../../src/channels/telegram/html";
+import { parse } from "../../src/channels/telegram/markdown";
+import { modelRequests, script } from "../support/agent";
+import { post, type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, update, webhook } from "../support/telegram";
+import { until } from "../support/wait";
 
 const OWNER_TG = 4242;
 const STRANGER_TG = 777;

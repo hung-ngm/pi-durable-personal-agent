@@ -1,13 +1,14 @@
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDb } from "../src/agent/core/db";
-import { DENIED_HEADER, MAX_SECRET_RESPONSE_BYTES, planEgress } from "../src/agent/domains/sandbox/egress";
-import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
-import type { AddVaultItem } from "../src/agent/domains/vault/types";
-import { SandboxEgress } from "../src/container/egress-entrypoint";
-import { fakeHost, storedText } from "./helpers";
-import type { UserAgent } from "./worker";
+import { openDb } from "../../src/agent/core/db";
+import { DENIED_HEADER, MAX_SECRET_RESPONSE_BYTES, planEgress } from "../../src/agent/domains/sandbox/egress";
+import { allowHosts, type Host, parseHost } from "../../src/agent/domains/sandbox/hosts";
+import type { AddVaultItem } from "../../src/agent/domains/vault/types";
+import { SandboxEgress } from "../../src/container/egress-entrypoint";
+import { storedText } from "../support/agent";
+import { fakeHost } from "../support/hosts";
+import type { UserAgent } from "../worker";
 
 const ALLOWED = new Set(["example.com", "api.github.com"]);
 

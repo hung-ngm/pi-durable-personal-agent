@@ -2,8 +2,10 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { saveImage } from "../src/agent/domains/browser/images";
-import type { AddVaultItem } from "../src/agent/domains/vault/types";
+import { saveImage } from "../../src/agent/domains/browser/images";
+import type { AddVaultItem } from "../../src/agent/domains/vault/types";
+import { modelRequests, script, withDb } from "../support/agent";
+import { ORIGIN } from "../support/auth";
 import {
 	capture,
 	complete,
@@ -25,8 +27,9 @@ import {
 	text,
 	toolMessages,
 	toolResults,
-} from "./browser-fixture";
-import { modelRequests, ORIGIN, PNG_BASE64, script, until, withDb } from "./helpers";
+} from "../support/browser";
+import { PNG_BASE64 } from "../support/kernel";
+import { until } from "../support/wait";
 
 describe("browser ref tools and computer actions", () => {
 	it("snapshots, acts on one ref, and returns the interactive successor state cut to 4,000 characters", async () => {

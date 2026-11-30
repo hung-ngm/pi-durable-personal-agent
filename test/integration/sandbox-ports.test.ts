@@ -1,24 +1,17 @@
 import { createExecutionContext, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deniedHosts } from "../src/agent/domains/sandbox/egress";
-import { exposePort } from "../src/agent/domains/sandbox/ports";
-import { closeSessions, recordSession } from "../src/agent/domains/sandbox/sessions";
-import { sandboxTools } from "../src/agent/domains/sandbox/tools";
-import { previewDomain, previewHost, previewLink } from "../src/container/preview";
-import type { Sandbox, Session as SandboxSession } from "../src/container/protocol";
-import { handle } from "../src/http/app";
-import {
-	fakeTelegram,
-	lastToolResults,
-	linkTelegram,
-	ORIGIN,
-	type Session,
-	signIn,
-	telegramTurn,
-	withDb,
-} from "./helpers";
-import type { PreviewAnswer, UserAgent } from "./worker";
+import { deniedHosts } from "../../src/agent/domains/sandbox/egress";
+import { exposePort } from "../../src/agent/domains/sandbox/ports";
+import { closeSessions, recordSession } from "../../src/agent/domains/sandbox/sessions";
+import { sandboxTools } from "../../src/agent/domains/sandbox/tools";
+import { previewDomain, previewHost, previewLink } from "../../src/container/preview";
+import type { Sandbox, Session as SandboxSession } from "../../src/container/protocol";
+import { handle } from "../../src/http/app";
+import { lastToolResults, withDb } from "../support/agent";
+import { ORIGIN, type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, telegramTurn } from "../support/telegram";
+import type { PreviewAnswer, UserAgent } from "../worker";
 
 const DOMAIN = "preview.test";
 const TOKEN = "0123456789abcdef0123456789abcdef01234567";

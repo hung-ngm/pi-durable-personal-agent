@@ -1,9 +1,9 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { isOwnerEmail } from "../src/auth/options";
-import worker from "../src/worker";
-import { captureEmail, clientIp, ORIGIN, post, signIn } from "./helpers";
+import { isOwnerEmail } from "../../src/auth/options";
+import worker from "../../src/worker";
+import { captureEmail, clientIp, ORIGIN, post, signIn } from "../support/auth";
 
 describe("sign-in", () => {
 	it("signs the owner in with the emailed code", async () => {

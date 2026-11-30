@@ -3,10 +3,10 @@ import { env } from "cloudflare:workers";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { ApprovalCard, ServerFrame } from "../shared/contracts";
-
-import { ORIGIN, type Session, script as scriptFor, signIn } from "./helpers";
-import type { ScriptStep, UserAgent } from "./worker";
+import type { ApprovalCard, ServerFrame } from "../../shared/contracts";
+import { script as scriptFor } from "../support/agent";
+import { ORIGIN, type Session, signIn } from "../support/auth";
+import type { ScriptStep, UserAgent } from "../worker";
 
 let session: Session;
 beforeAll(async () => {

@@ -1,18 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../src/agent/core/effects";
-import { UNTRUSTED_RULE } from "../src/agent/core/untrusted";
-import {
-	fakeHost,
-	fakeTelegram,
-	lastModelView,
-	lastToolResults,
-	linkTelegram,
-	type Session,
-	signIn,
-	telegramTurn,
-	withDb,
-} from "./helpers";
+import { auditRows } from "../../src/agent/core/effects";
+import { UNTRUSTED_RULE } from "../../src/agent/core/untrusted";
+import { lastModelView, lastToolResults, withDb } from "../support/agent";
+import { type Session, signIn } from "../support/auth";
+import { fakeHost } from "../support/hosts";
+import { fakeTelegram, linkTelegram, telegramTurn } from "../support/telegram";
 
 const OWNER_TG = 6161;
 

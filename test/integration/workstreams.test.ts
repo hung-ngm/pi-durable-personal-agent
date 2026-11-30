@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { WorkstreamContent } from "../shared/contracts";
+import type { WorkstreamContent } from "../../shared/contracts";
 import {
 	findWorkstreams,
 	forgetWorkstream,
@@ -9,16 +9,10 @@ import {
 	recallWorkstreams,
 	refineWorkstreamSave,
 	saveWorkstream,
-} from "../src/agent/domains/memory/workstreams";
-import {
-	fakeTelegram,
-	lastModelView,
-	linkTelegram,
-	type Session,
-	signIn,
-	telegramTurn,
-	withDb,
-} from "./helpers";
+} from "../../src/agent/domains/memory/workstreams";
+import { lastModelView, withDb } from "../support/agent";
+import { type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, telegramTurn } from "../support/telegram";
 
 const OWNER_TG = 7373;
 

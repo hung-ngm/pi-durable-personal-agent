@@ -1,24 +1,15 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type AuditRow, auditRows } from "../src/agent/core/effects";
-import { replyTask } from "../src/agent/core/reply";
-import type { Approval } from "../src/agent/domains/approvals/approvals";
-import { devToolsEnabled } from "../src/agent/runtime";
-import {
-	eventually,
-	fakeTelegram,
-	linkTelegram,
-	type Session,
-	script,
-	signIn,
-	tap,
-	until,
-	update,
-	webhook,
-	withDb,
-} from "./helpers";
-import type { ScriptStep, UserAgent } from "./worker";
+import { type AuditRow, auditRows } from "../../src/agent/core/effects";
+import { replyTask } from "../../src/agent/core/reply";
+import type { Approval } from "../../src/agent/domains/approvals/approvals";
+import { devToolsEnabled } from "../../src/agent/runtime";
+import { script, withDb } from "../support/agent";
+import { type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, tap, update, webhook } from "../support/telegram";
+import { eventually, until } from "../support/wait";
+import type { ScriptStep, UserAgent } from "../worker";
 
 const OWNER_TG = 5151;
 const STRANGER_TG = 909;

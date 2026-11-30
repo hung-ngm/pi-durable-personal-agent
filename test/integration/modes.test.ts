@@ -2,24 +2,13 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Memory } from "../shared/contracts";
-import { openDb } from "../src/agent/core/db";
-
-import {
-	fakeTelegram,
-	lastModelView,
-	linkTelegram,
-	ORIGIN,
-	post,
-	type Session,
-	script,
-	signIn,
-	telegramTurn,
-	until,
-	update,
-	webhook,
-} from "./helpers";
-import type { UserAgent } from "./worker";
+import type { Memory } from "../../shared/contracts";
+import { openDb } from "../../src/agent/core/db";
+import { lastModelView, script } from "../support/agent";
+import { ORIGIN, post, type Session, signIn } from "../support/auth";
+import { fakeTelegram, linkTelegram, telegramTurn, update, webhook } from "../support/telegram";
+import { until } from "../support/wait";
+import type { UserAgent } from "../worker";
 
 const OWNER_TG = 8484;
 const MINUTE = 60_000;
