@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
 import { UNTRUSTED_RULE } from "../src/agent/core/untrusted";
 import { runBrowserTools } from "../src/agent/domains/browser/delegate";
-import { OPERATOR_PROMPT } from "../src/agent/prompts";
+import { OPERATOR_PROMPT } from "../src/agent/domains/browser/prompts";
 import { kernelClient } from "../src/integrations/kernel";
 import {
 	ASSIGNMENT,

@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineExtension, hook, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { hook, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import type { Mask } from "./mask";
 
 function maskJson(value: JsonValue, mask: Mask): JsonValue {
@@ -29,9 +29,6 @@ function maskResult(result: ToolExecutionResult, mask: Mask): ToolExecutionResul
 	};
 }
 
-export function maskExtension(mask: Mask) {
-	return defineExtension({
-		name: "vault-mask",
-		hooks: [hook(ToolTask, { afterTool: (_call, result) => maskResult(result, mask) })],
-	});
+export function maskHook(mask: Mask) {
+	return hook(ToolTask, { afterTool: (_call, result) => maskResult(result, mask) });
 }

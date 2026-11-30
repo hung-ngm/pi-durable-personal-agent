@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type Db, openDb } from "../src/agent/core/db";
 import { importMasterKey, open, seal } from "../src/agent/domains/vault/crypto";
-import { maskExtension } from "../src/agent/domains/vault/hooks";
+import { maskHook } from "../src/agent/domains/vault/hooks";
 import { compileMask } from "../src/agent/domains/vault/mask";
 import { canonicalOrigin, parseAddVaultItem } from "../src/agent/domains/vault/parse";
 import type { AddVaultItem } from "../src/agent/domains/vault/types";
@@ -242,7 +242,7 @@ describe("mask", () => {
 
 	it("masks a value used as an object key in structured output", () => {
 		const mask = compileMask([{ name: "github", values: [PASSWORD] }]);
-		const handlers = maskExtension(mask).hooks?.[0]?.handlers as {
+		const handlers = maskHook(mask).handlers as {
 			afterTool: (call: unknown, result: unknown) => unknown;
 		};
 		const masked = handlers.afterTool({}, { structuredOutput: { [PASSWORD]: "x" } });

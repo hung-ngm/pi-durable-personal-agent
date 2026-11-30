@@ -1,13 +1,8 @@
-import {
-	defineExtension,
-	defineSignal,
-	hook,
-	type ToolExecutionResult,
-	ToolTask,
-} from "@earendil-works/pi-durable";
+import { defineSignal, hook, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { bool, obj } from "@earendil-works/pi-schema";
 import type { Db } from "../../core/db";
 import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../../core/effects";
+import type { DomainExtension } from "../../core/extension";
 import type { Risk } from "../../core/tools";
 import type { Mask } from "../vault";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
@@ -40,8 +35,8 @@ function outcome(result: ToolExecutionResult): string {
 	return (text === "" ? notes : text).slice(0, 500);
 }
 
-export function approvalGate(deps: GateDeps) {
-	return defineExtension({
+export function approvalsExtension(deps: GateDeps): DomainExtension {
+	return {
 		name: "approvals",
 		hooks: [
 			hook(ToolTask, {
@@ -106,5 +101,5 @@ export function approvalGate(deps: GateDeps) {
 				},
 			}),
 		],
-	});
+	};
 }

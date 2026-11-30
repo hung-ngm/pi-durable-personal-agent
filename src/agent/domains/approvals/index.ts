@@ -8,7 +8,7 @@ export {
 	markNotified,
 	pendingApprovals,
 } from "./approvals";
-export { approvalGate, Decision } from "./gate";
+export { approvalsExtension, Decision } from "./gate";
 export { CLOSED_LABEL, card, decide } from "./notices";
 
 export type ApprovalsDeps = Omit<GateDeps, "mask" | "riskOf"> & DecideDeps;

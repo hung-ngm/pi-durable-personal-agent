@@ -10,29 +10,20 @@ import {
 	ToolTask,
 } from "@earendil-works/pi-durable";
 import { log } from "../lib/log";
-import type { Db } from "./core/db";
-import { type MemorySection, modeOf, SECTIONS } from "./core/modes";
+import type { DomainExtension, SectionKey } from "./core/extension";
+import { type Mode, modeOf } from "./core/modes";
 import type { ReplyTask } from "./core/reply";
 import { toolManifest } from "./core/tools";
-import { untrusted } from "./core/untrusted";
-import { type ApprovalsDeps, approvalGate } from "./domains/approvals";
-import type { BrowserDeps } from "./domains/browser";
-import { BROWSER_STATE_TOOLS, browserOperatorTools, runBrowserTools } from "./domains/browser";
-import type { GoogleDeps } from "./domains/google";
-import { calendarTools, contactsTools, gmailTools } from "./domains/google";
-import type { MemoryDeps } from "./domains/memory";
-import { memoryTools, personalInfoSection, profileSection, workstreamsSection } from "./domains/memory";
-import type { OwnerToolsDeps } from "./domains/owner-tools";
-import { ownerTools } from "./domains/owner-tools";
-import type { RoutinesDeps } from "./domains/routines";
-import { routineForConversation, routineTools } from "./domains/routines";
-import type { SandboxDeps } from "./domains/sandbox";
-import { allowedHosts, sandboxTools } from "./domains/sandbox";
-import type { VaultDeps } from "./domains/vault";
-import { devTools, maskExtension, vaultTools } from "./domains/vault";
-import type { WebDeps } from "./domains/web";
-import { webTools } from "./domains/web";
-import { COORDINATOR_RULES, OPERATOR_PERSONA, PERSONA, routineRules, sandboxRules } from "./prompts";
+import { type ApprovalsDeps, approvalsExtension } from "./domains/approvals";
+import { type BrowserDeps, browserExtension } from "./domains/browser";
+import { type GoogleDeps, googleExtension } from "./domains/google";
+import { type MemoryDeps, memoryExtension } from "./domains/memory";
+import { type OwnerToolsDeps, ownerToolsExtension } from "./domains/owner-tools";
+import { type RoutinesDeps, routinesExtension } from "./domains/routines";
+import { type SandboxDeps, sandboxExtension } from "./domains/sandbox";
+import { devToolsExtension, type VaultDeps, vaultExtension } from "./domains/vault";
+import { type WebDeps, webExtension } from "./domains/web";
+import { PERSONA } from "./prompts";
 
 export type AgentDeps = ApprovalsDeps &
 	BrowserDeps &
@@ -75,41 +66,62 @@ function toolTiming() {
 	});
 }
 
-export function buildRegistry(deps: AgentDeps) {
-	const mode = (input: PromptInput, context: Context) =>
-		modeOf(deps.db, input.read, input.conversationId, context);
-	const modeSection = (key: MemorySection, render: (db: Db) => Promise<string | undefined>) =>
-		section(key, async (input, context) =>
-			SECTIONS[await mode(input, context)].includes(key) ? render(deps.db) : undefined,
+const SECTIONS: readonly { key: SectionKey; modes: readonly Mode[]; tag: boolean }[] = [
+	{ key: "persona", modes: ["chat", "routine", "browser"], tag: false },
+	{ key: "personal_info", modes: ["chat", "routine", "browser"], tag: true },
+	{ key: "profile", modes: ["chat", "routine"], tag: true },
+	{ key: "workstreams", modes: ["chat"], tag: true },
+	{ key: "routine", modes: ["routine"], tag: true },
+	{ key: "sandbox", modes: ["chat", "routine"], tag: true },
+];
+
+const persona: DomainExtension = {
+	name: "persona",
+	sections: { persona: ({ mode }) => (mode === "browser" ? undefined : PERSONA) },
+};
+
+function promptSections(deps: AgentDeps, extensions: readonly DomainExtension[]) {
+	return SECTIONS.map(({ key, modes, tag }) => {
+		const renders = extensions.flatMap((extension) => extension.sections?.[key] ?? []);
+		return section(
+			key,
+			async (input: PromptInput, context: Context) => {
+				const mode = await modeOf(deps.db, input.read, input.conversationId, context);
+				if (!modes.includes(mode)) return undefined;
+				const view = { mode, conversationId: input.conversationId };
+				const parts = (await Promise.all(renders.map((render) => render(view)))).filter(
+					(part) => part !== undefined,
+				);
+				return parts.length === 0 ? undefined : parts.join("\n\n");
+			},
+			{ tag },
 		);
+	});
+}
+
+export function buildRegistry(deps: AgentDeps) {
+	const tooled = [
+		memoryExtension(deps),
+		routinesExtension(deps),
+		ownerToolsExtension(deps),
+		vaultExtension(deps),
+		webExtension(deps),
+		googleExtension(deps),
+		browserExtension({ ...deps, operatorTools: () => manifest.inMode("browser") }),
+		sandboxExtension(deps),
+		...(deps.devTools ? [devToolsExtension(deps)] : []),
+	];
+	const manifest = toolManifest(tooled.flatMap((extension) => extension.tools ?? []));
+	const extensions = [
+		...tooled,
+		approvalsExtension({ ...deps, mask: deps.vault.mask, riskOf: manifest.riskOf }),
+	];
 
 	const registry = createRegistry();
 	registry.install(
 		defineExtension({
 			name: "persona",
-			sections: [
-				section(
-					"persona",
-					async (input, context) =>
-						(await mode(input, context)) === "browser"
-							? OPERATOR_PERSONA
-							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
-					{ tag: false },
-				),
-				modeSection("personal_info", personalInfoSection),
-				modeSection("profile", profileSection),
-				modeSection("workstreams", (db) => workstreamsSection(db, (text) => untrusted("memory", text))),
-				section("routine", async (input, context) => {
-					if ((await mode(input, context)) !== "routine") return undefined;
-					const routine = await routineForConversation(deps.db, input.conversationId);
-					return routineRules(routine?.title);
-				}),
-				section("sandbox", async (input, context) =>
-					(await mode(input, context)) === "browser"
-						? undefined
-						: sandboxRules([...(await allowedHosts(deps.db))], deps.previewDomain),
-				),
-			],
+			sections: promptSections(deps, [persona, ...extensions]),
 			hooks: [
 				hook(GenerationTask, {
 					beforeRequest: ({ messages }) => ({ messages: stampSendTime(messages) }),
@@ -117,40 +129,15 @@ export function buildRegistry(deps: AgentDeps) {
 			],
 		}),
 	);
-	if (deps.devTools) deps.vault.allowDevSink();
-	const manifest = toolManifest([
-		...memoryTools(deps),
-		...routineTools(deps),
-		...ownerTools(deps),
-		...vaultTools(deps),
-		...webTools(deps),
-		...gmailTools(deps),
-		...calendarTools(deps),
-		...contactsTools(deps),
-		...runBrowserTools({ ...deps, operatorTools: () => manifest.inMode("browser") }),
-		...sandboxTools(deps),
-		...browserOperatorTools(deps),
-		...(deps.devTools ? devTools(deps) : []),
-	]);
-	const { tools } = manifest;
-	registry.install(defineExtension({ name: "assistant", tools }));
 	registry.install(defineExtension({ name: "replies", tasks: [deps.reply] }));
 	registry.install(toolTiming());
-	const browserStateTools = new Set(BROWSER_STATE_TOOLS);
-	registry.install(
-		defineExtension({
-			name: "browser-cards",
-			hooks: [
-				hook(ToolTask, {
-					afterTool: async (call) => {
-						if (browserStateTools.has(call.name)) await deps.syncUi();
-						return undefined;
-					},
-				}),
-			],
-		}),
-	);
-	registry.install(maskExtension(deps.vault.mask));
-	registry.install(approvalGate({ ...deps, mask: deps.vault.mask, riskOf: manifest.riskOf }));
+	for (const extension of extensions)
+		registry.install(
+			defineExtension({
+				name: extension.name,
+				tools: (extension.tools ?? []).map((entry) => entry.tool),
+				hooks: extension.hooks ?? [],
+			}),
+		);
 	return { registry, toolsFor: manifest.inMode };
 }
