@@ -1,5 +1,6 @@
+import { unlinkGoogle } from "@web/lib/api";
 import { MemorySections } from "@web/memory/page";
-import { AccountCard, GoogleCard, linkError, unlinkGoogle } from "@web/settings/page";
+import { AccountCard, GoogleCard, linkError } from "@web/settings/page";
 import { VaultList } from "@web/vault/page";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

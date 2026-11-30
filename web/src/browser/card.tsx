@@ -6,7 +6,7 @@ import { cn } from "@web/lib/utils";
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 import type { BrowserCard } from "../../../shared/contracts";
-import { sendAction } from "../lib/http";
+import { stopBrowserTask } from "../lib/api";
 import { clock, useStore } from "../lib/store";
 import { ErrorAlert } from "../shell/page";
 import { attachFrame, attachShell, closeViewer, openViewer, setFull, setMode, viewer } from "./live-view";
@@ -27,7 +27,7 @@ export function BrowserCardView({ card, onDone }: { card: BrowserCard; onDone: (
 	};
 	const stop = async () => {
 		setStopError(undefined);
-		const reply = await sendAction("POST", `/api/browser/tasks/${card.id}/stop`);
+		const reply = await stopBrowserTask(card.id);
 		if (!reply.ok) setStopError(`Could not stop the task (${reply.status}).`);
 	};
 

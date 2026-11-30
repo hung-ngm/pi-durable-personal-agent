@@ -12,7 +12,7 @@ import {
 	type VaultPayload,
 	type VaultSetup,
 } from "../../../shared/contracts";
-import { sendJson } from "../lib/http";
+import { addVaultItem } from "../lib/api";
 import { ErrorAlert } from "../shell/page";
 
 export const KIND_LABEL: Record<VaultKind, string> = { login: "Login", card: "Card", note: "Note" };
@@ -79,7 +79,7 @@ export function VaultForm({
 		event.preventDefault();
 		setBusy(true);
 		setError(undefined);
-		const reply = await sendJson<VaultItem>("POST", "/api/vault/items", {
+		const reply = await addVaultItem({
 			name: name.trim(),
 			label: label.trim(),
 			origins: originsOf(origins),

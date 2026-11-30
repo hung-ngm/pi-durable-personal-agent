@@ -19,17 +19,14 @@ import {
 } from "@web/components/ui/item";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { handleOf, type VaultItem, type VaultSetup } from "../../../shared/contracts";
-import { sendAction } from "../lib/http";
-import { useQuery } from "../lib/store";
+import { handleOf, type VaultItem } from "../../../shared/contracts";
+import { deleteVaultItem, useVaultItems, useVaultSetup } from "../lib/api";
 import { EmptyList, Page, PageSection } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";
 import { VaultSetupCard } from "./setup-card";
 
 function SetupRequest({ setupId, onSaved }: { setupId: string; onSaved: () => Promise<void> }) {
-	const [setup, request] = useQuery<VaultSetup | null>(`/api/vault/setups/${encodeURIComponent(setupId)}`, {
-		fallback: null,
-	});
+	const [setup, request] = useVaultSetup(setupId);
 	if (setup === undefined) return null;
 	if (setup === null)
 		return (
@@ -97,11 +94,11 @@ function AddSecret({ onSaved }: { onSaved: () => Promise<void> }) {
 }
 
 export function VaultPage({ setupId }: { setupId: string | null }) {
-	const [items, vault] = useQuery<VaultItem[]>("/api/vault/items");
+	const [items, vault] = useVaultItems();
 	const [error, setError] = useState<string>();
 
 	const remove = async (name: string) => {
-		const reply = await sendAction("DELETE", `/api/vault/items/${encodeURIComponent(name)}`);
+		const reply = await deleteVaultItem(name);
 		setError(reply.ok ? undefined : `Delete failed (${reply.status}).`);
 		await vault.refresh();
 	};

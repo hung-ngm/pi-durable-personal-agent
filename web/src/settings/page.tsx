@@ -2,9 +2,8 @@ import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { GoogleLink } from "../../../shared/contracts";
-import { sendAction, sendJson } from "../lib/http";
-import { me } from "../lib/me";
-import { useQuery, useStore } from "../lib/store";
+import { linkGoogle, me, signOut, unlinkGoogle, useGoogleLink } from "../lib/api";
+import { useStore } from "../lib/store";
 import { Page } from "../shell/page";
 import { TelegramCard } from "./telegram";
 
@@ -14,9 +13,6 @@ const LINK_ERRORS = new Map([
 ]);
 
 export const linkError = (code: string) => LINK_ERRORS.get(code);
-
-export const unlinkGoogle = (accountId: string) =>
-	sendAction("POST", "/api/auth/unlink-account", { providerId: "google", accountId });
 
 const scopeName = (scope: string) => scope.split("/").at(-1);
 
@@ -82,18 +78,14 @@ export function AccountCard({ onSignOut }: { onSignOut: () => void }) {
 }
 
 export function SettingsPage() {
-	const [link, google] = useQuery<GoogleLink>("/api/google");
+	const [link, google] = useGoogleLink();
 	const [error, setError] = useState<string | undefined>(() => {
 		const code = new URLSearchParams(location.search).get("error");
 		return code === null ? undefined : (linkError(code) ?? `Google linking failed: ${code}.`);
 	});
 
 	const connect = async () => {
-		const reply = await sendJson<{ url?: string }>("POST", "/api/auth/link-social", {
-			provider: "google",
-			callbackURL: "/settings",
-			errorCallbackURL: "/settings",
-		});
+		const reply = await linkGoogle();
 		const url = reply.ok ? reply.body.url : undefined;
 		if (url !== undefined) location.assign(url);
 		else setError(`Could not start Google linking (${reply.status}).`);
@@ -105,15 +97,15 @@ export function SettingsPage() {
 		await google.refresh();
 	};
 
-	const signOut = async () => {
-		const reply = await sendAction("POST", "/api/auth/sign-out", {});
+	const leave = async () => {
+		const reply = await signOut();
 		if (reply.ok) await me.refresh();
 		else setError(`Sign out failed (${reply.status}).`);
 	};
 
 	return (
 		<Page error={error}>
-			<AccountCard onSignOut={() => void signOut()} />
+			<AccountCard onSignOut={() => void leave()} />
 			<GoogleCard link={link} onLink={() => void connect()} onUnlink={(id) => void unlink(id)} />
 			<TelegramCard />
 		</Page>

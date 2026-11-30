@@ -3,8 +3,8 @@ import { Field, FieldGroup, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { useId, useState } from "react";
 import type { PersonalInfo } from "../../../shared/contracts";
+import { type OnReply, savePersonalInfo } from "../lib/api";
 import { useBusy } from "../lib/busy";
-import { type OnReply, sendAction } from "../lib/http";
 
 const LABELS: Record<keyof PersonalInfo, string> = {
 	firstName: "First name",
@@ -42,7 +42,7 @@ export function PersonalInfoForm({ info, onSaved }: { info: PersonalInfo; onSave
 	const save = () =>
 		run(async () => {
 			const body = Object.fromEntries(FIELDS.map((name) => [name, draft[name]?.trim() || null]));
-			const reply = await sendAction("PUT", "/api/memory/personal-info", body);
+			const reply = await savePersonalInfo(body);
 			await onSaved(reply);
 			if (reply.ok) setEdited(undefined);
 		});

@@ -1,5 +1,5 @@
 import type { BrowserCard } from "../../../shared/contracts";
-import { sendJson } from "../lib/http";
+import { mintLiveView } from "../lib/api";
 import { store } from "../lib/store";
 import { kernelEvent, type Mode, nextOpen, reduce, type Viewer, type ViewerEvent } from "./viewer";
 
@@ -12,7 +12,7 @@ let mints = 0;
 export async function openViewer(taskId: string, mode: Mode): Promise<void> {
 	const seq = ++mints;
 	dispatch({ type: "open", taskId, mode, seq });
-	const reply = await sendJson<{ url?: string }>("POST", `/api/browser/tasks/${taskId}/live-view`);
+	const reply = await mintLiveView(taskId);
 	const url = reply.ok ? reply.body.url : undefined;
 	if (url === undefined)
 		dispatch({

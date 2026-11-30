@@ -1,6 +1,7 @@
-import type { EntryLoader, TranscriptView } from "@earendil-works/pi-durable";
-import { type ClientFrame, type EntryPage, MAX_TEXT, type ServerFrame } from "../../../shared/contracts";
+import type { TranscriptView } from "@earendil-works/pi-durable";
+import { type ClientFrame, MAX_TEXT, type ServerFrame } from "../../../shared/contracts";
 import { closeViewer, syncCards } from "../browser/live-view";
+import { chatSocketUrl, loadEntries } from "../lib/api";
 import { type Store, store } from "../lib/store";
 import { type ChatMirror, createChatMirror, type Gap, type Mirrored } from "./mirror";
 
@@ -10,22 +11,12 @@ export type ChatState = Mirrored & { status: Status };
 
 type Session = { mirror: ChatMirror; send(frame: ClientFrame): void };
 
-const load: EntryLoader = async (query) => {
-	const params = new URLSearchParams({ order: query.order ?? "descending" });
-	if (query.minEntryId !== undefined) params.set("min", String(query.minEntryId));
-	if (query.maxEntryId !== undefined) params.set("max", String(query.maxEntryId));
-	const response = await fetch(`/api/chat/entries?${params}`);
-	if (!response.ok) throw new Error(`Loading entries failed: ${response.status}`);
-	const page: EntryPage = await response.json();
-	return page.more ? { items: page.entries, next: {} } : { items: page.entries };
-};
-
 const initial: ChatState = { status: "connecting", approvals: [], setups: [], outbox: [] };
 
 let session: Session | undefined;
 
 const state = store<ChatState>(initial, (self) => {
-	const mirror = createChatMirror(load);
+	const mirror = createChatMirror(loadEntries);
 	let socket: WebSocket | undefined;
 	let retry = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,11 +31,7 @@ const state = store<ChatState>(initial, (self) => {
 	session = live;
 	const connect = () => {
 		patch({ status: "connecting" });
-		const from = mirror.resumeFrom();
-		const query = from === undefined ? "" : `?from=${from}`;
-		const ws = new WebSocket(
-			`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/chat${query}`,
-		);
+		const ws = new WebSocket(chatSocketUrl(mirror.resumeFrom()));
 		socket = ws;
 		ws.onopen = () => {
 			if (stopped) return;

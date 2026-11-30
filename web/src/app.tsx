@@ -2,7 +2,7 @@ import { Separator } from "@web/components/ui/separator";
 import { lazy, Suspense } from "react";
 import { ChatPage } from "./chat/page";
 import { chatStatus } from "./chat/store";
-import { me } from "./lib/me";
+import { me } from "./lib/api";
 import { useRoute } from "./lib/router";
 import { useStore } from "./lib/store";
 import { ErrorBoundary } from "./shell/error-boundary";

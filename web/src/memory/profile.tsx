@@ -4,15 +4,15 @@ import { Input } from "@web/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@web/components/ui/item";
 import { useId, useState } from "react";
 import type { ProfileFact } from "../../../shared/contracts";
+import { addFact, forgetFact, type OnReply, replaceFact } from "../lib/api";
 import { useBusy } from "../lib/busy";
-import { type OnReply, sendAction } from "../lib/http";
 import { EmptyList } from "../shell/page";
 
 function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: OnReply }) {
 	const id = useId();
 	const [text, setText] = useState<string>();
 	const [busy, run] = useBusy();
-	const remove = () => run(async () => onChanged(await sendAction("DELETE", `/api/memory/facts/${fact.id}`)));
+	const remove = () => run(async () => onChanged(await forgetFact(fact.id)));
 	if (text === undefined)
 		return (
 			<Item variant="outline" size="sm" role="listitem">
@@ -31,7 +31,7 @@ function FactItem({ fact, onChanged }: { fact: ProfileFact; onChanged: OnReply }
 		);
 	const save = () =>
 		run(async () => {
-			const reply = await sendAction("PUT", `/api/memory/facts/${fact.id}`, { text });
+			const reply = await replaceFact(fact.id, text);
 			await onChanged(reply);
 			if (reply.ok) setText(undefined);
 		});
@@ -61,7 +61,7 @@ function AddFact({ onAdded }: { onAdded: OnReply }) {
 	const [busy, run] = useBusy();
 	const add = () =>
 		run(async () => {
-			const reply = await sendAction("POST", "/api/memory/facts", { text: draft.text }, draft.key);
+			const reply = await addFact(draft.text, draft.key);
 			await onAdded(reply);
 			if (reply.ok) setDraft({ text: "", key: crypto.randomUUID() });
 		});

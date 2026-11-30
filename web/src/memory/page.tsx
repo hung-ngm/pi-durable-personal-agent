@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { MAX_FACTS, MAX_WORKSTREAMS, type MemoryResponse } from "../../../shared/contracts";
-import type { ActionReply, OnReply } from "../lib/http";
-import { useQuery } from "../lib/store";
+import { type ActionReply, type OnReply, useMemory } from "../lib/api";
 import { Page, PageSection } from "../shell/page";
 import { PersonalInfoForm } from "./personal-info";
 import { ProfileList } from "./profile";
@@ -28,7 +27,7 @@ export function MemorySections({ data, onChanged }: { data: MemoryResponse; onCh
 }
 
 export function MemoryPage() {
-	const [data, memory] = useQuery<MemoryResponse>("/api/memory", { pollMs: 5000 });
+	const [data, memory] = useMemory();
 	const [error, setError] = useState<string>();
 
 	const changed = async (reply: ActionReply) => {

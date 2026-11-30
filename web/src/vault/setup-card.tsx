@@ -1,12 +1,9 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
 import type { VaultSetup } from "../../../shared/contracts";
-import { sendAction } from "../lib/http";
+import { dismissVaultSetup } from "../lib/api";
 import { ErrorAlert } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";
-
-export const dismissSetup = (id: string) =>
-	sendAction("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
 
 export function VaultSetupCard({
 	setup,
@@ -20,7 +17,7 @@ export function VaultSetupCard({
 	const [error, setError] = useState<string>();
 	const dismiss = async () => {
 		setError(undefined);
-		const reply = await dismissSetup(setup.id);
+		const reply = await dismissVaultSetup(setup.id);
 		if (reply.ok) onDismissed();
 		else setError(reply.error);
 	};

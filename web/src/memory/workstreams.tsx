@@ -21,8 +21,8 @@ import {
 import { Textarea } from "@web/components/ui/textarea";
 import { useId, useState } from "react";
 import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "../../../shared/contracts";
+import { type ActionReply, forgetWorkstream, type OnReply, saveWorkstream } from "../lib/api";
 import { useBusy } from "../lib/busy";
-import { type ActionReply, type OnReply, sendAction } from "../lib/http";
 import { EmptyList } from "../shell/page";
 
 const STATUSES: WorkstreamStatus[] = ["active", "waiting", "completed", "cancelled"];
@@ -114,7 +114,6 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 	const [draft, setDraft] = useState<WorkstreamContent>();
 	const [busy, run] = useBusy();
 	const { content } = workstream;
-	const path = `/api/memory/workstreams/${workstream.id}`;
 	const finish = async (reply: ActionReply) => {
 		await onChanged(reply);
 		if (reply.ok) setDraft(undefined);
@@ -126,7 +125,7 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 					draft={draft}
 					busy={busy}
 					onChange={setDraft}
-					onSave={() => void run(async () => finish(await sendAction("PUT", path, { content: draft })))}
+					onSave={() => void run(async () => finish(await saveWorkstream(workstream.id, draft)))}
 					onCancel={() => setDraft(undefined)}
 				/>
 			</Item>
@@ -154,7 +153,7 @@ function WorkstreamItem({ workstream, onChanged }: { workstream: WorkstreamRecor
 					size="sm"
 					variant="ghost"
 					disabled={busy}
-					onClick={() => void run(async () => finish(await sendAction("DELETE", path)))}
+					onClick={() => void run(async () => finish(await forgetWorkstream(workstream.id)))}
 				>
 					Forget
 				</Button>
