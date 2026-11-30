@@ -197,11 +197,12 @@ describe("a preview hostname", () => {
 		const lines = log.mock.calls
 			.map(([line]) => String(line))
 			.filter((line) => line.includes("sandbox_preview"));
-		expect(lines.map((line) => Object.keys(JSON.parse(line)).sort())).toEqual([
+		const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+		expect(events.map((event) => Object.keys(event).sort())).toEqual([
 			["event", "forwardMs", "ownerMs", "status", "tokenMs"],
 			["event", "forwardMs", "ownerMs", "status", "tokenMs"],
 		]);
-		expect(lines.map((line) => JSON.parse(line).status)).toEqual([200, 404]);
+		expect(events.map((event) => event.status)).toEqual([200, 404]);
 		for (const line of lines) expect(line).not.toMatch(/eeee|secret|other-path|0123456789abcdef/);
 		expect(lines.join("")).not.toContain(token);
 	});

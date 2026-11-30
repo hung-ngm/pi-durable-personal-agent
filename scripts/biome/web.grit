@@ -1,0 +1,26 @@
+language js
+
+or {
+	or { JsModuleSource(), JsImportCallExpression() } as $node where {
+		$node <: r"(?s).*[\"']\.\./\.\./.*",
+		register_diagnostic(span = $node, message = "A relative import climbs at most one folder. Import across web/src through @web/ and the shared types through #shared/.")
+	},
+	or { JsModuleSource(), JsImportCallExpression() } as $node where {
+		$node <: r"(?s).*[\"']\.\./.*",
+		$filename <: r".*/web/src/[^/]+\.tsx?",
+		register_diagnostic(span = $node, message = "This relative import leaves web/src/. Shared Worker and Web types belong in shared/contracts/.")
+	},
+	or { JsModuleSource(), JsImportCallExpression() } as $node where {
+		$node <: r"(?s).*[\"']#(?:agent|auth|channels|container|http|integrations|lib)/.*",
+		register_diagnostic(span = $node, message = "web/src/ may not import src/. Shared Worker and Web types belong in shared/contracts/.")
+	},
+	or {
+		or { JsxName(), JsName(), JsReferenceIdentifier(), JsLiteralMemberName(), JsIdentifierBinding() } as $sink where {
+			$sink <: r"dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|srcDoc"
+		},
+		`document.write`,
+		`document.writeln`
+	} as $node where {
+		register_diagnostic(span = $node, message = "This HTML sink is banned. No HTML from the model reaches the page: render Markdown with Streamdown in web/src/chat/markdown.tsx.")
+	}
+}

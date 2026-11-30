@@ -496,15 +496,14 @@ describe("Google write tools", () => {
 		const sends = gmailWrites("/messages/send");
 		expect(sends).toHaveLength(1);
 		const { headers, body } = rfc822(sends[0]);
-		const card = JSON.parse(approval?.arguments ?? "{}");
-		expect(card).toEqual(EMAIL);
-		expect(headers).toContain(`To: ${card.to.join(", ")}`);
-		expect(headers).toContain(`Cc: ${card.cc.join(", ")}`);
-		expect(headers).toContain(`Subject: ${card.subject}`);
+		expect(JSON.parse(approval?.arguments ?? "{}")).toEqual(EMAIL);
+		expect(headers).toContain(`To: ${EMAIL.to.join(", ")}`);
+		expect(headers).toContain(`Cc: ${EMAIL.cc.join(", ")}`);
+		expect(headers).toContain(`Subject: ${EMAIL.subject}`);
 		expect(headers.find((line) => line.startsWith("Message-ID:"))).toMatch(
 			/^Message-ID: <pda-[0-9a-f-]{36}@example\.com>$/,
 		);
-		expect(body).toBe(card.body);
+		expect(body).toBe(EMAIL.body);
 		expect(await toolAudit()).toMatchObject([{ action: "gmail_send", status: "succeeded" }]);
 	});
 

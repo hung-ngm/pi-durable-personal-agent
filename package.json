@@ -24,8 +24,8 @@
 		"test": "vitest run",
 		"test:container": "vitest run --config vitest.container.config.ts",
 		"check": "bun run check:static && bun run test && bun scripts/checked-tree.ts record",
-		"check:static": "bun run typecheck && bun run lint && bun run guard && bun run build",
-		"guard": "bun scripts/guard.ts && bun test ./.claude/hooks",
+		"check:static": "bun run typecheck && bun run lint && bun run migrations && bun test ./.claude/hooks && bun run build",
+		"migrations": "bun scripts/check-migrations.ts",
 		"prepare": "git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {

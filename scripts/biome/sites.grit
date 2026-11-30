@@ -1,0 +1,140 @@
+language js
+
+// Each branch bans one construct outside the files its $filename check allows. The first branch that
+// matches a node reports it. Applied to src/** minus tests in biome.json; scripts/biome/rules.test.ts
+// holds a fixture for every branch.
+
+pattern member_read() {
+	or {
+		JsStaticMemberExpression(),
+		JsComputedMemberExpression(),
+		JsObjectBindingPatternShorthandProperty(),
+		JsObjectBindingPatternProperty()
+	}
+}
+
+or {
+	`$_.signal($...)` as $node where {
+		$filename <: not r".*/src/agent/user-agent\.ts",
+		register_diagnostic(span = $node, message = "A signal() call belongs in src/agent/user-agent.ts. Pi does not check who sends a signal. UserAgent.receive refuses anyone but the owner before it signals.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*DB|.*\[\s*[\"']DB[\"']\s*\]|DB(?:\s*=.*)?|[\"']?DB[\"']?\s*:.*)",
+		$filename <: not r".*/src/(?:http/.*|auth/.*|agent/runtime\.ts)",
+		register_diagnostic(span = $node, message = "The D1 binding belongs in src/http/, src/auth/, src/agent/runtime.ts. D1 holds only the sign-in tables and the Telegram link. User state lives in the Durable Object.")
+	},
+	`fetch($...)` as $node where {
+		$filename <: not r".*/src/(?:channels|integrations)/.*",
+		register_diagnostic(span = $node, message = "A fetch() call belongs in src/channels/, src/integrations/. Outgoing requests leave through a channel or a client module at the edge.")
+	},
+	`Date.now` as $node where {
+		$filename <: not r".*/src/(?:agent/user-agent\.ts|auth/.*|container/.*)",
+		register_diagnostic(span = $node, message = "Date.now belongs in src/agent/user-agent.ts, src/auth/, src/container/. Rules take `now` as an argument, so a test can set the clock.")
+	},
+	or { JsReferenceIdentifier(), member_read() } as $node where {
+		$node <: r"(?s)(?:.*\.\s*|.*\[\s*[\"']|[\"']?)(?:setAlarm|deleteAlarm)(?:[\"']\s*\]|[\"']?\s*[=:].*)?",
+		$filename <: not r".*/src/(?:agent/scheduler\.ts|container/.*)",
+		register_diagnostic(span = $node, message = "An alarm write belongs in src/agent/scheduler.ts, src/container/. Each Durable Object computes its next alarm in one file, so one write cannot undo another.")
+	},
+	or { `setTimeout($...)`, `setInterval($...)` } as $node where {
+		$filename <: not r".*/src/agent/scheduler\.ts",
+		register_diagnostic(span = $node, message = "A timer belongs in src/agent/scheduler.ts. A timer dies when the Durable Object is evicted. Wait with the alarm or a Pi sleep. The one timer holds the alarm handler open, and the heartbeat alarm covers its eviction.")
+	},
+	or { `crypto.randomUUID`, `Math.random` } as $node where {
+		$node <: not within JsCallExpression(callee = JsStaticMemberExpression(member = r"memo")),
+		$filename <: not r".*/src/(?:agent/user-agent\.ts|auth/.*|container/.*)",
+		register_diagnostic(span = $node, message = "A random value outside api.memo belongs in src/agent/user-agent.ts, src/auth/, src/container/. A tool or task phase can rerun. Pass the value through api.memo so the rerun gets the same one.")
+	},
+	`$_.submit($...)` as $node where {
+		$node <: not contains or {
+			JsPropertyObjectMember(name = r"requestId"),
+			JsShorthandPropertyObjectMember(name = r"requestId")
+		},
+		register_diagnostic(span = $node, message = "A submit() without a requestId is not allowed in src/. A retried message with no requestId runs the model twice.")
+	},
+	or { `JSON.parse`, `$_.json($...)` } as $node where {
+		$filename <: not r".*/src/(?:http/.*|channels/.*|integrations/.*|agent/domains/(?:memory/workstreams|routines/routines|vault/store)\.ts)",
+		register_diagnostic(span = $node, message = "JSON parsing belongs in src/http/, src/channels/, src/integrations/, and the domain files that read their own rows. Outside data becomes a typed value once, at the edge or where a module reads its own rows.")
+	},
+	or {
+		`ctx.container`,
+		`this.ctx.container`,
+		JsVariableDeclarator(id = $id, initializer = JsInitializerClause(expression = $init)) where {
+			$init <: r"(?:this\.)?ctx",
+			$id <: contains or {
+				JsObjectBindingPatternShorthandProperty(identifier = r"container"),
+				JsObjectBindingPatternProperty(member = r"container")
+			}
+		}
+	} as $node where {
+		$filename <: not r".*/src/container/.*",
+		register_diagnostic(span = $node, message = "ctx.container belongs in src/container/. Only UserSandbox drives the container. The agent reaches it through the Sandbox type over RPC.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*USER_SANDBOX|.*\[\s*[\"']USER_SANDBOX[\"']\s*\]|USER_SANDBOX(?:\s*=.*)?|[\"']?USER_SANDBOX[\"']?\s*:.*)",
+		$filename <: not r".*/src/(?:agent/user-agent|worker)\.ts",
+		register_diagnostic(span = $node, message = "The USER_SANDBOX binding belongs in src/agent/user-agent.ts, src/worker.ts. UserAgent reaches the owner's sandbox through one protected method, which the tests replace with a fake.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*USER_AGENT|.*\[\s*[\"']USER_AGENT[\"']\s*\]|USER_AGENT(?:\s*=.*)?|[\"']?USER_AGENT[\"']?\s*:.*)",
+		$filename <: not r".*/src/(?:worker\.ts|http/.*|container/egress-entrypoint\.ts)",
+		register_diagnostic(span = $node, message = "The USER_AGENT binding belongs in src/worker.ts, src/http/, src/container/egress-entrypoint.ts. The Worker routes each request to the owner's UserAgent. In the sandbox, only SandboxEgress may reach it, to hand over one outbound request.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*FILES|.*\[\s*[\"']FILES[\"']\s*\]|FILES(?:\s*=.*)?|[\"']?FILES[\"']?\s*:.*)",
+		$filename <: not r".*/src/(?:http/.*|agent/runtime\.ts)",
+		register_diagnostic(span = $node, message = "The R2 bucket belongs in src/http/, src/agent/runtime.ts. Files are stored where the upload is authorized: the Worker for owner uploads, and the agent's deps for images its tools capture.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*EXA_API_KEY|.*\[\s*[\"']EXA_API_KEY[\"']\s*\]|EXA_API_KEY(?:\s*=.*)?|[\"']?EXA_API_KEY[\"']?\s*:.*)",
+		$filename <: not r".*/src/integrations/exa\.ts",
+		register_diagnostic(span = $node, message = "EXA_API_KEY belongs in src/integrations/exa.ts. The Exa key is read where the Exa client is built, and nowhere else.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*KERNEL_API_KEY|.*\[\s*[\"']KERNEL_API_KEY[\"']\s*\]|KERNEL_API_KEY(?:\s*=.*)?|[\"']?KERNEL_API_KEY[\"']?\s*:.*)",
+		$filename <: not r".*/src/integrations/kernel\.ts",
+		register_diagnostic(span = $node, message = "KERNEL_API_KEY belongs in src/integrations/kernel.ts. The Kernel key is read where the Kernel client is built, and nowhere else.")
+	},
+	member_read() as $node where {
+		$node <: r"(?s)(?:.*\.\s*\w*(?:TOKEN|SECRET|KEY)|.*\[\s*[\"']\w*(?:TOKEN|SECRET|KEY)[\"']\s*\]|\w*(?:TOKEN|SECRET|KEY)(?:\s*=.*)?|[\"']?\w*(?:TOKEN|SECRET|KEY)[\"']?\s*:.*)",
+		$filename <: not r".*/src/(?:http/.*|auth/.*|integrations/.*|agent/runtime\.ts)",
+		register_diagnostic(span = $node, message = "A secret binding belongs in src/http/, src/auth/, src/integrations/, src/agent/runtime.ts. A secret is read where a client is built. It never reaches a tool, a task or the model.")
+	},
+	JsModuleSource() as $node where {
+		$node <: r"[\"']@onkernel/.*",
+		$filename <: not r".*/src/integrations/kernel\.ts",
+		register_diagnostic(span = $node, message = "The Kernel SDK belongs in src/integrations/kernel.ts. Kernel is reached through one client, which sets retries and timeouts and never returns a live view URL to a tool.")
+	},
+	or { JsReferenceIdentifier(), member_read() } as $node where {
+		$node <: r"(?s)(?:.*\.\s*|.*\[\s*[\"']|[\"']?)(?:getAccessToken|refreshToken)(?:[\"']\s*\]|[\"']?\s*[=:].*)?",
+		$filename <: not r".*/src/integrations/google\.ts",
+		register_diagnostic(span = $node, message = "A Google token call belongs in src/integrations/google.ts. Google tokens stay inside the Google client. A tool gets deps.google and never a token (D19).")
+	},
+	or { JsReferenceIdentifier(), member_read() } as $node where {
+		$node <: r"(?s)(?:.*\.\s*|.*\[\s*[\"']|[\"']?)openSecret(?:[\"']\s*\]|[\"']?\s*[=:].*)?",
+		$filename <: not r".*/src/agent/domains/(?:vault/.*|browser/operator/vault-fill\.ts|sandbox/egress\.ts)",
+		register_diagnostic(span = $node, message = "An openSecret() call belongs in src/agent/domains/vault/, browser/operator/vault-fill.ts, sandbox/egress.ts. A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).")
+	},
+	or { JsStringLiteralExpression(), JsTemplateExpression() } as $node where {
+		$node <: r"(?is).*\b(?:CREATE|ALTER|DROP)\s+(?:TABLE|INDEX)\b.*",
+		$filename <: not r".*/src/agent/core/db\.ts",
+		register_diagnostic(span = $node, message = "Schema DDL belongs in src/agent/core/db.ts. The Durable Object schema changes only through a numbered migration.")
+	},
+	or { JsReferenceIdentifier(), member_read() } as $node where {
+		$node <: r"(?s)(?:.*\.\s*|.*\[\s*[\"']|[\"']?)deleteAll(?:[\"']\s*\]|[\"']?\s*[=:].*)?",
+		register_diagnostic(span = $node, message = "deleteAll() is not allowed in src/. It erases everything the owner's Durable Object holds.")
+	},
+	JsStaticMemberExpression(member = r"stack") as $node where {
+		register_diagnostic(span = $node, message = "An error stack is not allowed in src/. A stack trace sent to a caller or a model leaks internals.")
+	},
+	or { JsReferenceIdentifier(), JsIdentifierBinding(), JsName(), JsLiteralMemberName(), JsStringLiteralExpression() } as $node where {
+		$node <: r"[\"']?[A-Z0-9_]*(?:TOKEN|SECRET|KEY)[\"']?",
+		$filename <: r".*/src/container/.*",
+		register_diagnostic(span = $node, message = "This names a secret binding. The sandbox never reaches a secret, so no secret goes into the image, start() or a command (D45).")
+	},
+	or { JsShorthandNamedImportSpecifier(), JsNamedImportSpecifier() } as $node where {
+		$node <: r"(?s)(?:type\s+)?(?:VaultPayload|AddVaultItem)\b.*",
+		$filename <: r".*/src/channels/.*",
+		register_diagnostic(span = $node, message = "VaultPayload and AddVaultItem hold a vault value, and a channel must never carry one.")
+	}
+}

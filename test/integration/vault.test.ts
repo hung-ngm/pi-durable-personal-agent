@@ -205,7 +205,8 @@ describe("vault routes", () => {
 		expect(added.status).toBe(201);
 		const listed = await SELF.fetch(`${ORIGIN}/api/vault/items`, { headers: authed() });
 		const text = await listed.text();
-		expect(JSON.parse(text).map((item: { name: string }) => item.name)).toEqual(["example-key", "github"]);
+		const items = JSON.parse(text) as { name: string }[];
+		expect(items.map((item) => item.name)).toEqual(["example-key", "github"]);
 		expect(leaks(text)).toEqual([]);
 		expect(leaks(text, "sk-live-0123456789")).toEqual([]);
 
@@ -256,8 +257,8 @@ describe("vault setup", () => {
 		);
 	const setupsIn = (frames: string[]) =>
 		frames.flatMap((frame) => {
-			const parsed = JSON.parse(frame);
-			return parsed.type === "state" ? [parsed.setups as { id: string; name: string }[]] : [];
+			const parsed = JSON.parse(frame) as { type: string; setups: { id: string; name: string }[] };
+			return parsed.type === "state" ? [parsed.setups] : [];
 		});
 
 	it("saves a secret from a web form card that the model never sees, and the next turn gets the handle", async () => {
@@ -293,8 +294,8 @@ describe("vault setup", () => {
 		const fresh = await openSocket(session.cookie);
 		await until(() => fresh.frames.length >= 2);
 		expect(setupsIn(fresh.frames)).toEqual([[]]);
-		const view = JSON.parse(fresh.frames[0] ?? "{}");
-		const saved = view.view.entries.filter((entry: { kind: string }) => entry.kind === "app.vault_saved");
+		const view = JSON.parse(fresh.frames[0] ?? "{}") as { view: { entries: { kind: string }[] } };
+		const saved = view.view.entries.filter((entry) => entry.kind === "app.vault_saved");
 		expect(saved).toHaveLength(1);
 		fresh.socket.close();
 	});

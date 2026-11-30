@@ -28,7 +28,7 @@ export default defineConfig(async () => ({
 		projects: [
 			{
 				extends: true,
-				test: { name: "unit", include: ["src/**/*.test.ts", "web/src/**/*.test.ts"] },
+				test: { name: "unit", include: ["src/**/*.test.ts", "web/src/**/*.test.ts", "scripts/**/*.test.ts"] },
 			},
 			{
 				extends: true,

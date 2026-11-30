@@ -159,6 +159,22 @@
 		{
 			"includes": ["src/**", "shared/**", "web/src/**", "test/**", "scripts/**"],
 			"plugins": ["./scripts/biome/no-plan-step-names.grit"]
+		},
+		{
+			"includes": ["src/**"],
+			"plugins": ["./scripts/biome/src-imports.grit"]
+		},
+		{
+			"includes": ["shared/**"],
+			"plugins": ["./scripts/biome/shared.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts"],
+			"plugins": ["./scripts/biome/sites.grit"]
+		},
+		{
+			"includes": ["web/src/**"],
+			"plugins": ["./scripts/biome/web.grit"]
 		}
 	]
 }

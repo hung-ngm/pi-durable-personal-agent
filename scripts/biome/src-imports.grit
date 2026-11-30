@@ -1,0 +1,88 @@
+language js
+
+// A cross-folder import goes through a package.json alias, so the first two branches keep every relative
+// import inside its top-level folder and each layer below names its targets by alias. A layer whose
+// message ends "Type imports are fine." skips `import type` and `export type`.
+
+or {
+	JsModuleSource() as $node where {
+		$node <: r"[\"']\.\./\.\./.*",
+		register_diagnostic(span = $node, message = "A relative import climbs at most one folder. Import across folders through a #alias from package.json imports.")
+	},
+	JsModuleSource() as $node where {
+		$node <: r"[\"']\.\./.*",
+		$filename <: r".*/src/(?:[^/]+/)?[^/]+\.ts",
+		register_diagnostic(span = $node, message = "This relative import leaves its top-level folder. Import across folders through a #alias from package.json imports.")
+	},
+	or { JsModuleSource(), JsImportCallExpression() } as $node where {
+		$node <: r"(?s).*[\"'](?:#agent/domains/[^/\"']+/[^\"']+|\.\.?/domains/[^/\"']+/[^\"']+)[\"'].*",
+		$node <: not r"(?s).*[\"'](?:\.\.?/domains/[^/\"']+/index)[\"'].*",
+		$filename <: r".*/src/agent/(?:[^/]+\.ts|[^/]+/[^/]+\.ts)",
+		$filename <: not r".*/src/agent/domains/.*",
+		register_diagnostic(span = $node, message = "This file is private to its domain. Import it through the folder, whose index.ts is the domain's one public file.")
+	},
+	JsModuleSource() as $node where {
+		$node <: r"[\"']\.\./[^/\"']+/[^\"']+[\"']",
+		$node <: not r"[\"']\.\./[^/\"']+/index[\"']",
+		$filename <: r".*/src/agent/domains/[^/]+/[^/]+\.ts",
+		register_diagnostic(span = $node, message = "This file is private to its domain. Import it through the folder, whose index.ts is the domain's one public file.")
+	},
+	or { JsImport(), JsExport(), JsImportCallExpression() } as $node where {
+		$node <: contains or { JsModuleSource(), JsStringLiteralExpression() } as $source,
+		or {
+			and {
+				$filename <: r".*/src/agent/core/.*",
+				$source <: r"[\"'](?:#agent/(?:domains|owner)/.*|#agent/(?:runtime|registry|user-agent)|\.\./(?:domains|owner)/.*|\.\./(?:runtime|registry|user-agent))[\"']",
+				register_diagnostic(span = $source, message = "src/agent/core/ may not import a domain, src/agent/owner/, or what composes them. core/ is the plumbing every domain shares, so it depends on no domain and on nothing that composes them.")
+			},
+			and {
+				$filename <: not r".*/src/(?:worker\.ts|container/.*)",
+				$source <: r"[\"']#container/user-sandbox[\"']",
+				register_diagnostic(span = $source, message = "Only the Worker entry exports the UserSandbox class. Everything else reaches it through the types and headers in src/container/protocol.ts.")
+			},
+			and {
+				$node <: not r"(?s)(?:import|export)\s+type\b.*",
+				or {
+					and {
+						$source <: r"[\"']@web/.*[\"']",
+						register_diagnostic(span = $source, message = "src/ may not import web/. The Worker never depends on tests or the web app. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/agent/domains/.*",
+						$source <: r"[\"'](?:cloudflare:.*|#(?:http|auth|channels|integrations)/.*|#agent/(?:user-agent|runtime|registry|core/reply))[\"']",
+						register_diagnostic(span = $source, message = "src/agent/domains/ may not import this. A domain's rules are plain functions over Db, and its tools reach the outside only through the deps type its index.ts exports, which src/agent/runtime.ts builds. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/container/.*",
+						$source <: r"[\"']#(?:agent|http|auth|channels|integrations)/.*[\"']",
+						register_diagnostic(span = $source, message = "src/container/ may not import this. The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/container/egress-entrypoint.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/agent/.*",
+						$filename <: not r".*/src/agent/user-agent\.ts",
+						$source <: r"[\"'](?:#http/.*|#agent/user-agent|\.\.?/user-agent)[\"']",
+						register_diagnostic(span = $source, message = "src/agent/ may not import src/http/ or src/agent/user-agent. The agent never depends on the Worker entry, its HTTP routes, or the Durable Object class that hosts it. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/integrations/.*",
+						$source <: r"[\"']#(?:http|channels|agent)/.*[\"']",
+						register_diagnostic(span = $source, message = "src/integrations/ may not import this. A client for an outside service knows nothing about the agent. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/channels/.*",
+						$source <: r"[\"']#(?:http|auth|agent)/.*[\"']",
+						register_diagnostic(span = $source, message = "src/channels/ may not import this. A channel carries messages and knows nothing about the agent. Type imports are fine.")
+					},
+					and {
+						$filename <: r".*/src/auth/.*",
+						$source <: r"[\"']#(?:http|channels|agent)/.*[\"']",
+						register_diagnostic(span = $source, message = "src/auth/ may not import this. Sign-in knows nothing about the agent. Type imports are fine.")
+					}
+				}
+			}
+		}
+	},
+	JsImportCallExpression() as $node where {
+		register_diagnostic(span = $node, message = "A dynamic import() is not allowed. Import at the top of the file, so the layer rules see every dependency.")
+	}
+}
