@@ -1,10 +1,10 @@
 import { createExecutionContext, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deniedHosts } from "../src/agent/sandbox/egress";
-import { exposePort, previewDomain, previewHost, previewLink } from "../src/agent/sandbox/ports";
-import { closeSessions, recordSession } from "../src/agent/sandbox/sessions";
-import { sandboxTools } from "../src/agent/tools/sandbox";
+import { deniedHosts } from "../src/agent/domains/sandbox/egress";
+import { exposePort, previewDomain, previewHost, previewLink } from "../src/agent/domains/sandbox/ports";
+import { closeSessions, recordSession } from "../src/agent/domains/sandbox/sessions";
+import { sandboxTools } from "../src/agent/domains/sandbox/tools";
 import { handle } from "../src/http/app";
 import type { Sandbox, Session as SandboxSession } from "../src/sandbox/user-sandbox";
 import {

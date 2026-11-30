@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "../../src/agent/db";
-import { allowHosts, parseHost } from "../../src/agent/sandbox/hosts";
+import { allowHosts, parseHost } from "../../src/agent/domains/sandbox/hosts";
 import { fakeHost } from "../helpers";
 
 const ORIGIN = "origin.test";

@@ -2,8 +2,8 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { saveImage } from "../src/agent/browser/images";
-import type { AddVaultItem } from "../src/agent/vault/types";
+import { saveImage } from "../src/agent/domains/browser/images";
+import type { AddVaultItem } from "../src/agent/domains/vault/types";
 import {
 	capture,
 	complete,

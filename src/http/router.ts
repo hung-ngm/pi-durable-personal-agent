@@ -1,6 +1,6 @@
 import type { ApiError } from "../../shared/contracts";
-import type { Parsed } from "../agent/memory/parse";
 import type { UserAgent } from "../agent/user-agent";
+import type { Parsed } from "../lib/parse";
 
 type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 409 | 503;
 

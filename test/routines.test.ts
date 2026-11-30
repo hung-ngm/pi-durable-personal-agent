@@ -3,11 +3,11 @@ import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine, Timing } from "../shared/contracts";
 import { auditRows } from "../src/agent/audit";
+import { ownerTools } from "../src/agent/domains/owner/tools";
+import { openQuestion } from "../src/agent/domains/routines/questions";
+import { STALE_RUN_MS } from "../src/agent/domains/routines/routines";
+import { latestRun, nextRun } from "../src/agent/domains/routines/timing";
 import { type RoutineRun, replyTask } from "../src/agent/reply";
-import { openQuestion } from "../src/agent/routines/questions";
-import { STALE_RUN_MS } from "../src/agent/routines/routines";
-import { latestRun, nextRun } from "../src/agent/routines/timing";
-import { ownerTools } from "../src/agent/tools/owner";
 
 import {
 	eventually,

@@ -5,8 +5,8 @@
 		]
 	},
 	"casts": {
-		"src/agent/memory/personal-info.ts": 1,
-		"src/agent/routines/timing.ts": 1,
+		"src/agent/domains/memory/personal-info.ts": 1,
+		"src/agent/domains/routines/timing.ts": 1,
 		"src/http/router.ts": 1
 	},
 	"migrations": {

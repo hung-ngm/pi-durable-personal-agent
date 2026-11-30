@@ -1,8 +1,8 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Approval } from "../src/agent/approvals/approvals";
 import { type AuditRow, auditRows } from "../src/agent/audit";
+import type { Approval } from "../src/agent/domains/approvals/approvals";
 import { replyTask } from "../src/agent/reply";
 import { devToolsEnabled } from "../src/agent/runtime";
 import {

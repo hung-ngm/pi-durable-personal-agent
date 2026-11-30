@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { DirectoryBackup, type DirectoryBackupRecord, Files, SandboxFileError } from "@cloudflare/sandbox";
+import { errorText } from "../lib/parse";
 import {
 	afterFailure,
 	afterSave,
@@ -81,7 +82,6 @@ function problem(status: 502 | 503, kind: PreviewProblem, text: string): Respons
 }
 
 const log = (fields: { event: string } & Record<string, unknown>) => console.log(JSON.stringify(fields));
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 const encoder = new TextEncoder();
 const utf8Length = (text: string) => encoder.encode(text).length;

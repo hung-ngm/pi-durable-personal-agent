@@ -15,35 +15,44 @@ import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/we
 import { sendOutbound } from "../integrations/egress";
 import { sha256Hex } from "../lib/encoding";
 import type { Sandbox } from "../sandbox/user-sandbox";
-import { HEARTBEAT_MS, nextAlarm, WAIT_BUDGET_MS } from "./alarm";
-import { Decision } from "./approvals/gate";
-import { decide } from "./approvals/notices";
-import { browserLiveView, stopBrowserTask } from "./browser/control";
-import { type BrowserImage, findImages } from "./browser/images";
 import { type Db, openDb } from "./db";
-import { type Inbound, type MessageInbound, modelText } from "./intake";
-import { updatePersonalInfo } from "./memory/personal-info";
-import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
-import { readMemory } from "./memory/recall";
+import { Decision } from "./domains/approvals/gate";
+import { decide } from "./domains/approvals/notices";
+import { browserLiveView, stopBrowserTask } from "./domains/browser/control";
+import { type BrowserImage, findImages } from "./domains/browser/images";
+import { updatePersonalInfo } from "./domains/memory/personal-info";
+import { addFact, type FactResult, forgetFact, replaceFact } from "./domains/memory/profile";
+import { readMemory } from "./domains/memory/recall";
 import {
 	forgetWorkstream,
 	type SaveWorkstreamInput,
 	type SaveWorkstreamResult,
 	saveWorkstream,
-} from "./memory/workstreams";
-import { questionAnsweredBy } from "./routines/questions";
-import { failStaleRuns, listRoutines, nextDueAt } from "./routines/routines";
-import { startDueRuns } from "./routines/start";
+} from "./domains/memory/workstreams";
+import { Answer } from "./domains/owner/tools";
+import { questionAnsweredBy } from "./domains/routines/questions";
+import { failStaleRuns, listRoutines, nextDueAt } from "./domains/routines/routines";
+import { startDueRuns } from "./domains/routines/start";
+import { egress } from "./domains/sandbox/egress";
+import { type PreviewTarget, previewTarget } from "./domains/sandbox/ports";
+import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault/setups";
+import type { AddResult, AddVaultItem } from "./domains/vault/types";
+import { type Inbound, type MessageInbound, modelText } from "./intake";
 import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
-import { egress } from "./sandbox/egress";
-import { type PreviewTarget, previewTarget } from "./sandbox/ports";
-import { Answer } from "./tools/owner";
-import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./vault/setups";
-import type { AddResult, AddVaultItem } from "./vault/types";
 
 const context = BACKGROUND_CONTEXT;
 
 const ENTRY_PAGE = 50;
+
+const HEARTBEAT_MS = 30_000;
+const WAIT_BUDGET_MS = 10 * 60_000;
+
+function nextAlarm(now: number, wake: Wake, routineDueAt: number | undefined): number | undefined {
+	const candidates = [wake.active ? now + HEARTBEAT_MS : undefined, wake.at, routineDueAt].filter(
+		(at): at is number => at !== undefined,
+	);
+	return candidates.length === 0 ? undefined : Math.min(...candidates);
+}
 
 export class UserAgent extends DurableObject<Env> {
 	#ownerId!: string;

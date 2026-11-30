@@ -1,7 +1,7 @@
 import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AddVaultItem } from "../src/agent/vault/types";
+import type { AddVaultItem } from "../src/agent/domains/vault/types";
 import {
 	fakeTelegram,
 	linkTelegram,

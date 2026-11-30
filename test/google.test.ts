@@ -2,8 +2,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Approval } from "../src/agent/approvals/approvals";
 import { auditRows } from "../src/agent/audit";
+import type { Approval } from "../src/agent/domains/approvals/approvals";
 import { UNTRUSTED_LIMIT } from "../src/agent/tool-kit";
 import { GOOGLE_SCOPES } from "../src/auth/options";
 import { googleClient } from "../src/integrations/google";

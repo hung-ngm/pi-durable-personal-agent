@@ -13,13 +13,13 @@ import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
 import type { Sandbox } from "../sandbox/user-sandbox";
-import type { Approval } from "./approvals/approvals";
-import type { Risk, ToolRisk } from "./approvals/policy";
 import type { Db } from "./db";
+import type { Approval } from "./domains/approvals/approvals";
+import type { Risk, ToolRisk } from "./domains/approvals/policy";
+import type { DeniedHosts } from "./domains/sandbox/egress";
+import type { Vault } from "./domains/vault/vault";
 import type { Mode } from "./modes";
 import type { ReplyTask } from "./reply";
-import type { DeniedHosts } from "./sandbox/egress";
-import type { Vault } from "./vault/vault";
 
 export type BrowserModel = { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 

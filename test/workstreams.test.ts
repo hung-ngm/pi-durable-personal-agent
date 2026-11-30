@@ -9,7 +9,7 @@ import {
 	recallWorkstreams,
 	refineWorkstreamSave,
 	saveWorkstream,
-} from "../src/agent/memory/workstreams";
+} from "../src/agent/domains/memory/workstreams";
 import {
 	fakeTelegram,
 	lastModelView,

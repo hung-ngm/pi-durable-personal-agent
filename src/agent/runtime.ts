@@ -25,21 +25,33 @@ import { googleClient } from "../integrations/google";
 import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
 import type { Sandbox } from "../sandbox/user-sandbox";
-import { approvalGate } from "./approvals/gate";
-import { type ApprovalNoticeDeps, approvalClosed, approvalOpened } from "./approvals/notices";
 import { effects, settleInterruptedEffects } from "./audit";
-import { findImages } from "./browser/images";
 import type { Db } from "./db";
 import { sendToOwner } from "./delivery";
-import { personalInfoSection, profileSection, workstreamsSection } from "./memory/recall";
+import { approvalGate } from "./domains/approvals/gate";
+import { type ApprovalNoticeDeps, approvalClosed, approvalOpened } from "./domains/approvals/notices";
+import { findImages } from "./domains/browser/images";
+import { BROWSER_STATE_TOOLS, browserWorkerTools, runBrowserTools } from "./domains/browser/tools";
+import { calendarTools, contactsTools, gmailTools } from "./domains/google/tools";
+import { personalInfoSection, profileSection, workstreamsSection } from "./domains/memory/recall";
+import { memoryTools } from "./domains/memory/tools";
+import { ownerTools } from "./domains/owner/tools";
+import { recordOutcome, routineForConversation } from "./domains/routines/routines";
+import type { RoutineStartDeps } from "./domains/routines/start";
+import { routineTools } from "./domains/routines/tools";
+import { type DeniedHosts, deniedHosts } from "./domains/sandbox/egress";
+import { allowedHosts } from "./domains/sandbox/hosts";
+import { previewDomain } from "./domains/sandbox/ports";
+import { sandboxTools } from "./domains/sandbox/tools";
+import { devTools } from "./domains/vault/dev-tools";
+import { maskExtension } from "./domains/vault/hooks";
+import type { FollowUp, SetupFollowUpDeps } from "./domains/vault/setups";
+import { vaultTools } from "./domains/vault/tools";
+import { Vault } from "./domains/vault/vault";
+import { webTools } from "./domains/web/tools";
 import { type MemorySection, type Mode, modeOf, SECTIONS, setMode } from "./modes";
 import { COORDINATOR_RULES, PERSONA, routineRules, sandboxRules, WORKER_PERSONA } from "./prompts";
 import { type ReplyInput, replyTask } from "./reply";
-import { recordOutcome, routineForConversation } from "./routines/routines";
-import type { RoutineStartDeps } from "./routines/start";
-import { type DeniedHosts, deniedHosts } from "./sandbox/egress";
-import { allowedHosts } from "./sandbox/hosts";
-import { previewDomain } from "./sandbox/ports";
 import {
 	type AgentDeps,
 	type BrowserModel,
@@ -48,21 +60,6 @@ import {
 	toolTiming,
 	untrusted,
 } from "./tool-kit";
-import { BROWSER_STATE_TOOLS, browserWorkerTools } from "./tools/browser-worker";
-import { calendarTools } from "./tools/calendar";
-import { contactsTools } from "./tools/contacts";
-import { devTools } from "./tools/dev";
-import { gmailTools } from "./tools/gmail";
-import { memoryTools } from "./tools/memory";
-import { ownerTools } from "./tools/owner";
-import { routineTools } from "./tools/routines";
-import { runBrowserTools } from "./tools/run-browser";
-import { sandboxTools } from "./tools/sandbox";
-import { vaultTools } from "./tools/vault";
-import { webTools } from "./tools/web";
-import { maskExtension } from "./vault/hooks";
-import type { FollowUp, SetupFollowUpDeps } from "./vault/setups";
-import { Vault } from "./vault/vault";
 import { type WebSocketHub, webSocketHub } from "./ws-hub";
 
 const context = BACKGROUND_CONTEXT;

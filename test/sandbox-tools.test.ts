@@ -2,7 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { auditRows } from "../src/agent/audit";
-import { allowHosts, type Host, parseHost } from "../src/agent/sandbox/hosts";
+import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
 import {
 	afterFailure,
 	afterSave,

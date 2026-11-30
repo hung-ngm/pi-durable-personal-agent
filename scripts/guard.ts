@@ -33,18 +33,6 @@ type Violation = { file: string; line: number; message: string };
 type Layer = { from: string; mayNotImport: string[]; why: string; except?: string[]; types?: true };
 type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node) => boolean };
 
-const PURE_RULES_MAY_NOT_IMPORT = [
-	"cloudflare:",
-	"src/worker",
-	"src/http/",
-	"src/auth/",
-	"src/channels/",
-	"src/agent/user-agent",
-	"src/agent/runtime",
-	"src/agent/reply",
-	"src/agent/tools/",
-];
-
 const LAYERS: Layer[] = [
 	{ from: "src/", mayNotImport: ["test/", "web/"], why: "The Worker never depends on tests or the web app." },
 	{
@@ -60,24 +48,20 @@ const LAYERS: Layer[] = [
 		types: true,
 	},
 	{
-		from: "src/agent/memory/",
-		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
-		why: "Memory rules are plain functions over Db.",
-	},
-	{
-		from: "src/agent/routines/",
-		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
-		why: "Routine rules are plain functions over Db.",
-	},
-	{
-		from: "src/agent/vault/",
-		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
-		why: "Vault rules are plain functions over Db and a key.",
-	},
-	{
-		from: "src/agent/sandbox/",
-		mayNotImport: PURE_RULES_MAY_NOT_IMPORT,
-		why: "Sandbox rules are plain functions over Db.",
+		from: "src/agent/domains/",
+		except: ["src/agent/domains/approvals/notices.ts"],
+		mayNotImport: [
+			"cloudflare:",
+			"src/worker",
+			"src/http/",
+			"src/auth/",
+			"src/channels/",
+			"src/integrations/",
+			"src/agent/user-agent",
+			"src/agent/runtime",
+			"src/agent/reply",
+		],
+		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds. Approval notices alone format the Telegram message.",
 	},
 	{
 		from: SANDBOX,
@@ -93,28 +77,14 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: "src/",
-		except: ["src/agent/vault/"],
-		mayNotImport: ["src/agent/vault/crypto"],
-		why: "Only the vault store encrypts and decrypts.",
+		except: ["src/agent/domains/vault/"],
+		mayNotImport: ["src/agent/domains/vault/crypto", "src/agent/domains/vault/store"],
+		why: "Only the vault store encrypts and decrypts. Everything else goes through Vault.",
 	},
 	{
 		from: "src/agent/",
 		mayNotImport: ["src/worker", "src/http/", "src/agent/user-agent"],
 		why: "The agent never depends on the Worker entry, its HTTP routes, or the Durable Object class that hosts it.",
-	},
-	{
-		from: "src/agent/tools/",
-		mayNotImport: [
-			"cloudflare:",
-			"src/worker",
-			"src/http/",
-			"src/auth/",
-			"src/channels/",
-			"src/integrations/",
-			"src/agent/user-agent",
-			"src/agent/runtime",
-		],
-		why: "A tool reaches the outside only through AgentDeps, which src/agent/runtime.ts builds.",
 	},
 	{
 		from: "src/integrations/",
@@ -255,9 +225,9 @@ const SITES: Site[] = [
 			"src/http/",
 			"src/channels/",
 			"src/integrations/",
-			"src/agent/memory/workstreams.ts",
-			"src/agent/routines/routines.ts",
-			"src/agent/vault/store.ts",
+			"src/agent/domains/memory/workstreams.ts",
+			"src/agent/domains/routines/routines.ts",
+			"src/agent/domains/vault/store.ts",
 		],
 		why: "Outside data becomes a typed value once, at the edge or where a module reads its own rows.",
 		matches: (node) => named(node, "JSON", "parse") || calls(node, ["json"]),
@@ -322,10 +292,9 @@ const SITES: Site[] = [
 	{
 		what: "an openSecret() call",
 		only: [
-			"src/agent/vault/",
-			"src/agent/tools/dev.ts",
-			"src/agent/tools/browser-vault.ts",
-			"src/agent/sandbox/egress.ts",
+			"src/agent/domains/vault/",
+			"src/agent/domains/browser/worker-vault.ts",
+			"src/agent/domains/sandbox/egress.ts",
 		],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",
 		matches: (node) => mentions(node, ["openSecret"]),
@@ -681,28 +650,50 @@ function unusedShadcnFiles(files: string[]): Violation[] {
 
 const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 	{
-		file: "src/agent/tools/t.ts",
+		file: "src/agent/domains/web/t.ts",
 		text: "const { openSecret } = deps.vault;\nopenSecret(name, sink);",
 		message: /openSecret/,
 	},
-	{ file: "src/agent/tools/t.ts", text: 'deps.vault["openSecret"](name, sink);', message: /openSecret/ },
-	{ file: "src/agent/sandbox/hosts.ts", text: "deps.vault.openSecret(name, sink);", message: /openSecret/ },
+	{
+		file: "src/agent/domains/web/t.ts",
+		text: 'deps.vault["openSecret"](name, sink);',
+		message: /openSecret/,
+	},
+	{
+		file: "src/agent/domains/sandbox/hosts.ts",
+		text: "deps.vault.openSecret(name, sink);",
+		message: /openSecret/,
+	},
+	{
+		file: "src/agent/domains/web/t.ts",
+		text: 'import { exaClient } from "../../../integrations/exa";',
+		message: /may not import src\/integrations\/exa/,
+	},
+	{
+		file: "src/agent/domains/sandbox/t.ts",
+		text: 'import { openSecret } from "../vault/store";',
+		message: /may not import src\/agent\/domains\/vault\/store/,
+	},
 	{ file: "src/agent/t.ts", text: "deleteAll.call(storage);", message: /deleteAll/ },
 	{ file: "src/agent/t.ts", text: 'storage["deleteAll"]();', message: /deleteAll/ },
 	{
-		file: "src/agent/tools/t.ts",
+		file: "src/agent/domains/web/t.ts",
 		text: "const { getAccessToken } = google;\ngetAccessToken();",
 		message: /Google token/,
 	},
 	{ file: "src/agent/t.ts", text: 'import { setAlarm } from "./x";\nsetAlarm(1);', message: /alarm write/ },
-	{ file: "src/agent/tools/t.ts", text: "storage.setAlarm(Date.now());", message: /alarm write/ },
-	{ file: "src/agent/tools/t.ts", text: "const { TELEGRAM_BOT_TOKEN } = env;", message: /secret binding/ },
-	{ file: "src/agent/tools/t.ts", text: 'env["VAULT_MASTER_KEY"];', message: /secret binding/ },
+	{ file: "src/agent/domains/web/t.ts", text: "storage.setAlarm(Date.now());", message: /alarm write/ },
+	{
+		file: "src/agent/domains/web/t.ts",
+		text: "const { TELEGRAM_BOT_TOKEN } = env;",
+		message: /secret binding/,
+	},
+	{ file: "src/agent/domains/web/t.ts", text: 'env["VAULT_MASTER_KEY"];', message: /secret binding/ },
 	{ file: "src/agent/t.ts", text: "const { DB } = env;", message: /D1 binding/ },
 	{ file: "src/agent/t.ts", text: "this.ctx.container.start();", message: /ctx\.container/ },
 	{ file: "src/agent/t.ts", text: "const { container } = this.ctx;", message: /ctx\.container/ },
 	{
-		file: "src/agent/tools/t.ts",
+		file: "src/agent/domains/web/t.ts",
 		text: "env.USER_SANDBOX.getByName(id);",
 		message: /USER_SANDBOX/,
 	},
