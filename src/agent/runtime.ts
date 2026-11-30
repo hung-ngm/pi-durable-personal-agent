@@ -68,7 +68,9 @@ const ADMITTED_LIMIT = 2_000;
 
 export type ModelAccess = { models: Models; model: ModelRef; thinkingLevel: ModelThinkingLevel };
 
-export function gatewayModels(env: Env): ModelAccess {
+type ThinkingOn = Exclude<ModelThinkingLevel, "off">;
+
+export function gatewayModels(env: Env): ModelAccess & { thinkingLevel: ThinkingOn } {
 	const values: Record<string, string> = {
 		CLOUDFLARE_API_KEY: env.CF_AIG_TOKEN,
 		CLOUDFLARE_ACCOUNT_ID: env.AI_GATEWAY_ACCOUNT_ID,
@@ -78,7 +80,6 @@ export function gatewayModels(env: Env): ModelAccess {
 		authContext: { env: async (name) => values[name] || undefined, fileExists: async () => false },
 	});
 	models.setProvider(cloudflareAIGatewayProvider());
-	// Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists "off" for it, so never send "off".
 	return { models, model: { provider: "cloudflare-ai-gateway", modelId: env.MODEL }, thinkingLevel: "low" };
 }
 

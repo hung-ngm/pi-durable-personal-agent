@@ -33,13 +33,14 @@ export const route = (method: string, pathname: string, handle: Route["handle"])
 	handle,
 });
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 export const withJson =
 	(handle: (context: Context, body: Record<string, unknown>) => Promise<Response>): Route["handle"] =>
 	async (context) => {
 		const body: unknown = await context.request.json().catch(() => null);
-		return typeof body === "object" && body !== null && !Array.isArray(body)
-			? handle(context, body as Record<string, unknown>)
-			: errorResponse(400, "expected a JSON object");
+		return isObject(body) ? handle(context, body) : errorResponse(400, "expected a JSON object");
 	};
 
 export const ID = "([A-Za-z0-9\\-]{1,64})";

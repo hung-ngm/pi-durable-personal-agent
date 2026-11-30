@@ -1,0 +1,9 @@
+language js
+
+or {
+	TsAsExpression(ty = $type),
+	TsTypeAssertionExpression(ty = $type)
+} as $cast where {
+	$type <: not r"const",
+	register_diagnostic(span = $cast, message = "A type cast is banned. Parse the value at the boundary, narrow it with a type guard, or use satisfies.")
+}

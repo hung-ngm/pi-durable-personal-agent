@@ -1,0 +1,12 @@
+language js
+
+or {
+	JsIdentifierBinding(),
+	TsIdentifierBinding(),
+	JsLiteralMemberName(),
+	JsPrivateClassMemberName(),
+	TsTypeParameterName()
+} as $name where {
+	$name <: r"#?(?:.*_)?[sS][0-9]+[a-z]?(?:_.*)?|#?[sS][0-9]+[a-z]?[A-Z].*",
+	register_diagnostic(span = $name, message = "This name carries a plan step id. Name it after what it holds.")
+}

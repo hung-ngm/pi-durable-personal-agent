@@ -89,6 +89,76 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["web/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"react": {
+										"importNames": ["useEffect", "useLayoutEffect", "useInsertionEffect"],
+										"message": "Effects are banned. Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler."
+									}
+								}
+							}
+						}
+					},
+					"nursery": {
+						"noJsRestrictedProperties": {
+							"level": "error",
+							"options": {
+								"entries": [
+									{
+										"property": "useEffect",
+										"message": "Effects are banned. Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler."
+									},
+									{
+										"property": "useLayoutEffect",
+										"message": "Effects are banned. Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler."
+									},
+									{
+										"property": "useInsertionEffect",
+										"message": "Effects are banned. Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["web/src/**", "!web/src/components/ui/**"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noRestrictedElements": {
+							"level": "error",
+							"options": {
+								"elements": {
+									"button": "A raw <button> is banned outside web/src/components/ui. Render the shadcn component from @web/components/ui.",
+									"input": "A raw <input> is banned outside web/src/components/ui. Render the shadcn component from @web/components/ui.",
+									"select": "A raw <select> is banned outside web/src/components/ui. Render the shadcn component from @web/components/ui.",
+									"textarea": "A raw <textarea> is banned outside web/src/components/ui. Render the shadcn component from @web/components/ui.",
+									"table": "A raw <table> is banned outside web/src/components/ui. Render the shadcn component from @web/components/ui."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/**", "shared/**", "web/src/**"],
+			"plugins": ["./scripts/biome/no-type-casts.grit"]
+		},
+		{
+			"includes": ["src/**", "shared/**", "web/src/**", "test/**", "scripts/**"],
+			"plugins": ["./scripts/biome/no-plan-step-names.grit"]
 		}
 	]
 }

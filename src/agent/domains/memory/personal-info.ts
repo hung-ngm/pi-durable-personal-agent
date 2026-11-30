@@ -26,8 +26,19 @@ const isField = (name: string): name is Field => Object.hasOwn(FIELDS, name);
 
 const FIELD_NAMES: readonly Field[] = Object.keys(FIELDS).filter(isField);
 
-const eachField = <T>(make: (name: Field, spec: FieldSpec) => T) =>
-	Object.fromEntries(FIELD_NAMES.map((name) => [name, make(name, FIELDS[name])])) as Record<Field, T>;
+const eachField = <T>(make: (name: Field, spec: FieldSpec) => T): Record<Field, T> => ({
+	firstName: make("firstName", FIELDS.firstName),
+	lastName: make("lastName", FIELDS.lastName),
+	email: make("email", FIELDS.email),
+	phone: make("phone", FIELDS.phone),
+	dateOfBirth: make("dateOfBirth", FIELDS.dateOfBirth),
+	addressLine1: make("addressLine1", FIELDS.addressLine1),
+	addressLine2: make("addressLine2", FIELDS.addressLine2),
+	city: make("city", FIELDS.city),
+	region: make("region", FIELDS.region),
+	postalCode: make("postalCode", FIELDS.postalCode),
+	countryCode: make("countryCode", FIELDS.countryCode),
+});
 
 const PERSONAL_INFO_FIELDS = eachField((_, spec) =>
 	nullable(str({ description: spec.format ?? `At most ${spec.max} characters` })),

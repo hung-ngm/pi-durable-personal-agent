@@ -73,7 +73,7 @@ function fromWallClock(
 type Calendar = Extract<Timing, { kind: "calendar" }>;
 
 function calendarRuns(timing: Calendar, around: number, direction: 1 | -1): Iterable<number> {
-	const [hour, minute] = timing.time.split(":").map(Number) as [number, number];
+	const [hour = 0, minute = 0] = timing.time.split(":").map(Number);
 	const start = zonedParts(around, timing.tz);
 	const midnight = Date.UTC(start.year, start.month - 1, start.day);
 	return (function* () {

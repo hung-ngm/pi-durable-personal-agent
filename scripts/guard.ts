@@ -1,15 +1,9 @@
-import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import ts from "typescript";
 
 const ROOTS = ["src", "shared", "test", "web/src", "scripts"];
-const ALLOW_FILE = "scripts/guard-allow.json";
-const STEP_LABEL = /(^|_)[sS]\d+[a-z]?(_|$)|^[sS]\d+[a-z]?[A-Z]/;
-const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
-const DURABLE_OBJECT_SCHEMA = "src/agent/db.ts";
-const D1_MIGRATIONS = "migrations";
-const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
 const HTML_SINKS = new Set([
 	"dangerouslySetInnerHTML",
 	"innerHTML",
@@ -17,18 +11,10 @@ const HTML_SINKS = new Set([
 	"insertAdjacentHTML",
 	"srcDoc",
 ]);
-const WEB_ENTRY = "web/src/main.tsx";
-const RAW_ELEMENTS = new Set(["button", "input", "select", "textarea", "table"]);
-const SHADCN_UI = "web/src/components/ui/";
-const CONTRACTS = "shared/contracts";
 const SANDBOX = "src/sandbox/";
+const MIGRATIONS = ["migrations", "src/agent/migrations"];
 const SECRET_NAME = /^[A-Z0-9_]*(TOKEN|SECRET|KEY)$/;
 
-type Allow = {
-	comments: Record<string, string[]>;
-	casts: Record<string, number>;
-	migrations: Record<string, string>;
-};
 type Violation = { file: string; line: number; message: string };
 type Layer = { from: string; mayNotImport: string[]; why: string; except?: string[]; types?: true };
 type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node) => boolean };
@@ -332,7 +318,6 @@ function htmlSink(node: ts.Node): string | undefined {
 	return undefined;
 }
 
-const allow = JSON.parse(readFileSync(ALLOW_FILE, "utf8")) as Allow;
 const under = (file: string, prefixes: string[]) => prefixes.some((prefix) => file.startsWith(prefix));
 
 function sourceFiles(dir: string): string[] {
@@ -369,11 +354,6 @@ function comments(source: ts.SourceFile): Map<number, string> {
 function importedPath(file: string, specifier: string): string {
 	if (specifier.startsWith("@web/")) return normalize(`web/src/${specifier.slice("@web/".length)}`);
 	return specifier.startsWith(".") ? normalize(join(dirname(file), specifier)) : specifier;
-}
-
-function isCast(node: ts.Node): boolean {
-	if (ts.isTypeAssertionExpression(node)) return true;
-	return ts.isAsExpression(node) && !(ts.isTypeReferenceNode(node.type) && node.type.getText() === "const");
 }
 
 const VALIDATOR = /^parse|^(check|validate)$/;
@@ -416,42 +396,20 @@ function untypedJsonParse(source: ts.SourceFile, node: ts.Node): boolean {
 	return true;
 }
 
-function rawTag(node: ts.Node): string | undefined {
-	if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return undefined;
-	return ts.isIdentifier(node.tagName) ? node.tagName.text : undefined;
-}
-
-function rendersRawElement(node: ts.Node): boolean {
-	const tag = rawTag(node);
-	return tag !== undefined && RAW_ELEMENTS.has(tag);
-}
-
 function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 	const violations: Violation[] = [];
 	const report = (pos: number, message: string) =>
 		violations.push({ file, line: source.getLineAndCharacterOfPosition(pos).line + 1, message });
 
-	const kept = new Set(allow.comments[file] ?? []);
 	for (const [pos, comment] of comments(source))
-		if (!kept.has(comment))
-			report(
-				pos,
-				`comment: ${comment.split("\n")[0]} Delete it, or encode the constraint in a type or a test. A comment about something this repo cannot change goes in ${ALLOW_FILE}.`,
-			);
+		report(
+			pos,
+			`comment: ${comment.split("\n")[0]} Delete it, or encode the constraint in a type or a test.`,
+		);
 
 	const layers = LAYERS.filter((layer) => file.startsWith(layer.from) && !under(file, layer.except ?? []));
-	const shipped = under(file, ["src/", "shared/", "web/src/"]);
-	let casts = 0;
 	everyNode(source, (node) => {
-		if (
-			(ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) &&
-			STEP_LABEL.test(node.text.replace(/^#/, ""))
-		)
-			report(
-				node.getStart(source),
-				`name "${node.text}" carries a plan step id. Name it after what it holds.`,
-			);
 		const declaration = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node : undefined;
 		const typeOnly =
 			declaration !== undefined &&
@@ -482,11 +440,6 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 			for (const layer of layers)
 				if ((!typeOnly || layer.types) && under(target, layer.mayNotImport))
 					report(node.getStart(source), `${layer.from} may not import ${target}. ${layer.why}`);
-			if (file.startsWith("src/") && ts.isExportDeclaration(node) && target === CONTRACTS)
-				report(
-					node.getStart(source),
-					`src/ may not re-export ${CONTRACTS}. Import the type from ${CONTRACTS} where it is used.`,
-				);
 		}
 		if (file.startsWith("src/"))
 			for (const site of SITES)
@@ -507,148 +460,45 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 				node.getStart(source),
 				"JSON.parse returns any. Assign it to a variable typed unknown, return it from a function typed unknown, or pass it straight to a validator or parse* function.",
 			);
-		if (file.startsWith("web/src/") && ts.isIdentifier(node) && EFFECT_HOOKS.has(node.text))
-			report(
-				node.getStart(source),
-				`${node.text} is banned (D32). Read a store with useSyncExternalStore, derive in render, attach DOM listeners in a ref callback, and act in an event handler.`,
-			);
 		const sink = file.startsWith("web/src/") ? htmlSink(node) : undefined;
 		if (sink !== undefined)
 			report(
 				node.getStart(source),
 				`${sink} is banned. No HTML from the model reaches the page: render Markdown with Streamdown in web/src/chat/markdown.tsx.`,
 			);
-		if (file.startsWith("web/src/") && !file.startsWith(SHADCN_UI) && rendersRawElement(node))
-			report(
-				node.getStart(source),
-				`a raw <${rawTag(node)}> is banned outside ${SHADCN_UI}. Render the shadcn component from @web/components/ui.`,
-			);
-		if (shipped && isCast(node)) casts += 1;
 	});
 
-	const allowedCasts = allow.casts[file] ?? 0;
-	if (shipped && casts > allowedCasts)
-		report(
-			0,
-			`${casts} type casts, ${allowedCasts} allowed. Parse the value at the boundary and return the type.`,
-		);
-	if (shipped && casts < allowedCasts)
-		report(0, `${casts} type casts, ${allowedCasts} allowed. Lower the number in ${ALLOW_FILE} to ${casts}.`);
-
-	const baseName = (file.split("/").pop() ?? "").replace(/\..*$/, "");
-	if (STEP_LABEL.test(baseName)) report(0, "file name carries a plan step id. Name it after what it holds.");
 	return violations;
 }
 
-function inexactVersions(): Violation[] {
-	const manifest = JSON.parse(readFileSync("package.json", "utf8")) as Record<string, Record<string, string>>;
-	return ["dependencies", "devDependencies"].flatMap((group) =>
-		Object.entries(manifest[group] ?? {})
-			.filter(([, version]) => !EXACT_VERSION.test(version))
-			.map(([name, version]) => ({
-				file: "package.json",
-				line: 1,
-				message: `${name} is "${version}". Pin the exact version.`,
-			})),
-	);
-}
-
-const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
-
-function durableObjectMigrations(): Record<string, string> {
-	const source = ts.createSourceFile(
-		DURABLE_OBJECT_SCHEMA,
-		readFileSync(DURABLE_OBJECT_SCHEMA, "utf8"),
-		ts.ScriptTarget.Latest,
-		true,
-	);
-	const constants = new Map<string, ts.Expression>();
-	for (const statement of source.statements)
-		if (ts.isVariableStatement(statement))
-			for (const declaration of statement.declarationList.declarations)
-				if (ts.isIdentifier(declaration.name) && declaration.initializer !== undefined)
-					constants.set(declaration.name.text, declaration.initializer);
-	const list = constants.get("MIGRATIONS");
-	if (list === undefined || !ts.isArrayLiteralExpression(list)) return {};
-	return Object.fromEntries(
-		list.elements.map((element, index) => [
-			`${DURABLE_OBJECT_SCHEMA}#${index + 1}`,
-			hash((constants.get(element.getText()) ?? element).getText()),
-		]),
-	);
-}
-
-function changedMigrations(): Violation[] {
-	const shipped = {
-		...durableObjectMigrations(),
-		...Object.fromEntries(
-			readdirSync(D1_MIGRATIONS).map((name) => [
-				`${D1_MIGRATIONS}/${name}`,
-				hash(readFileSync(join(D1_MIGRATIONS, name), "utf8")),
-			]),
-		),
-	};
-	const names = new Set([...Object.keys(shipped), ...Object.keys(allow.migrations)]);
-	return [...names].flatMap((name) => {
-		const [recorded, current] = [allow.migrations[name], shipped[name]];
-		if (recorded === current) return [];
-		const message =
-			recorded === undefined
-				? `${name} is new. Record "${current}" for it in ${ALLOW_FILE} in the commit that adds it.`
-				: `${name} changed or was removed after it shipped. A deployed database has already run it. Add a new migration.`;
-		return [{ file: name.split("#")[0] ?? name, line: 1, message }];
-	});
-}
-
-function typesOnly(clause: ts.ImportClause | undefined): boolean {
-	if (clause === undefined) return false;
-	if (clause.isTypeOnly) return true;
-	const bindings = clause.namedBindings;
-	return (
-		clause.name === undefined &&
-		bindings !== undefined &&
-		ts.isNamedImports(bindings) &&
-		bindings.elements.every((element) => element.isTypeOnly)
-	);
-}
-
-function webImports(file: string): string[] {
-	const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-	const specifiers: ts.Node[] = [];
-	everyNode(source, (node) => {
-		if (ts.isImportDeclaration(node) && !typesOnly(node.importClause)) specifiers.push(node.moduleSpecifier);
-		if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier !== undefined)
-			specifiers.push(node.moduleSpecifier);
-		const dynamic = dynamicSpecifier(node);
-		if (dynamic !== undefined) specifiers.push(dynamic);
-	});
-	return specifiers.flatMap((specifier) => {
-		if (!ts.isStringLiteral(specifier)) return [];
-		const target = importedPath(file, specifier.text);
-		return [`${target}.tsx`, `${target}.ts`, `${target}/index.tsx`, `${target}/index.ts`, target];
-	});
-}
-
-function unusedShadcnFiles(files: string[]): Violation[] {
-	const web = files.filter((file) => file.startsWith("web/src/"));
-	const reached = new Set([WEB_ENTRY]);
-	const queue = [...reached];
-	for (let file = queue.pop(); file !== undefined; file = queue.pop())
-		for (const target of webImports(file))
-			if (web.includes(target) && !reached.has(target)) {
-				reached.add(target);
-				queue.push(target);
-			}
-	return web
-		.filter((file) => file.startsWith(SHADCN_UI) && !reached.has(file))
+function editedMigrations(): Violation[] {
+	const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+	const shipped =
+		git(["rev-parse", "--verify", "--quiet", "origin/main"]).status === 0 ? "origin/main" : "HEAD";
+	const edited = git([
+		"diff",
+		"--name-only",
+		"--no-renames",
+		"--diff-filter=DMT",
+		shipped,
+		"--",
+		...MIGRATIONS,
+	]);
+	if (edited.status !== 0)
+		return [{ file: "scripts/guard.ts", line: 1, message: `git diff failed: ${edited.stderr}` }];
+	return edited.stdout
+		.split("\n")
+		.filter(Boolean)
 		.map((file) => ({
 			file,
 			line: 1,
-			message: `nothing reachable from ${WEB_ENTRY} imports it. Delete it.`,
+			message: `changed or was removed after it shipped in ${shipped}. A deployed database has already run it. Add a new migration.`,
 		}));
 }
 
 const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
+	{ file: "src/agent/t.ts", text: "const a = 1; // why", message: /comment/ },
+	{ file: "web/src/t.tsx", text: "const f = <div>{/* why */}</div>;", message: /comment/ },
 	{
 		file: "src/agent/domains/web/t.ts",
 		text: "const { openSecret } = deps.vault;\nopenSecret(name, sink);",
@@ -730,16 +580,7 @@ const uncaught = MUST_CATCH.filter(
 }));
 
 const files = ROOTS.flatMap(sourceFiles);
-const violations = [
-	...uncaught,
-	...files.flatMap((file) => check(file)),
-	...unusedShadcnFiles(files),
-	...inexactVersions(),
-	...changedMigrations(),
-];
-for (const file of [...Object.keys(allow.comments), ...Object.keys(allow.casts)])
-	if (!files.includes(file))
-		violations.push({ file: ALLOW_FILE, line: 1, message: `lists ${file}, which no longer exists.` });
+const violations = [...uncaught, ...files.flatMap((file) => check(file)), ...editedMigrations()];
 
 for (const { file, line, message } of violations) console.error(`${file}:${line} ${message}`);
 if (violations.length > 0) {

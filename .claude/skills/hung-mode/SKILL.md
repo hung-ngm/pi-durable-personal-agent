@@ -41,9 +41,9 @@ A change to `src/agent/domains/routines/routines.ts`, `nextAlarm` and the alarm 
 
 `bun run check` runs the typecheck, Biome, `scripts/guard.ts`, the build and the tests. A git hook refuses a commit on a tree that has not passed it.
 
-- When a check fails, fix the code. Do not add a `biome-ignore`, raise a number in `scripts/guard-allow.json`, add a comment to its kept list, or skip the hook.
+- When a check fails, fix the code. Do not add a `biome-ignore` or skip the hook.
 - When a check is wrong, change the check in its own commit and say why in the message.
-- When you correct the same mistake a second time, add a rule to `scripts/guard.ts` and show it failing on the mistake.
+- When you correct the same mistake a second time, add a rule and show it failing on the mistake. A lint rule goes in `biome.json` or a GritQL plugin in `scripts/biome/`. `scripts/guard.ts` holds only the comment ban and the security and durability invariants.
 - The hook hashes the whole working tree, Markdown aside. Any write after the check, such as `covered.json` from `sync.ts --update`, needs a fresh `bun run check`. A commit that stages only `*.md` files passes without one. With a routine change, the order is `check --mutants`, then `sync.ts --update`, then `bun run check`, then commit.
 
 ## Editing and tests
