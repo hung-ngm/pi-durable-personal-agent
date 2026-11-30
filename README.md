@@ -26,7 +26,8 @@ web app ──WebSocket──┐
                      ├─> Worker ──> UserAgent DO (Pi harness, SQLite, alarm)
 Telegram ──webhook───┘      │          ├─> AI Gateway ──> model
                             │          ├─> Kernel browser
-                            │          └─> R2 (files and images)
+                            │          ├─> R2 (files and images)
+                            │          └─> UserSandbox DO ──> container
                             └─> D1 (Better Auth, Telegram link)
 ```
 
@@ -36,6 +37,19 @@ Four rules shape the design:
 - Long work runs on the Durable Object alarm and Pi wake-ups, so it survives eviction. Nothing waits in memory.
 - A risky tool, such as one that sends an email, pauses in Pi's `beforeTool` hook until the owner approves that exact call. An audit row is written before the call runs.
 - The sandbox gets no model key and no vault value. Its outbound traffic goes through a Worker that allows only approved hosts.
+
+The sandbox is a second Durable Object, `UserSandbox`, that owns one container for each user. The container starts with no Internet access, so everything that enters or leaves it takes one of four paths:
+
+```
+commands   UserAgent ──exec, read, write, stop──> UserSandbox DO ──> container
+requests   container ──each HTTP and HTTPS request──> SandboxEgress ──> UserAgent ──> approved host
+saves      container <──/workspace──> DirectoryBackupGateway <──> R2
+previews   browser ──<token>.<PREVIEW_DOMAIN>──> Worker ──> UserSandbox DO ──> container port
+```
+
+- `UserSandbox` (`src/sandbox/`) is named by the user's id. It starts the container, runs one command at a time, saves `/workspace` to R2, and stops the container after 10 idle minutes.
+- `SandboxEgress` only forwards each request to `UserAgent`, which decides (`src/agent/sandbox/`). `UserAgent` refuses a host the owner has not approved. It swaps a vault handle in a header for its value, and it masks the response to that request.
+- For a preview, the Worker checks the hostname before every route, so a preview hostname never reaches the app's routes or its session check. The Worker asks `UserAgent` which port and session the token names, then forwards the request.
 
 The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions for the work left.
 
