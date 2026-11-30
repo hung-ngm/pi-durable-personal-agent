@@ -4,7 +4,7 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 1.6.0 inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-Steps S0 to S8 of the [plan](docs/plan.md) are done, and the web app is rebuilt on shadcn/ui. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. Web chat loads older messages as you scroll up, back to the first one, and keeps your place while new ones arrive. Answers show headings, lists, tables and code as formatted text in both places. It answers with GPT-6.2 Sol. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
+Steps S0 to S9 of the [plan](docs/plan.md) are done, and the web app is rebuilt on shadcn/ui. You sign in with a one-time code sent to your email, then chat with the agent on the web or in Telegram. Web chat loads older messages as you scroll up, back to the first one, and keeps your place while new ones arrive. Answers show headings, lists, tables and code as formatted text in both places. It answers with GPT-6.2 Sol. It saves your name, contact details and preferences as you state them, without asking first. You can edit or delete anything it saved on the Memory page. It also runs reminders and routines on a schedule and sends the results to Telegram. A risky tool waits until you tap Approve or Deny on the web card or on the bot's Telegram message, and every risky action and Telegram send is written to an audit log. Sending an email and creating a calendar event are risky tools. A Telegram message too long to show the whole request has no buttons and links to the web card.
 
 The agent searches the web and reads pages through Exa. Each page it reads is written to the audit log. After you link Google on the Settings tab, it reads Gmail, Google Calendar and Google Contacts, saves Gmail drafts, sends email, and creates calendar events. Text that someone else wrote reaches the model inside an `<untrusted>` tag, with codes, keys and card numbers removed.
 
@@ -37,7 +37,7 @@ Four rules shape the design:
 - A risky tool, such as one that sends an email, pauses in Pi's `beforeTool` hook until the owner approves that exact call. An audit row is written before the call runs.
 - The sandbox gets no model key and no vault value. Its outbound traffic goes through a Worker that allows only approved hosts.
 
-The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions and request flows for the steps left.
+The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions for the work left.
 
 ## Tech stack
 
