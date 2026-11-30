@@ -148,9 +148,12 @@ describe("settings page", () => {
 		expect(text(html)).toContain("|Link Google|Unlink|");
 	});
 
-	it("offers Sign out", () => {
-		const html = renderToStaticMarkup(createElement(AccountCard, { onSignOut: noop }));
+	it("offers Sign out and names the signed-in address", () => {
+		const html = renderToStaticMarkup(
+			createElement(AccountCard, { email: "ada@example.com", onSignOut: noop }),
+		);
 		expect(headings(html)).toEqual(["Account"]);
+		expect(text(html)).toContain("|Signed in as ada@example.com|");
 		expect(text(html)).toContain("|Sign out|");
 	});
 

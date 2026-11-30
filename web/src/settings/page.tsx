@@ -58,15 +58,14 @@ export function GoogleCard({
 	);
 }
 
-export function AccountCard({ onSignOut }: { onSignOut: () => void }) {
-	const current = useStore(me);
+export function AccountCard({ email, onSignOut }: { email: string | undefined; onSignOut: () => void }) {
 	return (
 		<Card>
 			<CardHeader>
 				<CardTitle>
 					<h2>Account</h2>
 				</CardTitle>
-				<CardDescription>{current ? `Signed in as ${current.email}` : "Signed in"}</CardDescription>
+				<CardDescription>{email === undefined ? "Signed in" : `Signed in as ${email}`}</CardDescription>
 			</CardHeader>
 			<CardContent>
 				<Button variant="outline" onClick={onSignOut}>
@@ -78,6 +77,7 @@ export function AccountCard({ onSignOut }: { onSignOut: () => void }) {
 }
 
 export function SettingsPage() {
+	const email = useStore(me)?.email;
 	const [link, google] = useGoogleLink();
 	const [error, setError] = useState<string | undefined>(() => {
 		const code = new URLSearchParams(location.search).get("error");
@@ -105,7 +105,7 @@ export function SettingsPage() {
 
 	return (
 		<Page error={error}>
-			<AccountCard onSignOut={() => void leave()} />
+			<AccountCard email={email} onSignOut={() => void leave()} />
 			<GoogleCard link={link} onLink={() => void connect()} onUnlink={(id) => void unlink(id)} />
 			<TelegramCard />
 		</Page>
