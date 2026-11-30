@@ -24,7 +24,7 @@ const LAYERS: Layer[] = [
 	{
 		from: "web/src/",
 		mayNotImport: ["src/"],
-		why: "Shared Worker and Web types belong in shared/contracts.ts.",
+		why: "Shared Worker and Web types belong in shared/contracts/.",
 		types: true,
 	},
 	{
