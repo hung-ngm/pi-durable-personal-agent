@@ -191,13 +191,13 @@ const SITES: Site[] = [
 	},
 	{
 		what: "an alarm write",
-		only: ["src/agent/user-agent.ts", CONTAINER],
+		only: ["src/agent/scheduler.ts", CONTAINER],
 		why: "Each Durable Object computes its next alarm in one file, so one write cannot undo another.",
 		matches: (node) => mentions(node, ["setAlarm", "deleteAlarm"]),
 	},
 	{
 		what: "a timer",
-		only: ["src/agent/user-agent.ts"],
+		only: ["src/agent/scheduler.ts"],
 		why: "A timer dies when the Durable Object is evicted. Wait with the alarm or a Pi sleep. The one timer holds the alarm handler open, and the heartbeat alarm covers its eviction.",
 		matches: (node) =>
 			ts.isCallExpression(node) &&

@@ -27,7 +27,7 @@ A step is done after these pass, in this order:
 
 Drive the browser yourself. Never ask the user to test something you can reach. The Prod check looks at what the owner sees on each channel the step touches. A path you could not drive, such as a Telegram send or a login with real credentials, goes in your reply as unproven, with the one action the owner must take. A failed Prod check stops all other work, and you fix forward.
 
-A change to `src/agent/domains/routines/routines.ts`, `nextAlarm` and the alarm methods of `src/agent/user-agent.ts`, or `openRuntime` in `src/agent/runtime.ts` also needs the `verify-routine-lifecycle` skill.
+A change to `src/agent/domains/routines/routines.ts`, `src/agent/scheduler.ts`, the alarm methods of `src/agent/user-agent.ts`, or `openRuntime` in `src/agent/runtime.ts` also needs the `verify-routine-lifecycle` skill.
 
 ## Trunk-based
 

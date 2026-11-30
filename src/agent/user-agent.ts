@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Wake } from "@earendil-works/pi-durable";
 import {
 	type EntryPage,
 	MESSAGE_ENTRY,
@@ -43,28 +42,17 @@ import { egress, type PreviewTarget, previewTarget } from "./domains/sandbox";
 import type { AddResult, AddVaultItem } from "./domains/vault";
 import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault";
 import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
+import { Scheduler, WAIT_BUDGET_MS } from "./scheduler";
 
 const context = BACKGROUND_CONTEXT;
 
 const ENTRY_PAGE = 50;
 
-const HEARTBEAT_MS = 30_000;
-const WAIT_BUDGET_MS = 10 * 60_000;
-
-function nextAlarm(now: number, wake: Wake, routineDueAt: number | undefined): number | undefined {
-	const candidates = [wake.active ? now + HEARTBEAT_MS : undefined, wake.at, routineDueAt].filter(
-		(at): at is number => at !== undefined,
-	);
-	return candidates.length === 0 ? undefined : Math.min(...candidates);
-}
-
 export class UserAgent extends DurableObject<Env> {
 	#ownerId!: string;
 	#db!: Db;
 	#runtime!: AgentRuntime;
-	#arming: Promise<void> = Promise.resolve();
-	#waiting: Promise<void> | undefined;
-	#wakeChanged: (() => void) | undefined;
+	#scheduler!: Scheduler;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -91,16 +79,21 @@ export class UserAgent extends DurableObject<Env> {
 		return this.env.USER_SANDBOX.getByName(this.#ownerId);
 	}
 
-	async #retryOpenOnFailure(): Promise<void> {
-		const retryAt = this.now() + HEARTBEAT_MS;
-		const current = await this.ctx.storage.getAlarm();
-		if (current === null || current > retryAt) await this.ctx.storage.setAlarm(retryAt);
-	}
-
 	async #open(): Promise<void> {
 		if (!this.ctx.id.name) throw new Error("A UserAgent must be addressed by its owner's user id");
 		this.#ownerId = this.ctx.id.name;
-		await this.#retryOpenOnFailure();
+		this.#scheduler = new Scheduler({
+			storage: this.ctx.storage,
+			now: () => this.now(),
+			harness: () => this.#runtime.harness,
+			nextDueAt: () => nextDueAt(this.#db),
+			work: async () => {
+				await failStaleRuns(this.#db, this.now());
+				await startDueRuns(this.#runtime.deps);
+			},
+			budgetMs: () => this.wakeBudgetMs(),
+		});
+		await this.#scheduler.retryOpenOnFailure();
 		this.#db = await openDb(this.ctx.storage);
 		this.#runtime = await openRuntime(this.ctx, this.env, this.#db, {
 			ownerId: this.#ownerId,
@@ -108,76 +101,27 @@ export class UserAgent extends DurableObject<Env> {
 			access: this.modelAccess(),
 			devTools: this.devTools(),
 			sandbox: this.sandbox(),
-			wakeChanged: () => this.#wakeChanged?.(),
-			arm: (wake) => this.#arm({ wake }),
+			wakeChanged: () => this.#scheduler.wakeChanged(),
+			arm: (wake) => this.#scheduler.arm({ wake }),
 			abort: (reason) => this.ctx.abort(reason),
 		});
-		await this.#arm();
+		await this.#scheduler.arm();
 		this.#runtime.harness.resume();
 		for (const socket of this.ctx.getWebSockets()) await this.#runtime.hub.accept(socket);
 	}
 
-	#arm({ beforeWork = false, wake }: { beforeWork?: boolean; wake?: Wake | undefined } = {}): Promise<void> {
-		const armed = this.#arming.then(async () => {
-			const current = wake ?? this.#runtime.harness.wake();
-			const at = nextAlarm(
-				this.now(),
-				{ ...current, active: beforeWork || current.active },
-				await nextDueAt(this.#db),
-			);
-			return at === undefined ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
-		});
-		this.#arming = armed.catch(() => undefined);
-		return armed;
-	}
-
 	override async alarm(): Promise<void> {
-		await this.#wakeStep();
-		if (this.#waiting !== undefined || !this.#runtime.harness.wake().active) return;
-		this.#waiting = this.#waitWhileActive(this.now() + this.wakeBudgetMs()).finally(() => {
-			this.#waiting = undefined;
-		});
-		await this.#waiting;
-		await this.#arm();
-	}
-
-	async #waitWhileActive(deadline: number): Promise<void> {
-		const { harness } = this.#runtime;
-		let wake = harness.wake();
-		while (wake.active) {
-			const due = await nextDueAt(this.#db);
-			const now = this.now();
-			if (now >= deadline || (due !== undefined && now >= due)) return;
-			const until = Math.min(deadline, due ?? deadline, wake.at ?? deadline);
-			await new Promise<void>((resolve) => {
-				const timer = setTimeout(resolve, until - now);
-				this.#wakeChanged = () => {
-					clearTimeout(timer);
-					resolve();
-				};
-			});
-			this.#wakeChanged = undefined;
-			if (wake.at !== undefined && this.now() >= wake.at) harness.resume();
-			wake = harness.wake();
-		}
-	}
-
-	async #wakeStep(): Promise<void> {
-		await this.#arm({ beforeWork: true });
-		this.#runtime.harness.resume();
-		await failStaleRuns(this.#db, this.now());
-		await startDueRuns(this.#runtime.deps);
-		await this.#arm();
+		await this.#scheduler.onAlarm();
 	}
 
 	async runAlarmIfLost(): Promise<void> {
-		await this.#wakeStep();
+		await this.#scheduler.recoverLost();
 	}
 
 	async receive(senderId: string, inbound: Inbound): Promise<string | undefined> {
 		if (senderId !== this.#ownerId)
 			return inbound.kind === "decision" ? "Only the owner can decide." : undefined;
-		await this.#arm({ beforeWork: true });
+		await this.#scheduler.arm({ beforeWork: true });
 		if (inbound.kind === "decision")
 			return decide(this.#runtime.deps, inbound, (approval) =>
 				this.#runtime.harness.signal(
@@ -292,7 +236,7 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async addVaultItem(input: AddVaultItem): Promise<AddResult> {
-		await this.#arm({ beforeWork: true });
+		await this.#scheduler.arm({ beforeWork: true });
 		const added = await this.#runtime.deps.vault.add(input, crypto.randomUUID(), this.now());
 		if (!added.ok) return added;
 		if (added.setup !== undefined) {
@@ -307,7 +251,7 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async dismissVaultSetup(id: string): Promise<boolean> {
-		await this.#arm({ beforeWork: true });
+		await this.#scheduler.arm({ beforeWork: true });
 		const dismissed = await dismissSetup(this.#db, id, this.now());
 		if (dismissed === undefined) return false;
 		await setupDismissed(this.#runtime.deps, dismissed);
