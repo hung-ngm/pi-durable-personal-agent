@@ -6,7 +6,7 @@ An open-source personal agent that one person deploys on their own Cloudflare ac
 
 - Runtime: Pi Durable on Cloudflare Workers, with one Durable Object per user.
 - Auth: Better Auth on D1, with an emailed one-time code.
-- Model: GPT-6.2 Sol through Cloudflare AI Gateway, billed to the owner's OpenAI key.
+- Model: Claude Sonnet 5.5 through Cloudflare AI Gateway, billed to the owner's Anthropic key.
 - Channels: a Telegram bot, and a React web app built on shadcn/ui.
 - Tools: Kernel browsers, the Cloudflare sandbox, Exa search, Gmail, Calendar, Contacts, and R2.
 
