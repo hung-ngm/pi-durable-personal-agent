@@ -1,7 +1,7 @@
+import type { GoogleLink } from "@shared/contracts";
 import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
-import type { GoogleLink } from "../../../shared/contracts";
 import { linkGoogle, me, signOut, unlinkGoogle, useGoogleLink } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Page } from "../shell/page";

@@ -7,13 +7,7 @@ import {
 	type TranscriptItem,
 	type TranscriptView,
 } from "@earendil-works/pi-durable";
-import type {
-	ApprovalCard,
-	BrowserCard,
-	ClientFrame,
-	ServerFrame,
-	VaultSetup,
-} from "../../../shared/contracts";
+import type { ApprovalCard, BrowserCard, ClientFrame, ServerFrame, VaultSetup } from "@shared/contracts";
 import { outgoingOf } from "./rows";
 
 export type Outgoing = { id: string; text: string };

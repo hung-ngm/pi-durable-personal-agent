@@ -1,3 +1,10 @@
+import {
+	handleOf,
+	type VaultItem,
+	type VaultKind,
+	type VaultPayload,
+	type VaultSetup,
+} from "@shared/contracts";
 import { Alert, AlertDescription } from "@web/components/ui/alert";
 import { Button } from "@web/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@web/components/ui/field";
@@ -5,13 +12,6 @@ import { Input } from "@web/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@web/components/ui/toggle-group";
 import { CircleCheckIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
-import {
-	handleOf,
-	type VaultItem,
-	type VaultKind,
-	type VaultPayload,
-	type VaultSetup,
-} from "../../../shared/contracts";
 import { addVaultItem } from "../lib/api";
 import { ErrorAlert } from "../shell/page";
 

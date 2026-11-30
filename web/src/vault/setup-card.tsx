@@ -1,6 +1,6 @@
+import type { VaultSetup } from "@shared/contracts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { useState } from "react";
-import type { VaultSetup } from "../../../shared/contracts";
 import { dismissVaultSetup } from "../lib/api";
 import { ErrorAlert } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";

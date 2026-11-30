@@ -1,4 +1,5 @@
 import type { TranscriptView } from "@earendil-works/pi-durable";
+import type { ApprovalCard, BrowserCard, VaultSetup } from "@shared/contracts";
 import { Bubble, BubbleContent } from "@web/components/ui/bubble";
 import { Button } from "@web/components/ui/button";
 import { CodeBlockCopyButton } from "@web/components/ui/code-block";
@@ -25,7 +26,6 @@ import {
 } from "@web/components/ui/trace";
 import { HourglassIcon, RotateCwIcon, ScrollTextIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
-import type { ApprovalCard, BrowserCard, VaultSetup } from "../../../shared/contracts";
 import { BrowserCardView } from "../browser/card";
 import { ErrorAlert } from "../shell/page";
 import { VaultSetupCard } from "../vault/setup-card";

@@ -76,7 +76,12 @@ export default defineConfig(async () => ({
 			},
 		}),
 	],
-	resolve: { alias: { "@web": path.join(import.meta.dirname, "web/src") } },
+	resolve: {
+		alias: {
+			"@web": path.join(import.meta.dirname, "web/src"),
+			"@shared": path.join(import.meta.dirname, "shared"),
+		},
+	},
 	test: {
 		include: ["test/**/*.test.ts"],
 		exclude: [...configDefaults.exclude, "test/container/**"],

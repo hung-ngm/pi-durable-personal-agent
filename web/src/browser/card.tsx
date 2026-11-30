@@ -1,3 +1,4 @@
+import type { BrowserCard } from "@shared/contracts";
 import { Button } from "@web/components/ui/button";
 import { ButtonGroup } from "@web/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardHeader } from "@web/components/ui/card";
@@ -5,7 +6,6 @@ import { TraceIcon, TraceLine, TraceTitle } from "@web/components/ui/trace";
 import { cn } from "@web/lib/utils";
 import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
-import type { BrowserCard } from "../../../shared/contracts";
 import { stopBrowserTask } from "../lib/api";
 import { clock, useStore } from "../lib/store";
 import { ErrorAlert } from "../shell/page";

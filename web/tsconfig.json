@@ -19,7 +19,7 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"erasableSyntaxOnly": true,
-		"paths": { "@web/*": ["./src/*"] }
+		"paths": { "@web/*": ["./src/*"], "@shared/*": ["../shared/*"] }
 	},
 	"include": ["src", "../shared", "../test/web"]
 }
