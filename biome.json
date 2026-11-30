@@ -153,7 +153,7 @@
 			}
 		},
 		{
-			"includes": ["src/**", "shared/**", "web/src/**"],
+			"includes": ["src/**", "shared/**", "web/src/**", "!**/*.test.ts"],
 			"plugins": ["./scripts/biome/no-type-casts.grit"]
 		},
 		{

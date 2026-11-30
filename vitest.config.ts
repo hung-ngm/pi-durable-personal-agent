@@ -43,7 +43,8 @@ function wranglerWithoutContainers(): string {
 // Each shard packs the same sorted list the same way, so together the shards run each file once.
 class DurationSequencer extends BaseSequencer {
 	#path = (spec: TestSpecification) => path.relative(this.ctx.config.root, spec.moduleId);
-	#seconds = (spec: TestSpecification) => SECONDS[this.#path(spec)] ?? unrecordedSeconds(this.#path(spec));
+	#seconds = (spec: TestSpecification) =>
+		spec.project.name === "unit" ? 0 : (SECONDS[this.#path(spec)] ?? unrecordedSeconds(this.#path(spec)));
 	#heaviestFirst = (files: TestSpecification[]) =>
 		[...files].sort((a, b) => this.#seconds(b) - this.#seconds(a) || byPath(this.#path(a), this.#path(b)));
 
@@ -64,18 +65,6 @@ class DurationSequencer extends BaseSequencer {
 }
 
 export default defineConfig(async () => ({
-	plugins: [
-		cloudflareTest({
-			main: "./test/worker.ts",
-			wrangler: { configPath: wranglerWithoutContainers() },
-			miniflare: {
-				bindings: {
-					...TEST_BINDINGS,
-					TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "src/auth/migrations")),
-				},
-			},
-		}),
-	],
 	resolve: {
 		alias: {
 			"@web": path.join(import.meta.dirname, "web/src"),
@@ -83,9 +72,35 @@ export default defineConfig(async () => ({
 		},
 	},
 	test: {
-		include: ["test/**/*.test.ts", "src/**/*.test.ts"],
-		exclude: [...configDefaults.exclude, "test/container/**"],
-		setupFiles: ["./test/setup.ts"],
 		sequence: { sequencer: DurationSequencer },
+		projects: [
+			{
+				extends: true,
+				test: { name: "unit", include: ["src/**/*.test.ts", "web/src/**/*.test.ts"] },
+			},
+			{
+				extends: true,
+				plugins: [
+					cloudflareTest({
+						main: "./test/worker.ts",
+						wrangler: { configPath: wranglerWithoutContainers() },
+						miniflare: {
+							bindings: {
+								...TEST_BINDINGS,
+								TEST_MIGRATIONS: await readD1Migrations(
+									path.join(import.meta.dirname, "src/auth/migrations"),
+								),
+							},
+						},
+					}),
+				],
+				test: {
+					name: "integration",
+					include: ["test/**/*.test.ts"],
+					exclude: [...configDefaults.exclude, "test/container/**"],
+					setupFiles: ["./test/setup.ts"],
+				},
+			},
+		],
 	},
 }));

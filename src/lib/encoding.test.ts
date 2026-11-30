@@ -8,7 +8,7 @@ import {
 	toBase64Url,
 	toBinaryString,
 	toHex,
-} from "../src/lib/encoding";
+} from "./encoding";
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
 

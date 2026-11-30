@@ -7,7 +7,7 @@ import {
 	MASK_REMOVE_SCRIPT,
 	PROBE_SCRIPT,
 	SNAPSHOT_SCRIPT,
-} from "../src/integrations/kernel-scripts";
+} from "./kernel-scripts";
 
 type Root = { children: FakeElement[]; activeElement: FakeElement | null };
 
