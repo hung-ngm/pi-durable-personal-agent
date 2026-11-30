@@ -9,7 +9,11 @@ import {
 	section,
 	ToolTask,
 } from "@earendil-works/pi-durable";
-import type { Db } from "./db";
+import { log } from "../lib/log";
+import type { Db } from "./core/db";
+import { type MemorySection, modeOf, SECTIONS } from "./core/modes";
+import { toolManifest } from "./core/tools";
+import { untrusted } from "./core/untrusted";
 import { approvalGate } from "./domains/approvals/gate";
 import { runBrowserTools } from "./domains/browser/delegate";
 import { BROWSER_STATE_TOOLS, browserOperatorTools } from "./domains/browser/operator/tools";
@@ -27,9 +31,8 @@ import { devTools } from "./domains/vault/dev-tools";
 import { maskExtension } from "./domains/vault/hooks";
 import { vaultTools } from "./domains/vault/tools";
 import { webTools } from "./domains/web/tools";
-import { type MemorySection, modeOf, SECTIONS } from "./modes";
 import { COORDINATOR_RULES, OPERATOR_PERSONA, PERSONA, routineRules, sandboxRules } from "./prompts";
-import { type AgentDeps, toolManifest, toolTiming, untrusted } from "./tool-kit";
+import type { AgentDeps } from "./tool-kit";
 
 function stampSendTime(messages: readonly Message[]): readonly Message[] {
 	const index = messages.findLastIndex((message) => message.role === "user");
@@ -39,6 +42,27 @@ function stampSendTime(messages: readonly Message[]): readonly Message[] {
 	const content =
 		typeof user.content === "string" ? [{ type: "text" as const, text: user.content }] : user.content;
 	return messages.with(index, { ...user, content: [...content, stamp] });
+}
+
+function toolTiming() {
+	const started = new Map<number, number>();
+	return defineExtension({
+		name: "tool-timing",
+		hooks: [
+			hook(ToolTask, {
+				beforeTool: (_call, api) => {
+					started.set(api.taskId, performance.now());
+					return undefined;
+				},
+				afterTool: (call, _result, api) => {
+					const at = started.get(api.taskId);
+					started.delete(api.taskId);
+					if (at !== undefined) log({ tool: call.name, ms: Math.round(performance.now() - at) });
+					return undefined;
+				},
+			}),
+		],
+	});
 }
 
 export function buildRegistry(deps: AgentDeps) {

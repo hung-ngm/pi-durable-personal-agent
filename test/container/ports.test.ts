@@ -1,7 +1,7 @@
 import { runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
-import { openDb } from "../../src/agent/db";
+import { openDb } from "../../src/agent/core/db";
 import { exposePort } from "../../src/agent/domains/sandbox/ports";
 import { recordSession } from "../../src/agent/domains/sandbox/sessions";
 import { TEST_BINDINGS } from "../bindings";

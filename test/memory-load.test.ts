@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
-import { openDb } from "../src/agent/db";
+import { openDb } from "../src/agent/core/db";
 import { addFact } from "../src/agent/domains/memory/profile";
 import { personalInfoSection, profileSection, workstreamsSection } from "../src/agent/domains/memory/recall";
 import { saveWorkstream } from "../src/agent/domains/memory/workstreams";

@@ -1,7 +1,7 @@
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDb } from "../src/agent/db";
+import { openDb } from "../src/agent/core/db";
 import { DENIED_HEADER, MAX_SECRET_RESPONSE_BYTES, planEgress } from "../src/agent/domains/sandbox/egress";
 import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
 import type { AddVaultItem } from "../src/agent/domains/vault/types";

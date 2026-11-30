@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { WatchHandle } from "@earendil-works/chord/watch";
 import type { Conversation, ConversationView, ConversationWindow } from "@earendil-works/pi-durable";
 import { parseFrom, serverFrame } from "../channels/web-socket";
-import type { Db } from "./db";
+import type { Db } from "./core/db";
 import { pendingApprovals } from "./domains/approvals/approvals";
 import { card } from "./domains/approvals/notices";
 import { browserCards } from "./domains/browser/tasks";

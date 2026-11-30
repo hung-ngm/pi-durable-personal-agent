@@ -2,7 +2,7 @@ import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Message } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
-import { type Db, openDb } from "../src/agent/db";
+import { type Db, openDb } from "../src/agent/core/db";
 import { TEST_BINDINGS } from "./bindings";
 import type { ScriptStep, UserAgent } from "./worker";
 

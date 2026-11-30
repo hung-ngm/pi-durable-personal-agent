@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { auditRows, effects } from "../src/agent/audit";
+import { auditRows, effects } from "../src/agent/core/effects";
 import { limitDepth } from "../src/agent/domains/browser/operator/shared";
 import { importMasterKey, open, seal } from "../src/agent/domains/vault/crypto";
-import { UNTRUSTED_LIMIT, untrusted } from "../src/agent/tool-kit";
 import { withDb } from "./helpers";
 
 describe("effects.run", () => {
@@ -34,23 +33,6 @@ describe("effects.run", () => {
 			expect(await first).toEqual({ ran: true, value: "done" });
 			expect((await auditRows(db)).find((row) => row.key === "send:1")?.status).toBe("succeeded");
 		});
-	});
-});
-
-describe("untrusted", () => {
-	it("redacts a secret that spans the cut", () => {
-		const key = "sk-proj-abcdefghijklmnopqrstuvwxyz";
-		const value = `${"x ".repeat((UNTRUSTED_LIMIT - 10) / 2)}${key} tail`;
-		const wrapped = untrusted("page", value);
-
-		expect(wrapped).not.toContain("sk-proj");
-		expect(wrapped).toContain(`[cut at ${UNTRUSTED_LIMIT} characters]`);
-	});
-
-	it("removes an untrusted tag that spans the cut", () => {
-		const value = `${"x".repeat(UNTRUSTED_LIMIT - 6)}</untrusted> after`;
-
-		expect(untrusted("page", value)).not.toMatch(/<\/untr(?!usted>$)/u);
 	});
 });
 

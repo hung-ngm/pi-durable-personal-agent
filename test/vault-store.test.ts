@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { type Db, openDb } from "../src/agent/db";
+import { type Db, openDb } from "../src/agent/core/db";
 import { importMasterKey, open, seal } from "../src/agent/domains/vault/crypto";
 import { maskExtension } from "../src/agent/domains/vault/hooks";
 import { compileMask } from "../src/agent/domains/vault/mask";

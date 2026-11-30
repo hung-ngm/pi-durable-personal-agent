@@ -15,7 +15,8 @@ import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/we
 import type { Sandbox } from "../container/protocol";
 import { sendOutbound } from "../integrations/outbound";
 import { sha256Hex } from "../lib/encoding";
-import { type Db, openDb } from "./db";
+import { type Db, openDb } from "./core/db";
+import { type Inbound, type MessageInbound, modelText } from "./core/inbound";
 import { Decision } from "./domains/approvals/gate";
 import { decide } from "./domains/approvals/notices";
 import { browserLiveView, stopBrowserTask } from "./domains/browser/delegate";
@@ -37,7 +38,6 @@ import { egress } from "./domains/sandbox/egress";
 import { type PreviewTarget, previewTarget } from "./domains/sandbox/ports";
 import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault/setups";
 import type { AddResult, AddVaultItem } from "./domains/vault/types";
-import { type Inbound, type MessageInbound, modelText } from "./intake";
 import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
 
 const context = BACKGROUND_CONTEXT;

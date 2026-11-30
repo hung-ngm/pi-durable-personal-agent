@@ -7,8 +7,8 @@ import {
 	type VaultItem,
 	type VaultSetup,
 } from "../../../../shared/contracts";
-import type { Db } from "../../db";
-import type { ReplyInput } from "../../reply";
+import type { Db } from "../../core/db";
+import type { ReplyInput } from "../../core/reply";
 
 export type SetupStatus = "pending" | "saved" | "dismissed";
 

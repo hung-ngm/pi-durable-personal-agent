@@ -12,7 +12,8 @@ import {
 	union,
 } from "@earendil-works/pi-schema";
 import type { ComputerAction, Screenshot } from "../../../../integrations/kernel";
-import { appTool, text, untrusted } from "../../../tool-kit";
+import { appTool, text } from "../../../core/tools";
+import { untrusted } from "../../../core/untrusted";
 import {
 	type BrowserDeps,
 	captureScreenshot,

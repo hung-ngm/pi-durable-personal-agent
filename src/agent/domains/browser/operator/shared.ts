@@ -8,7 +8,9 @@ import type {
 	ScriptName,
 	ScriptValue,
 } from "../../../../integrations/kernel";
-import { type AgentDeps, text, untrusted } from "../../../tool-kit";
+import { text } from "../../../core/tools";
+import { untrusted } from "../../../core/untrusted";
+import type { AgentDeps } from "../../../tool-kit";
 import { type BrowserSession, closeSession, ownedSession } from "../sessions";
 import { addDomain, type BrowserTask, taskForConversation } from "../tasks";
 

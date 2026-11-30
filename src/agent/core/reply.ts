@@ -1,8 +1,8 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
-import { type Channel, deliveryOutcome, type ReplyImage, type SendResult } from "../channels/channel";
-import type { Effects } from "./audit";
-import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "./domains/browser/images";
+import { type Channel, deliveryOutcome, type ReplyImage, type SendResult } from "../../channels/channel";
+import { type BrowserImage, imageReferences, MAX_REPLY_IMAGES } from "../domains/browser/images";
+import type { Effects } from "./effects";
 
 export type RoutineRun = { routineId: string; scheduledAt: number };
 

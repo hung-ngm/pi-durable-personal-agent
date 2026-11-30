@@ -46,7 +46,7 @@ const LAYERS: Layer[] = [
 			"src/agent/user-agent",
 			"src/agent/runtime",
 			"src/agent/registry",
-			"src/agent/reply",
+			"src/agent/core/reply",
 		],
 		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds. Approval notices alone format the Telegram message.",
 	},
@@ -295,7 +295,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "schema DDL",
-		only: ["src/agent/db.ts"],
+		only: ["src/agent/core/db.ts"],
 		why: "The Durable Object schema changes only through a numbered migration.",
 		matches: (node) =>
 			(ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) &&

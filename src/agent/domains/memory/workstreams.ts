@@ -8,7 +8,7 @@ import {
 	type WorkstreamStatus,
 } from "../../../../shared/contracts";
 import { type Parsed, parser, trimmed } from "../../../lib/parse";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 
 const PAGE_SIZE = 20;
 const INDEX_SIZE = 8;

@@ -1,5 +1,5 @@
 import type { Memory } from "../../../../shared/contracts";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 import { hasPersonalInfo, readPersonalInfo } from "./personal-info";
 import { listFacts } from "./profile";
 import { listWorkstreams, recallWorkstreams } from "./workstreams";

@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { LiveDoc, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { ChannelId } from "../../shared/contracts";
+import type { ChannelId } from "../../../shared/contracts";
 
 export type InboundId = `${ChannelId}:${string}`;
 

@@ -1,5 +1,6 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import { type AgentDeps, appTool, text } from "../../tool-kit";
+import { appTool, text } from "../../core/tools";
+import type { AgentDeps } from "../../tool-kit";
 import { PersonalInfoPatchSchema, refinePersonalInfoPatch, updatePersonalInfo } from "./personal-info";
 import { addFact, forgetFact, refineFact, replaceFact, SaveFactSchema } from "./profile";
 import {

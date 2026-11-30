@@ -2,7 +2,7 @@ import { runInDurableObject, SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Memory, PersonalInfo } from "../shared/contracts";
-import { openDb } from "../src/agent/db";
+import { openDb } from "../src/agent/core/db";
 
 import {
 	fakeTelegram,

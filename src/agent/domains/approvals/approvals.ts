@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 
 export const APPROVAL_TTL_MS = 30 * 60_000;
 

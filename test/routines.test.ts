@@ -2,12 +2,12 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Routine, Timing } from "../shared/contracts";
-import { auditRows } from "../src/agent/audit";
+import { auditRows } from "../src/agent/core/effects";
+import { type RoutineRun, replyTask } from "../src/agent/core/reply";
 import { openQuestion } from "../src/agent/domains/routines/questions";
 import { STALE_RUN_MS } from "../src/agent/domains/routines/routines";
 import { latestRun, nextRun } from "../src/agent/domains/routines/timing";
 import { routineTools } from "../src/agent/domains/routines/tools";
-import { type RoutineRun, replyTask } from "../src/agent/reply";
 
 import {
 	eventually,

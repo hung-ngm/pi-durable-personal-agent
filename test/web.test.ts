@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../src/agent/audit";
-import { UNTRUSTED_RULE } from "../src/agent/tool-kit";
+import { auditRows } from "../src/agent/core/effects";
+import { UNTRUSTED_RULE } from "../src/agent/core/untrusted";
 import {
 	fakeHost,
 	fakeTelegram,

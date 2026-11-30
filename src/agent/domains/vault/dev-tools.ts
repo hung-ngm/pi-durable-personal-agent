@@ -1,6 +1,7 @@
 import { obj, str } from "@earendil-works/pi-schema";
 import { toBase64, toBase64Url, toHex } from "../../../lib/encoding";
-import { type AgentDeps, appTool, text } from "../../tool-kit";
+import { appTool, text } from "../../core/tools";
+import type { AgentDeps } from "../../tool-kit";
 
 const encoder = new TextEncoder();
 

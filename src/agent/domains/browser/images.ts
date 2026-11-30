@@ -1,5 +1,5 @@
 import { sha256Hex } from "../../../lib/encoding";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 
 export type ImageSource = "viewport" | "full_page" | "element" | "image_resource";
 

@@ -1,5 +1,5 @@
 import type { Session } from "../../../container/protocol";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 
 export const LINK_MS = 24 * 60 * 60 * 1000;
 

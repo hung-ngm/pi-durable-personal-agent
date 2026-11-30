@@ -1,6 +1,6 @@
 import { compile, obj, oneOf, type Static, str } from "@earendil-works/pi-schema";
 import { handleOf, type VaultPayload } from "../../../../../shared/contracts";
-import { appTool, text } from "../../../tool-kit";
+import { appTool, text } from "../../../core/tools";
 import { canonicalOrigin, NAME_PATTERN } from "../../vault/parse";
 import { markVaultFilled } from "../sessions";
 import {

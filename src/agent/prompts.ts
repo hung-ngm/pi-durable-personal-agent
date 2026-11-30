@@ -1,4 +1,4 @@
-import { UNTRUSTED_RULE } from "./tool-kit";
+import { UNTRUSTED_RULE } from "./core/untrusted";
 
 export const PERSONA = [
 	"You are the owner's personal assistant. Answer directly and briefly. Say so when you do not know something.",

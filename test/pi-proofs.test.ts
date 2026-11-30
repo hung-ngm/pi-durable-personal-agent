@@ -28,7 +28,7 @@ import {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { describe, expect, it } from "vitest";
-import { inputChannel } from "../src/agent/intake";
+import { inputChannel } from "../src/agent/core/inbound";
 import { modelView, until } from "./helpers";
 
 const context = BACKGROUND_CONTEXT;

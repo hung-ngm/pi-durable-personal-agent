@@ -1,5 +1,5 @@
 import { type Channel, deliveryOutcome } from "../channels/channel";
-import type { Effects } from "./audit";
+import type { Effects } from "./core/effects";
 import type { SendOutcome } from "./tool-kit";
 
 export type DeliveryDeps = {

@@ -1,5 +1,6 @@
 import { int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import { appTool, text, untrusted } from "../../../tool-kit";
+import { appTool, text } from "../../../core/tools";
+import { untrusted } from "../../../core/untrusted";
 import {
 	type BrowserDeps,
 	failureMessage,

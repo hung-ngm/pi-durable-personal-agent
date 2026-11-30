@@ -1,5 +1,5 @@
 import type { VaultItem, VaultKind, VaultPayload } from "../../../../shared/contracts";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
 import { type Bound, open, seal } from "./crypto";
 import type { MaskEntry } from "./mask";
 import { canonicalOrigin, hintOf, parsePayload, secretValues } from "./parse";

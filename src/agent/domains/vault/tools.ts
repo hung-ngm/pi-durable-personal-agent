@@ -1,7 +1,8 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import { handleOf } from "../../../../shared/contracts";
-import { inputChannel } from "../../intake";
-import { type AgentDeps, appTool, text } from "../../tool-kit";
+import { inputChannel } from "../../core/inbound";
+import { appTool, text } from "../../core/tools";
+import type { AgentDeps } from "../../tool-kit";
 import { canonicalOrigin, NAME_PATTERN } from "./parse";
 import { requestSetup } from "./setups";
 

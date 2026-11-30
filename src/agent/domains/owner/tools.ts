@@ -1,5 +1,6 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import { type AgentDeps, appTool, text } from "../../tool-kit";
+import { appTool, text } from "../../core/tools";
+import type { AgentDeps } from "../../tool-kit";
 
 export function ownerTools(deps: Pick<AgentDeps, "sendToOwner">) {
 	return [

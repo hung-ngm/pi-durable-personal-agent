@@ -1,4 +1,4 @@
-import type { Inbound } from "../agent/intake";
+import type { Inbound } from "../agent/core/inbound";
 import { linkedUser, redeemLinkCode } from "../auth/telegram-link";
 import {
 	parsePrivateMessage,

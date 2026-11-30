@@ -1,10 +1,6 @@
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
 import { sha256Hex } from "../../../lib/encoding";
 
-export type Risk = "approve" | "audit";
-
-export type ToolRisk = "none" | Risk;
-
 const isList = (value: JsonValue): value is readonly JsonValue[] => Array.isArray(value);
 
 export function canonicalJson(value: JsonValue | undefined): string {

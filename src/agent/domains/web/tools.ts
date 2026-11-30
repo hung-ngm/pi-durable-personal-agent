@@ -1,6 +1,8 @@
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { ExaError } from "../../../integrations/exa";
-import { type AgentDeps, appTool, text, untrusted } from "../../tool-kit";
+import { appTool, text } from "../../core/tools";
+import { untrusted } from "../../core/untrusted";
+import type { AgentDeps } from "../../tool-kit";
 
 const FAILURE: Record<ExaError, string> = {
 	rate_limited: "Exa is rate limiting web requests. Try again in a minute.",

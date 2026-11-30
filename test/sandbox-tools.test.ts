@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../src/agent/audit";
+import { auditRows } from "../src/agent/core/effects";
 import { allowHosts, type Host, parseHost } from "../src/agent/domains/sandbox/hosts";
 import {
 	afterFailure,

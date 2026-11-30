@@ -9,8 +9,9 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { setMode } from "../../modes";
-import { type AgentDeps, appTool, text } from "../../tool-kit";
+import { setMode } from "../../core/modes";
+import { appTool, text } from "../../core/tools";
+import type { AgentDeps } from "../../tool-kit";
 import { cancelConversationApprovals } from "../approvals/approvals";
 import { findImages, imageReference } from "./images";
 import { closeSession, openSessions } from "./sessions";

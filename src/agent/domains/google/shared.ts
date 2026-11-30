@@ -1,7 +1,7 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { str } from "@earendil-works/pi-schema";
 import type { GoogleFailure } from "../../../integrations/google";
-import { text } from "../../tool-kit";
+import { text } from "../../core/tools";
 
 export function googleFailure(result: GoogleFailure, appUrl: string): ToolExecutionResult {
 	const settings = `${appUrl}/settings`;

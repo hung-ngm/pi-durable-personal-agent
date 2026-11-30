@@ -83,7 +83,7 @@ export default defineConfig(async () => ({
 		},
 	},
 	test: {
-		include: ["test/**/*.test.ts"],
+		include: ["test/**/*.test.ts", "src/**/*.test.ts"],
 		exclude: [...configDefaults.exclude, "test/container/**"],
 		setupFiles: ["./test/setup.ts"],
 		sequence: { sequencer: DurationSequencer },

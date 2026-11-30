@@ -1,7 +1,7 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { fromBase64 } from "../../../../lib/encoding";
-import { appTool, text } from "../../../tool-kit";
+import { appTool, text } from "../../../core/tools";
 import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../images";
 import {
 	type BrowserDeps,

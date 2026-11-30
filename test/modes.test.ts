@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Memory } from "../shared/contracts";
-import { openDb } from "../src/agent/db";
+import { openDb } from "../src/agent/core/db";
 
 import {
 	fakeTelegram,

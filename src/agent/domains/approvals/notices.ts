@@ -2,10 +2,10 @@ import type { SignalResult } from "@earendil-works/pi-durable";
 import type { ApprovalCard } from "../../../../shared/contracts";
 import { deliveryOutcome } from "../../../channels/channel";
 import { decisionData, type TelegramClient } from "../../../channels/telegram";
-import { type Effects, telegramSendStatuses } from "../../audit";
-import type { Db } from "../../db";
-import type { Inbound } from "../../intake";
-import { MAX_RETRIES } from "../../reply";
+import type { Db } from "../../core/db";
+import { type Effects, telegramSendStatuses } from "../../core/effects";
+import type { Inbound } from "../../core/inbound";
+import { MAX_RETRIES } from "../../core/reply";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, getApproval, markNotified } from "./approvals";
 
 const CLOSED_LABEL: Record<Approval["status"], string> = {

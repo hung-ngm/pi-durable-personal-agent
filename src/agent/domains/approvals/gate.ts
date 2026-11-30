@@ -6,11 +6,12 @@ import {
 	ToolTask,
 } from "@earendil-works/pi-durable";
 import { bool, obj } from "@earendil-works/pi-schema";
-import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../../audit";
-import type { Db } from "../../db";
+import type { Db } from "../../core/db";
+import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../../core/effects";
+import type { Risk } from "../../core/tools";
 import type { Mask } from "../vault/mask";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
-import { actionHash, canonicalJson, type Risk } from "./policy";
+import { actionHash, canonicalJson } from "./policy";
 
 export const Decision = defineSignal({ name: "app.approval", version: 1, schema: obj({ allow: bool() }) });
 
