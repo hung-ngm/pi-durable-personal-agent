@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
 import { type AuditRow, auditRows } from "../src/agent/audit";
-import { devToolsEnabled } from "../src/agent/harness";
 import { replyTask } from "../src/agent/reply";
+import { devToolsEnabled } from "../src/agent/runtime";
 import {
 	eventually,
 	fakeTelegram,

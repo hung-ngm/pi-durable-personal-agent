@@ -4,7 +4,7 @@ import { compile, obj, str } from "@earendil-works/pi-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Approval } from "../src/agent/approvals/approvals";
 import { auditRows } from "../src/agent/audit";
-import { UNTRUSTED_LIMIT } from "../src/agent/tools/untrusted";
+import { UNTRUSTED_LIMIT } from "../src/agent/tool-kit";
 import { GOOGLE_SCOPES } from "../src/auth/options";
 import { googleClient } from "../src/integrations/google";
 import {

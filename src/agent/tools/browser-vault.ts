@@ -1,6 +1,7 @@
 import { compile, obj, oneOf, type Static, str } from "@earendil-works/pi-schema";
 import { handleOf, type VaultPayload } from "../../../shared/contracts";
 import { markVaultFilled } from "../browser/sessions";
+import { appTool, text } from "../tool-kit";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
 import {
 	type BrowserDeps,
@@ -11,8 +12,6 @@ import {
 	sessionId,
 	UNEXPECTED,
 } from "./browser-shared";
-import { appTool } from "./manifest";
-import { text } from "./result";
 
 const FILL_TIMEOUT_SECONDS = 10;
 

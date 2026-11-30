@@ -1,10 +1,8 @@
 import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Routine, Timing } from "../../../shared/contracts";
-import type { AgentDeps } from "../harness";
 import { createRoutine, deleteRoutine, listRoutines, resumeRoutine } from "../routines/routines";
 import { validTimeZone } from "../routines/timing";
-import { appTool } from "./manifest";
-import { text } from "./result";
+import { type AgentDeps, appTool, text } from "../tool-kit";
 
 const TimingSchema = union([
 	obj({ kind: lit("once"), at: str({ description: "ISO 8601 date and time with a UTC offset." }) }),
@@ -56,7 +54,7 @@ export function describeRoutine(routine: Routine): string {
 	return `[${routine.id}] ${routine.title} (${routine.status}, ${next}): ${routine.instruction}`;
 }
 
-export function routineTools(deps: AgentDeps) {
+export function routineTools(deps: Pick<AgentDeps, "db" | "now" | "routinesChanged">) {
 	return [
 		appTool({
 			name: "create_routine",

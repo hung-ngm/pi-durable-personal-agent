@@ -1,10 +1,7 @@
 import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earendil-works/pi-schema";
-import type { AgentDeps } from "../harness";
+import { type AgentDeps, appTool, text, untrusted } from "../tool-kit";
 import { ADDRESS, googleFailure } from "./google-result";
-import { appTool } from "./manifest";
 import { decodeBase64Url, rfc822 } from "./mime";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const HEADERS = ["From", "To", "Subject", "Date", "Message-ID"];

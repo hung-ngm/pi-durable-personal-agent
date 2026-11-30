@@ -1,9 +1,6 @@
 import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
-import type { AgentDeps } from "../harness";
+import { type AgentDeps, appTool, text, untrusted } from "../tool-kit";
 import { ADDRESS, googleFailure } from "./google-result";
-import { appTool } from "./manifest";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3";
 const EVENT_FIELDS =

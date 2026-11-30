@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { cancelConversationApprovals } from "../approvals/approvals";
-import type { AgentDeps } from "../harness";
+import type { AgentDeps } from "../tool-kit";
 import { closeSession, openSessions } from "./sessions";
 import { type BrowserTask, completeTask, getTask } from "./tasks";
 

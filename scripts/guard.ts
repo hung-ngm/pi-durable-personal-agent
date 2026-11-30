@@ -36,10 +36,11 @@ type Site = { what: string; only: string[]; why: string; matches: (node: ts.Node
 const PURE_RULES_MAY_NOT_IMPORT = [
 	"cloudflare:",
 	"src/worker",
+	"src/http/",
 	"src/auth/",
 	"src/channels/",
 	"src/agent/user-agent",
-	"src/agent/harness",
+	"src/agent/runtime",
 	"src/agent/reply",
 	"src/agent/tools/",
 ];
@@ -80,7 +81,14 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: SANDBOX,
-		mayNotImport: ["src/agent/", "src/worker", "src/auth/", "src/channels/", "src/integrations/"],
+		mayNotImport: [
+			"src/agent/",
+			"src/worker",
+			"src/http/",
+			"src/auth/",
+			"src/channels/",
+			"src/integrations/",
+		],
 		why: "The sandbox owns the container and never reaches the vault or a secret. Its one path to the agent is SandboxEgress in src/sandbox/egress.ts, which hands each outbound request to UserAgent through the USER_AGENT binding, not an import.",
 	},
 	{
@@ -91,34 +99,36 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: "src/agent/",
-		mayNotImport: ["src/worker", "src/agent/user-agent"],
-		why: "Only the Worker entry loads a Durable Object class.",
+		mayNotImport: ["src/worker", "src/http/", "src/agent/user-agent"],
+		why: "The agent never depends on the Worker entry, its HTTP routes, or the Durable Object class that hosts it.",
 	},
 	{
 		from: "src/agent/tools/",
 		mayNotImport: [
 			"cloudflare:",
 			"src/worker",
+			"src/http/",
 			"src/auth/",
 			"src/channels/",
 			"src/integrations/",
 			"src/agent/user-agent",
+			"src/agent/runtime",
 		],
-		why: "A tool reaches the outside only through AgentDeps.",
+		why: "A tool reaches the outside only through AgentDeps, which src/agent/runtime.ts builds.",
 	},
 	{
 		from: "src/integrations/",
-		mayNotImport: ["src/worker", "src/channels/", "src/agent/"],
+		mayNotImport: ["src/worker", "src/http/", "src/channels/", "src/agent/"],
 		why: "A client for an outside service knows nothing about the agent.",
 	},
 	{
 		from: "src/channels/",
-		mayNotImport: ["src/worker", "src/auth/", "src/agent/"],
+		mayNotImport: ["src/worker", "src/http/", "src/auth/", "src/agent/"],
 		why: "A channel carries messages and knows nothing about the agent.",
 	},
 	{
 		from: "src/auth/",
-		mayNotImport: ["src/worker", "src/channels/", "src/agent/"],
+		mayNotImport: ["src/worker", "src/http/", "src/channels/", "src/agent/"],
 		why: "Sign-in knows nothing about the agent.",
 	},
 ];
@@ -186,7 +196,7 @@ const SITES: Site[] = [
 	},
 	{
 		what: "the D1 binding",
-		only: ["src/worker.ts", "src/auth/", "src/agent/user-agent.ts"],
+		only: ["src/http/", "src/auth/", "src/agent/runtime.ts"],
 		why: "D1 holds only the sign-in tables and the Telegram link. User state lives in the Durable Object.",
 		matches: (node) => reads(node, (name) => name === "DB"),
 	},
@@ -242,7 +252,7 @@ const SITES: Site[] = [
 	{
 		what: "JSON parsing",
 		only: [
-			"src/worker.ts",
+			"src/http/",
 			"src/channels/",
 			"src/integrations/",
 			"src/agent/memory/workstreams.ts",
@@ -266,25 +276,19 @@ const SITES: Site[] = [
 	},
 	{
 		what: "the USER_AGENT binding",
-		only: ["src/worker.ts", `${SANDBOX}egress.ts`],
+		only: ["src/worker.ts", "src/http/", `${SANDBOX}egress.ts`],
 		why: "The Worker routes each request to the owner's UserAgent. In the sandbox, only SandboxEgress may reach it, to hand over one outbound request.",
 		matches: (node) => reads(node, (name) => name === "USER_AGENT"),
 	},
 	{
 		what: "the R2 bucket",
-		only: ["src/worker.ts", "src/agent/user-agent.ts"],
+		only: ["src/http/", "src/agent/runtime.ts"],
 		why: "Files are stored where the upload is authorized: the Worker for owner uploads, and the agent's deps for images its tools capture.",
 		matches: (node) => reads(node, (name) => name === "FILES"),
 	},
 	{
 		what: "a secret binding",
-		only: [
-			"src/worker.ts",
-			"src/auth/",
-			"src/integrations/",
-			"src/agent/user-agent.ts",
-			"src/agent/harness.ts",
-		],
+		only: ["src/http/", "src/auth/", "src/integrations/", "src/agent/runtime.ts"],
 		why: "A secret is read where a client is built. It never reaches a tool, a task or the model.",
 		matches: (node) => reads(node, (name) => /(TOKEN|SECRET|KEY)$/.test(name)),
 	},

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redact } from "../src/agent/tools/untrusted";
+import { redact } from "../src/agent/tool-kit";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,

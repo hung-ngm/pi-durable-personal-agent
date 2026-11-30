@@ -1,9 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type Conversation, defineDoc, Harness, type Tx, type Wake } from "@earendil-works/pi-durable";
-import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import type { Wake } from "@earendil-works/pi-durable";
 import {
-	type ChannelId,
 	type EntryPage,
 	MESSAGE_ENTRY,
 	type Memory,
@@ -13,32 +11,16 @@ import {
 	type VaultItem,
 	type VaultSetup,
 } from "../../shared/contracts";
-import { linkedChatId } from "../auth/telegram-link";
-import { deliveryOutcome } from "../channels/channel";
-import { telegramClient } from "../channels/telegram";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "../channels/web-socket";
 import { sendOutbound } from "../integrations/egress";
-import { exaClient } from "../integrations/exa";
-import { googleClient } from "../integrations/google";
-import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
 import type { Sandbox } from "../sandbox/user-sandbox";
 import { HEARTBEAT_MS, nextAlarm, WAIT_BUDGET_MS } from "./alarm";
 import { Decision } from "./approvals/gate";
-import { type ApprovalNoticeDeps, approvalClosed, approvalOpened, decide } from "./approvals/notices";
-import { effects, settleInterruptedEffects } from "./audit";
+import { decide } from "./approvals/notices";
 import { browserLiveView, stopBrowserTask } from "./browser/control";
 import { type BrowserImage, findImages } from "./browser/images";
 import { type Db, openDb } from "./db";
-import {
-	type AgentDeps,
-	browserModel,
-	buildRegistry,
-	devToolsEnabled,
-	gatewayModels,
-	type ModelAccess,
-	type SendOutcome,
-} from "./harness";
 import { type Inbound, type MessageInbound, modelText } from "./intake";
 import { updatePersonalInfo } from "./memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./memory/profile";
@@ -49,62 +31,27 @@ import {
 	type SaveWorkstreamResult,
 	saveWorkstream,
 } from "./memory/workstreams";
-import { type Mode, setMode } from "./modes";
-import { type ReplyInput, replyTask } from "./reply";
 import { questionAnsweredBy } from "./routines/questions";
-import { failStaleRuns, listRoutines, nextDueAt, recordOutcome } from "./routines/routines";
-import { type RoutineStartDeps, startDueRuns } from "./routines/start";
-import { deniedHosts, egress } from "./sandbox/egress";
-import { type PreviewTarget, previewDomain, previewTarget } from "./sandbox/ports";
-import { logTiming } from "./tool-timing";
+import { failStaleRuns, listRoutines, nextDueAt } from "./routines/routines";
+import { startDueRuns } from "./routines/start";
+import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
+import { egress } from "./sandbox/egress";
+import { type PreviewTarget, previewTarget } from "./sandbox/ports";
 import { Answer } from "./tools/owner";
-import {
-	dismissSetup,
-	type FollowUp,
-	pendingSetup,
-	type SetupFollowUpDeps,
-	setupDismissed,
-	setupSaved,
-} from "./vault/setups";
+import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./vault/setups";
 import type { AddResult, AddVaultItem } from "./vault/types";
-import { Vault } from "./vault/vault";
-import { type WebSocketHub, webSocketHub } from "./ws-hub";
 
 const context = BACKGROUND_CONTEXT;
 
-const ADMITTED_LIMIT = 2_000;
 const ENTRY_PAGE = 50;
-
-async function profileName(userId: string): Promise<string> {
-	return `pda-${(await sha256Hex(userId)).slice(0, 40)}`;
-}
-
-const AdmittedInbound = defineDoc<{ seen: string[] }>({
-	kind: "app.admitted",
-	version: 1,
-	scope: "conversation",
-	history: "latest",
-	fork: "initial",
-	initial: () => ({ seen: [] }),
-	checkpointWhen: () => false,
-});
-
-type UserAgentDeps = AgentDeps & ApprovalNoticeDeps & SetupFollowUpDeps & RoutineStartDeps;
 
 export class UserAgent extends DurableObject<Env> {
 	#ownerId!: string;
 	#db!: Db;
-	#vault!: Vault;
-	#access!: ModelAccess;
-	#toolsFor!: ReturnType<typeof buildRegistry>["toolsFor"];
-	#deps!: UserAgentDeps;
-	#harness!: Harness;
-	#main!: Conversation;
-	#hub!: WebSocketHub;
+	#runtime!: AgentRuntime;
 	#arming: Promise<void> = Promise.resolve();
 	#waiting: Promise<void> | undefined;
 	#wakeChanged: (() => void) | undefined;
-	readonly #denied = deniedHosts();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -142,109 +89,24 @@ export class UserAgent extends DurableObject<Env> {
 		this.#ownerId = this.ctx.id.name;
 		await this.#retryOpenOnFailure();
 		this.#db = await openDb(this.ctx.storage);
-		await settleInterruptedEffects(this.#db, this.now());
-		this.#vault = await Vault.open(this.#db, this.env.VAULT_MASTER_KEY);
-		this.#access = this.modelAccess();
-		const audit = effects(this.#db, () => this.now(), this.#vault.mask);
-		const telegram = telegramClient(this.env.TELEGRAM_BOT_TOKEN);
-		this.#deps = {
-			db: this.#db,
+		this.#runtime = await openRuntime(this.ctx, this.env, this.#db, {
+			ownerId: this.#ownerId,
 			now: () => this.now(),
-			effects: audit,
-			telegram,
-			vault: this.#vault,
-			mask: this.#vault.mask,
-			reply: replyTask(
-				telegram.channel,
-				audit,
-				(run, succeeded) => recordOutcome(this.#db, run, succeeded, this.now()),
-				this.#vault.mask,
-				{
-					find: (ids) => findImages(this.#db, ids),
-					load: async (image) => {
-						const object = await this.env.FILES.get(image.key);
-						if (object === null) return null;
-						return {
-							label: image.label,
-							mediaType: image.mediaType,
-							bytes: new Uint8Array(await object.arrayBuffer()),
-						};
-					},
-				},
-			),
-			ownerChat: () => this.#ownerChat(),
-			sendToOwner: (key, text) => this.#sendToOwner(key, text),
-			syncUi: () => this.#hub.sync(),
-			routinesChanged: () => {
-				this.#wakeChanged?.();
-				return this.#arm();
-			},
-			approvalOpened: (approval) => approvalOpened(this.#deps, approval),
-			approvalClosed: (approval) => approvalClosed(this.#deps, approval),
-			conversation: async (id) =>
-				id === this.#main.id ? this.#main : this.#harness.conversation(id, context),
-			createConversation: (mode) =>
-				this.#harness.createConversation(
-					{
-						ownership: { kind: "ownerless" },
-						agent: this.#agent(mode),
-						init: (tx, id) => setMode(tx, id, mode),
-					},
-					context,
-				),
-			applyMode: (conversation, mode) => this.#applyMode(conversation, mode),
-			admit: (conversation, input) => this.#admit(conversation, input),
-			submitInput: (conversation, channel, input) => this.#submitInput(conversation, channel, input),
-			appUrl: new URL(this.env.BETTER_AUTH_URL).origin,
-			mailDomain: this.env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
-			web: exaClient(this.env),
-			google: googleClient(this.env, this.#ownerId),
-			browsers: kernelClient(this.env, logTiming),
-			files: this.env.FILES,
-			browserProfile: await profileName(this.#ownerId),
-			browserModel: browserModel(this.env, this.#access),
-			sandbox: this.sandbox(),
-			sandboxDenied: this.#denied,
-			previewDomain: previewDomain(this.env.PREVIEW_DOMAIN, this.env.BETTER_AUTH_URL),
+			access: this.modelAccess(),
 			devTools: this.devTools(),
-		};
-		const { registry, toolsFor } = buildRegistry(this.#deps);
-		this.#toolsFor = toolsFor;
-		this.#harness = await Harness.open(
-			await openDurableObjectSqliteStorage(this.ctx.storage, { prefix: "pi_" }),
-			{
-				models: this.#access.models,
-				registry,
-				now: () => this.now(),
-				onWake: (wake) => {
-					this.#wakeChanged?.();
-					void this.#arm({ wake }).catch(() => this.ctx.abort("Alarm write failed"));
-				},
-				onReport: (report) =>
-					logTiming({
-						event: "pi_report",
-						kind: report.kind,
-						error: report.error instanceof Error ? report.error.message : String(report.error),
-					}),
-			},
-			context,
-		);
-		void this.#harness.closed.then((end) => {
-			this.#wakeChanged?.();
-			if (end.kind === "failed") this.ctx.abort("Harness failed");
+			sandbox: this.sandbox(),
+			wakeChanged: () => this.#wakeChanged?.(),
+			arm: (wake) => this.#arm({ wake }),
+			abort: (reason) => this.ctx.abort(reason),
 		});
-		const { model, thinkingLevel } = this.#access;
-		this.#main = await this.#harness.root(context, { agent: { model, thinkingLevel } });
-		this.#hub = webSocketHub(this.ctx, this.#db, this.#main, () => this.now());
-		await this.#applyMode(this.#main, "chat");
 		await this.#arm();
-		this.#harness.resume();
-		for (const socket of this.ctx.getWebSockets()) await this.#hub.accept(socket);
+		this.#runtime.harness.resume();
+		for (const socket of this.ctx.getWebSockets()) await this.#runtime.hub.accept(socket);
 	}
 
-	#arm({ beforeWork = false, wake }: { beforeWork?: boolean; wake?: Wake } = {}): Promise<void> {
+	#arm({ beforeWork = false, wake }: { beforeWork?: boolean; wake?: Wake | undefined } = {}): Promise<void> {
 		const armed = this.#arming.then(async () => {
-			const current = wake ?? this.#harness.wake();
+			const current = wake ?? this.#runtime.harness.wake();
 			const at = nextAlarm(
 				this.now(),
 				{ ...current, active: beforeWork || current.active },
@@ -258,7 +120,7 @@ export class UserAgent extends DurableObject<Env> {
 
 	override async alarm(): Promise<void> {
 		await this.#wakeStep();
-		if (this.#waiting !== undefined || !this.#harness.wake().active) return;
+		if (this.#waiting !== undefined || !this.#runtime.harness.wake().active) return;
 		this.#waiting = this.#waitWhileActive(this.now() + this.wakeBudgetMs()).finally(() => {
 			this.#waiting = undefined;
 		});
@@ -267,7 +129,8 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async #waitWhileActive(deadline: number): Promise<void> {
-		let wake = this.#harness.wake();
+		const { harness } = this.#runtime;
+		let wake = harness.wake();
 		while (wake.active) {
 			const due = await nextDueAt(this.#db);
 			const now = this.now();
@@ -281,16 +144,16 @@ export class UserAgent extends DurableObject<Env> {
 				};
 			});
 			this.#wakeChanged = undefined;
-			if (wake.at !== undefined && this.now() >= wake.at) this.#harness.resume();
-			wake = this.#harness.wake();
+			if (wake.at !== undefined && this.now() >= wake.at) harness.resume();
+			wake = harness.wake();
 		}
 	}
 
 	async #wakeStep(): Promise<void> {
 		await this.#arm({ beforeWork: true });
-		this.#harness.resume();
+		this.#runtime.harness.resume();
 		await failStaleRuns(this.#db, this.now());
-		await startDueRuns(this.#deps);
+		await startDueRuns(this.#runtime.deps);
 		await this.#arm();
 	}
 
@@ -298,115 +161,44 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#wakeStep();
 	}
 
-	#ownerChat(): Promise<string | null> {
-		return linkedChatId(this.env.DB, this.#ownerId);
-	}
-
-	async #sendToOwner(key: string, text: string): Promise<SendOutcome> {
-		const chatId = await this.#ownerChat();
-		if (chatId === null) return { kind: "not_sent", reason: "telegram_not_linked" };
-		const telegram = this.#deps.telegram.channel;
-		const chunks = telegram.chunk(this.#vault.mask(text));
-		for (const [index, chunk] of chunks.entries()) {
-			const part = chunks.length === 1 ? "" : `part ${index + 1} of ${chunks.length}: `;
-			const effect = await this.#deps.effects.run(
-				{
-					key: index === 0 ? key : `${key}:${index}`,
-					action: "telegram_send",
-					detail: `${part}message to the owner`,
-				},
-				() => telegram.send(chatId, chunk),
-				deliveryOutcome,
-			);
-			if (!effect.ran) {
-				if (effect.status === "succeeded") continue;
-				return { kind: "not_sent", reason: `${part}the send was already ${effect.status}` };
-			}
-			const result = effect.value;
-			if (result.kind === "sent") continue;
-			if (result.kind === "retry")
-				return {
-					kind: "not_sent",
-					reason: `${part}Telegram is rate limiting; try again in ${result.afterSeconds} s`,
-				};
-			return { kind: "not_sent", reason: `${part}${result.detail}` };
-		}
-		return { kind: "sent" };
-	}
-
-	async #admit(conversation: Conversation, input: ReplyInput): Promise<void> {
-		await conversation.commit(async (tx: Tx) => {
-			const admitted = await tx.doc(AdmittedInbound, conversation.id);
-			if (admitted.seen.includes(input.requestId)) return;
-			admitted.seen.push(input.requestId);
-			admitted.seen.splice(0, admitted.seen.length - ADMITTED_LIMIT);
-			await tx.createTask(this.#deps.reply, input, { ownership: { kind: "conversation" }, background: true });
-		}, context);
-	}
-
-	async #submitInput(
-		conversation: Conversation,
-		channel: ChannelId,
-		input: FollowUp,
-		chatId?: string,
-	): Promise<void> {
-		if (channel === "web") {
-			const { requestId, content, entry } = input;
-			await conversation.submit({ type: "input", content, requestId, entry }, context);
-			return;
-		}
-		await this.#admit(conversation, { ...input, chatId: chatId ?? (await this.#ownerChat()) });
-	}
-
-	#agent(mode: Mode) {
-		const { model, thinkingLevel } = this.#access;
-		return { model, thinkingLevel, tools: this.#toolsFor(mode) };
-	}
-
-	async #applyMode(conversation: Conversation, mode: Mode): Promise<void> {
-		const agent = this.#agent(mode);
-		const stored = await conversation.agent(context);
-		if (
-			stored.model?.provider === agent.model.provider &&
-			stored.model.modelId === agent.model.modelId &&
-			stored.thinkingLevel === agent.thinkingLevel &&
-			stored.tools.map((tool) => tool.name).join() === agent.tools.map((tool) => tool.name).join()
-		)
-			return;
-		await conversation.configure(agent, context);
-	}
-
 	async receive(senderId: string, inbound: Inbound): Promise<string | undefined> {
 		if (senderId !== this.#ownerId)
 			return inbound.kind === "decision" ? "Only the owner can decide." : undefined;
 		await this.#arm({ beforeWork: true });
 		if (inbound.kind === "decision")
-			return decide(this.#deps, inbound, (approval) =>
-				this.#harness.signal(approval.taskId, Decision, approval.hash, { allow: inbound.allow }, context),
+			return decide(this.#runtime.deps, inbound, (approval) =>
+				this.#runtime.harness.signal(
+					approval.taskId,
+					Decision,
+					approval.hash,
+					{ allow: inbound.allow },
+					context,
+				),
 			);
 		await this.#message(inbound);
 		return undefined;
 	}
 
 	async #message(inbound: MessageInbound): Promise<void> {
+		const { deps, harness, main, submitInput } = this.#runtime;
 		const question =
 			inbound.channel === "web" ? undefined : await questionAnsweredBy(this.#db, inbound.id, this.now());
 		if (question !== undefined) {
-			const result = await this.#harness.signal(
+			const result = await harness.signal(
 				question.taskId,
 				Answer,
 				question.id,
-				{ text: this.#vault.mask(modelText(inbound)) },
+				{ text: deps.mask(modelText(inbound)) },
 				context,
 			);
 			if (question.replay || (result !== "closed" && result !== "not_found")) return;
 		}
-		await this.#submitInput(
-			this.#main,
+		await submitInput(
+			main,
 			inbound.channel,
 			{
 				requestId: inbound.id,
-				content: this.#vault.mask(modelText(inbound)),
+				content: deps.mask(modelText(inbound)),
 				entry: {
 					kind: MESSAGE_ENTRY,
 					data: { inbound: inbound.id, channel: inbound.channel } satisfies MessageEntryData,
@@ -417,15 +209,16 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async egress(request: Request): Promise<Response> {
+		const { deps, denied } = this.#runtime;
 		return egress(
 			{
 				db: this.#db,
 				now: () => this.now(),
 				id: () => crypto.randomUUID(),
 				send: sendOutbound,
-				denied: (host) => this.#denied.add(host),
-				vault: this.#vault,
-				effects: this.#deps.effects,
+				denied: (host) => denied.add(host),
+				vault: deps.vault,
+				effects: deps.effects,
 			},
 			request,
 		);
@@ -436,11 +229,11 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async browserLiveView(taskId: string): Promise<{ url: string } | { error: string }> {
-		return browserLiveView(this.#deps, taskId);
+		return browserLiveView(this.#runtime.deps, taskId);
 	}
 
 	async stopBrowserTask(taskId: string): Promise<boolean> {
-		return stopBrowserTask(this.#deps, this.#harness, taskId, context);
+		return stopBrowserTask(this.#runtime.deps, this.#runtime.harness, taskId, context);
 	}
 
 	async browserImage(id: string): Promise<BrowserImage | null> {
@@ -482,16 +275,16 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	async vaultItems(): Promise<VaultItem[]> {
-		return this.#vault.list();
+		return this.#runtime.deps.vault.list();
 	}
 
 	async addVaultItem(input: AddVaultItem): Promise<AddResult> {
 		await this.#arm({ beforeWork: true });
-		const added = await this.#vault.add(input, crypto.randomUUID(), this.now());
+		const added = await this.#runtime.deps.vault.add(input, crypto.randomUUID(), this.now());
 		if (!added.ok) return added;
 		if (added.setup !== undefined) {
-			await setupSaved(this.#deps, added.setup, added.item);
-			await this.#hub.sync();
+			await setupSaved(this.#runtime.deps, added.setup, added.item);
+			await this.#runtime.hub.sync();
 		}
 		return { ok: true, item: added.item, created: added.created };
 	}
@@ -504,17 +297,17 @@ export class UserAgent extends DurableObject<Env> {
 		await this.#arm({ beforeWork: true });
 		const dismissed = await dismissSetup(this.#db, id, this.now());
 		if (dismissed === undefined) return false;
-		await setupDismissed(this.#deps, dismissed);
-		await this.#hub.sync();
+		await setupDismissed(this.#runtime.deps, dismissed);
+		await this.#runtime.hub.sync();
 		return true;
 	}
 
 	async deleteVaultItem(name: string): Promise<boolean> {
-		return this.#vault.remove(name);
+		return this.#runtime.deps.vault.remove(name);
 	}
 
 	async entries(query: EntryPageQuery): Promise<string> {
-		const page = await this.#main.entries(query, ENTRY_PAGE, undefined, context);
+		const page = await this.#runtime.main.entries(query, ENTRY_PAGE, undefined, context);
 		return JSON.stringify({ entries: [...page.items], more: page.next !== undefined } satisfies EntryPage);
 	}
 
@@ -525,7 +318,7 @@ export class UserAgent extends DurableObject<Env> {
 		if (window === null) return new Response("Bad from", { status: 400 });
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
-		await this.#hub.accept(server, window);
+		await this.#runtime.hub.accept(server, window);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -539,10 +332,10 @@ export class UserAgent extends DurableObject<Env> {
 	}
 
 	override async webSocketClose(socket: WebSocket): Promise<void> {
-		await this.#hub.unwatch(socket);
+		await this.#runtime.hub.unwatch(socket);
 	}
 
 	override async webSocketError(socket: WebSocket): Promise<void> {
-		await this.#hub.unwatch(socket);
+		await this.#runtime.hub.unwatch(socket);
 	}
 }

@@ -1,9 +1,6 @@
 import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { AgentDeps } from "../harness";
+import { type AgentDeps, appTool, text, untrusted } from "../tool-kit";
 import { googleFailure } from "./google-result";
-import { appTool } from "./manifest";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
 
 const SEARCH = "https://people.googleapis.com/v1/people:searchContacts";
 const READ_MASK = "names,emailAddresses,phoneNumbers,organizations";

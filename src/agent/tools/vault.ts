@@ -1,11 +1,9 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import { handleOf } from "../../../shared/contracts";
-import type { AgentDeps } from "../harness";
 import { inputChannel } from "../intake";
+import { type AgentDeps, appTool, text } from "../tool-kit";
 import { canonicalOrigin, NAME_PATTERN } from "../vault/parse";
 import { requestSetup } from "../vault/setups";
-import { appTool } from "./manifest";
-import { text } from "./result";
 
 const SetupParameters = obj({
 	kind: oneOf(["login", "card", "note"], {

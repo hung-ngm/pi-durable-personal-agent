@@ -1,5 +1,4 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import type { AgentDeps } from "../harness";
 import {
 	PersonalInfoPatchSchema,
 	refinePersonalInfoPatch,
@@ -17,12 +16,11 @@ import {
 	saveWorkstream,
 	WorkstreamIdSchema,
 } from "../memory/workstreams";
-import { appTool } from "./manifest";
-import { text } from "./result";
+import { type AgentDeps, appTool, text } from "../tool-kit";
 
 const json = (value: unknown) => text(JSON.stringify(value));
 
-export function memoryTools(deps: AgentDeps) {
+export function memoryTools(deps: Pick<AgentDeps, "db" | "now" | "vault">) {
 	return [
 		appTool({
 			name: "personal_info_update",

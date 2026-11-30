@@ -2,7 +2,7 @@ import { handleOf } from "../../../shared/contracts";
 import { fromBinaryString, toBinaryString } from "../../lib/encoding";
 import { type EffectOutcome, type Effects, recordBlocked } from "../audit";
 import type { Db } from "../db";
-import { logTiming } from "../tool-timing";
+import { logTiming } from "../tool-kit";
 import { NAME_PATTERN } from "../vault/parse";
 import type { Opened } from "../vault/store";
 import type { Vault } from "../vault/vault";

@@ -2,6 +2,7 @@ import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { fromBase64 } from "../../lib/encoding";
 import { IMAGE_TYPES, type ImageSource, imageReference, MAX_IMAGE_BYTES, saveImage } from "../browser/images";
+import { appTool, text } from "../tool-kit";
 import {
 	type BrowserDeps,
 	captureScreenshot,
@@ -16,8 +17,6 @@ import {
 	sessionId,
 	staleRef,
 } from "./browser-shared";
-import { appTool } from "./manifest";
-import { text } from "./result";
 
 const IMAGE_TIMEOUT_SECONDS = 60;
 

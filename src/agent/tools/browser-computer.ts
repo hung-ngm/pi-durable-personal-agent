@@ -12,6 +12,7 @@ import {
 	union,
 } from "@earendil-works/pi-schema";
 import type { ComputerAction, Screenshot } from "../../integrations/kernel";
+import { appTool, text, untrusted } from "../tool-kit";
 import {
 	type BrowserDeps,
 	captureScreenshot,
@@ -21,9 +22,6 @@ import {
 	sessionFor,
 	sessionId,
 } from "./browser-shared";
-import { appTool } from "./manifest";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
 
 const HOLD_KEYS = opt(
 	arr(str(), { maxItems: 4, description: "Modifier keys to hold, such as Ctrl or Shift." }),

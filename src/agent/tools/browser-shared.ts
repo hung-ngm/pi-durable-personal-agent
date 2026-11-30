@@ -18,9 +18,7 @@ import type { KernelResult, Region, Screenshot } from "../../integrations/kernel
 import { type BrowserSession, closeSession, ownedSession } from "../browser/sessions";
 import { REF_PATTERN } from "../browser/snapshot";
 import { addDomain, type BrowserTask, taskForConversation } from "../browser/tasks";
-import type { AgentDeps } from "../harness";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
+import { type AgentDeps, text, untrusted } from "../tool-kit";
 
 export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault" | "files">;
 

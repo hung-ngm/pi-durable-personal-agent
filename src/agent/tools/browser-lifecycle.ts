@@ -3,6 +3,7 @@ import type { KernelBrowser, KernelResult } from "../../integrations/kernel";
 import { taskImageIds } from "../browser/images";
 import { closeSession, openSessions, openWriter, recordSession } from "../browser/sessions";
 import { addDomain, completeTask, taskForConversation } from "../browser/tasks";
+import { appTool, text, untrusted } from "../tool-kit";
 import {
 	type BrowserDeps,
 	closedIfGone,
@@ -15,9 +16,6 @@ import {
 	sessionFor,
 	sessionId,
 } from "./browser-shared";
-import { appTool } from "./manifest";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
 
 const TIMEOUT_FLOOR_SECONDS = 900;
 

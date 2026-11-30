@@ -1,9 +1,9 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
-import { WORKER_PROMPT } from "../src/agent/browser/instructions";
+import { WORKER_PROMPT } from "../src/agent/prompts";
+import { UNTRUSTED_RULE } from "../src/agent/tool-kit";
 import { runBrowserTools } from "../src/agent/tools/run-browser";
-import { UNTRUSTED_RULE } from "../src/agent/tools/untrusted";
 import { kernelClient } from "../src/integrations/kernel";
 import {
 	ASSIGNMENT,

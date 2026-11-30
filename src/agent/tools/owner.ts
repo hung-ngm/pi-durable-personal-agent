@@ -1,16 +1,14 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineSignal } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
-import type { AgentDeps } from "../harness";
 import { closeQuestion, openQuestion, QUESTION_TTL_MS } from "../routines/questions";
-import { appTool } from "./manifest";
-import { text } from "./result";
+import { type AgentDeps, appTool, text } from "../tool-kit";
 
 export const Answer = defineSignal({ name: "app.answer", version: 1, schema: obj({ text: str() }) });
 
 const AskParameters = obj({ question: str() });
 
-export function ownerTools(deps: AgentDeps) {
+export function ownerTools(deps: Pick<AgentDeps, "db" | "now" | "sendToOwner">) {
 	return [
 		appTool<typeof AskParameters, JsonValue, { questionId: string }>({
 			name: "ask_user",

@@ -7,14 +7,10 @@ import {
 	type Session,
 } from "../../sandbox/user-sandbox";
 import type { SaveProblem } from "../../sandbox/workspace";
-import type { AgentDeps } from "../harness";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "../sandbox/hosts";
 import { exposePort, previewLink, previewRequest } from "../sandbox/ports";
 import { closeSessions, recordSession } from "../sandbox/sessions";
-import { logTiming } from "../tool-timing";
-import { appTool } from "./manifest";
-import { text } from "./result";
-import { untrusted } from "./untrusted";
+import { type AgentDeps, appTool, logTiming, text, untrusted } from "../tool-kit";
 
 const DEFAULT_SECONDS = 60;
 const PROBE_MS = 5_000;

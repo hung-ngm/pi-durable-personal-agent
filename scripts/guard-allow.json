@@ -1,13 +1,13 @@
 {
 	"comments": {
-		"src/agent/harness.ts": [
+		"src/agent/runtime.ts": [
 			"// Opus 5.5 rejects disabled thinking, though Pi 1.6.0's catalog lists \"off\" for it, so never send \"off\"."
 		]
 	},
 	"casts": {
 		"src/agent/memory/personal-info.ts": 1,
 		"src/agent/routines/timing.ts": 1,
-		"src/worker.ts": 1
+		"src/http/router.ts": 1
 	},
 	"migrations": {
 		"src/agent/db.ts#1": "d0b9adf2ef3469da",

@@ -9,10 +9,8 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { cancelBrowserTask, closeTaskBrowsers, STOPPED } from "../browser/control";
 import { findImages, imageReference } from "../browser/images";
 import { completeTask, getTask, startAssignment } from "../browser/tasks";
-import type { AgentDeps } from "../harness";
 import { setMode } from "../modes";
-import { appTool } from "./manifest";
-import { text } from "./result";
+import { type AgentDeps, appTool, text } from "../tool-kit";
 
 export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi" | "approvalClosed"> & {
 	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
