@@ -71,7 +71,7 @@ export default defineConfig(async () => ({
 			miniflare: {
 				bindings: {
 					...TEST_BINDINGS,
-					TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")),
+					TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "src/auth/migrations")),
 				},
 			},
 		}),

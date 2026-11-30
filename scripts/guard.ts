@@ -12,7 +12,7 @@ const HTML_SINKS = new Set([
 	"srcDoc",
 ]);
 const CONTAINER = "src/container/";
-const MIGRATIONS = ["migrations", "src/agent/migrations"];
+const MIGRATIONS = ":(glob)**/migrations/*.sql";
 const SECRET_NAME = /^[A-Z0-9_]*(TOKEN|SECRET|KEY)$/;
 
 type Violation = { file: string; line: number; message: string };
@@ -511,11 +511,11 @@ function editedMigrations(): Violation[] {
 	const edited = git([
 		"diff",
 		"--name-only",
-		"--no-renames",
+		"--find-renames=100%",
 		"--diff-filter=DMT",
 		shipped,
 		"--",
-		...MIGRATIONS,
+		MIGRATIONS,
 	]);
 	if (edited.status !== 0)
 		return [{ file: "scripts/guard.ts", line: 1, message: `git diff failed: ${edited.stderr}` }];

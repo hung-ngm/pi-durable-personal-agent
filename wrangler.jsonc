@@ -45,7 +45,8 @@
 		{
 			"binding": "DB",
 			"database_name": "pi-durable-personal-agent",
-			"database_id": "a2344047-4714-405c-8caf-d726f94d1803"
+			"database_id": "a2344047-4714-405c-8caf-d726f94d1803",
+			"migrations_dir": "src/auth/migrations"
 		}
 	],
 	"send_email": [{ "name": "EMAIL" }],
