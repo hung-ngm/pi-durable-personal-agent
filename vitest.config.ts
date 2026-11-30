@@ -19,16 +19,12 @@ function wranglerWithoutContainers(): string {
 }
 
 export default defineConfig(async () => ({
-	resolve: {
-		alias: {
-			"@web": path.join(import.meta.dirname, "web/src"),
-		},
-	},
 	test: {
 		projects: [
+			"web",
 			{
 				extends: true,
-				test: { name: "unit", include: ["src/**/*.test.ts", "web/src/**/*.test.ts", "scripts/**/*.test.ts"] },
+				test: { name: "unit", include: ["src/**/*.test.ts", "scripts/**/*.test.ts"] },
 			},
 			{
 				extends: true,

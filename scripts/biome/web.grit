@@ -10,10 +10,6 @@ or {
 		$filename <: r".*/web/src/[^/]+\.tsx?",
 		register_diagnostic(span = $node, message = "This relative import leaves web/src/. Shared Worker and Web types belong in packages/contracts/.")
 	},
-	or { JsModuleSource(), JsImportCallExpression() } as $node where {
-		$node <: r"(?s).*[\"']#(?:agent|auth|channels|container|http|integrations|lib)/.*",
-		register_diagnostic(span = $node, message = "web/src/ may not import src/. Shared Worker and Web types belong in packages/contracts/.")
-	},
 	or {
 		or { JsxName(), JsName(), JsReferenceIdentifier(), JsLiteralMemberName(), JsIdentifierBinding() } as $sink where {
 			$sink <: r"dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|srcDoc"

@@ -44,10 +44,6 @@ or {
 				$node <: not r"(?s)(?:import|export)\s+type\b.*",
 				or {
 					and {
-						$source <: r"[\"']@web/.*[\"']",
-						register_diagnostic(span = $source, message = "src/ may not import web/. The Worker never depends on tests or the web app. Type imports are fine.")
-					},
-					and {
 						$filename <: r".*/src/agent/domains/.*",
 						$source <: r"[\"'](?:cloudflare:.*|#(?:http|auth|channels|integrations)/.*|#agent/(?:user-agent|runtime|registry|core/reply))[\"']",
 						register_diagnostic(span = $source, message = "src/agent/domains/ may not import this. A domain's rules are plain functions over Db, and its tools reach the outside only through the deps type its index.ts exports, which src/agent/runtime.ts builds. Type imports are fine.")

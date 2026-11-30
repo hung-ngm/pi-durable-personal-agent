@@ -98,7 +98,6 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		text: 'import type { Sandbox } from "#container/user-sandbox";',
 		message: /Only the Worker entry exports the UserSandbox/,
 	},
-	{ file: "src/c.ts", text: 'import "@web/lib/me";', message: /src\/ may not import web\// },
 	{ file: "src/agent/c.ts", text: 'const load = () => import("./x");', message: /dynamic import/ },
 	{
 		file: "packages/contracts/src/a.ts",
@@ -114,11 +113,6 @@ const MUST_CATCH: { file: string; text: string; message: RegExp }[] = [
 		file: "web/src/a.tsx",
 		text: 'const load = () => import("../../src/worker");',
 		message: /climbs at most one folder/,
-	},
-	{
-		file: "web/src/chat/a.tsx",
-		text: 'import type { Db } from "#agent/core/db";',
-		message: /web\/src\/ may not import src\//,
 	},
 	{ file: "web/src/b.tsx", text: 'document.write("x");', message: /HTML sink is banned/ },
 	{ file: "web/src/c.tsx", text: 'el.insertAdjacentHTML("beforeend", x);', message: /HTML sink is banned/ },
