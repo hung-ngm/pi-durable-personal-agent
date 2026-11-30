@@ -473,7 +473,7 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 					`${target} is private to ${domain}. Import it through the folder, whose index.ts is the domain's one public file.`,
 				);
 		}
-		if (file.startsWith("src/"))
+		if (file.startsWith("src/") && !file.endsWith(".test.ts"))
 			for (const site of SITES)
 				if (site.matches(node) && !under(file, site.only))
 					report(
