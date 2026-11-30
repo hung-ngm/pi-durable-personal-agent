@@ -15,7 +15,7 @@ The agent hands browser work to a browser worker on Kernel. The worker writes Pl
 The agent runs commands in a Linux sandbox, a container of your own. It can start a web server there and share it. It sends you a link such as `https://<token>.pidurableagent.app/` that opens the server in your browser. Each link has a hostname of its own, under a domain that serves nothing else, so a page from the sandbox cannot use your sign-in to the app. Anyone with the link can open it without signing in. A link works until the sandbox stops, which is 10 minutes after the last command or page request, and for 24 hours at most. Stopping the sandbox ends every link.
 
 - [SPEC.md](SPEC.md) lists the requirements.
-- [docs/plan.md](docs/plan.md) holds the decisions and steps for the work left. The git history holds the evidence for the steps already built.
+- [docs/plan.md](docs/plan.md) holds the one step left, S10. The git history holds the decisions and the evidence for the steps already built.
 
 ## Architecture
 
@@ -50,8 +50,6 @@ previews   browser ──<token>.<PREVIEW_DOMAIN>──> Worker ──> UserSand
 - `UserSandbox` (`src/sandbox/`) is named by the user's id. It starts the container, runs one command at a time, saves `/workspace` to R2, and stops the container after 10 idle minutes.
 - `SandboxEgress` only forwards each request to `UserAgent`, which decides (`src/agent/sandbox/`). `UserAgent` refuses a host the owner has not approved. It swaps a vault handle in a header for its value, and it masks the response to that request.
 - For a preview, the Worker checks the hostname before every route, so a preview hostname never reaches the app's routes or its session check. The Worker asks `UserAgent` which port and session the token names, then forwards the request.
-
-The [plan](docs/plan.md#decisions-for-the-steps-left) has the decisions for the work left.
 
 ## Tech stack
 
