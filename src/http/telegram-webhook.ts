@@ -6,7 +6,7 @@ import {
 	startCode,
 	telegramClient,
 	webhookAuthorized,
-} from "../channels/telegram";
+} from "../channels/telegram/client";
 import { errorResponse } from "./router";
 
 export async function telegramWebhook(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

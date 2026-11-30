@@ -1,6 +1,6 @@
 import type { LinkCode, Me } from "../../../shared/contracts";
 import { isLinked, issueLinkCode } from "../../auth/telegram-link";
-import { telegramClient } from "../../channels/telegram";
+import { telegramClient } from "../../channels/telegram/client";
 import { googleClient } from "../../integrations/google";
 import { type Route, route } from "../router";
 

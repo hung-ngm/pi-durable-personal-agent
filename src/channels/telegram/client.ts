@@ -13,8 +13,8 @@ import {
 	unknown,
 	type Validator,
 } from "@earendil-works/pi-schema";
-import type { Channel, ChannelLimits, ReplyImage, SendResult } from "./channel";
-import { chunkMarkdown, telegramHtml, telegramPlain } from "./telegram-html";
+import { chunkMarkdown, telegramHtml, telegramPlain } from "./html";
+import type { Channel, ChannelLimits, ReplyImage, SendResult } from "./types";
 
 const API = "https://api.telegram.org";
 

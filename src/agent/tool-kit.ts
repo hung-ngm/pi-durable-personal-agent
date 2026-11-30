@@ -5,14 +5,12 @@ import type { Web } from "../integrations/exa";
 import type { Google } from "../integrations/google";
 import type { Browsers } from "../integrations/kernel";
 import type { Db } from "./core/db";
-import type { ReplyTask } from "./core/reply";
+import type { ReplyTask, SendOutcome } from "./core/reply";
 import type { Approval } from "./domains/approvals/approvals";
 import type { DeniedHosts } from "./domains/sandbox/egress";
 import type { Vault } from "./domains/vault/vault";
 
 export type BrowserModel = { model: ModelRef; thinkingLevel: ModelThinkingLevel };
-
-export type SendOutcome = { kind: "sent" } | { kind: "not_sent"; reason: string };
 
 export type AgentDeps = {
 	db: Db;

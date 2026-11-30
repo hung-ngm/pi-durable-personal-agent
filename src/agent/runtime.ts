@@ -12,7 +12,7 @@ import {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { ChannelId } from "../../shared/contracts";
 import { linkedChatId } from "../auth/telegram-link";
-import { telegramClient } from "../channels/telegram";
+import { telegramClient } from "../channels/telegram/client";
 import { previewDomain } from "../container/preview";
 import type { Sandbox } from "../container/protocol";
 import { exaClient } from "../integrations/exa";
@@ -21,17 +21,16 @@ import { kernelClient } from "../integrations/kernel";
 import { sha256Hex } from "../lib/encoding";
 import { log } from "../lib/log";
 import type { Db } from "./core/db";
-import { effects, settleInterruptedEffects } from "./core/effects";
+import { type Effects, effects, settleInterruptedEffects } from "./core/effects";
 import { type Mode, setMode } from "./core/modes";
 import { type ReplyInput, replyTask } from "./core/reply";
-import { sendToOwner } from "./delivery";
-import { type ApprovalNoticeDeps, approvalClosed, approvalOpened } from "./domains/approvals/notices";
 import { findImages } from "./domains/browser/images";
 import { recordOutcome } from "./domains/routines/routines";
 import type { RoutineStartDeps } from "./domains/routines/start";
 import { type DeniedHosts, deniedHosts } from "./domains/sandbox/egress";
 import type { FollowUp, SetupFollowUpDeps } from "./domains/vault/setups";
 import { Vault } from "./domains/vault/vault";
+import { ownerOutbox } from "./owner/outbox";
 import { buildRegistry } from "./registry";
 import type { AgentDeps, BrowserModel } from "./tool-kit";
 import { type WebSocketHub, webSocketHub } from "./ws-hub";
@@ -82,7 +81,9 @@ const AdmittedInbound = defineDoc<{ seen: string[] }>({
 	checkpointWhen: () => false,
 });
 
-export type UserAgentDeps = AgentDeps & ApprovalNoticeDeps & SetupFollowUpDeps & RoutineStartDeps;
+export type UserAgentDeps = AgentDeps &
+	SetupFollowUpDeps &
+	RoutineStartDeps & { effects: Effects; mask(text: string): string };
 
 export type RuntimeHooks = {
 	ownerId: string;
@@ -190,24 +191,22 @@ export async function openRuntime(
 		await admit(conversation, { ...input, chatId: chatId ?? (await ownerChat()) });
 	};
 
+	const appUrl = new URL(env.BETTER_AUTH_URL).origin;
+	const syncUi = () => hub.sync();
 	const deps: UserAgentDeps = {
 		db,
 		now,
 		effects: audit,
-		telegram,
 		vault,
 		mask: vault.mask,
 		reply,
 		ownerChat,
-		sendToOwner: (key, text) =>
-			sendToOwner({ ownerChat, channel: telegram.channel, effects: audit, mask: vault.mask }, key, text),
-		syncUi: () => hub.sync(),
+		...ownerOutbox({ db, now, effects: audit, telegram, mask: vault.mask, appUrl, ownerChat, syncUi }),
+		syncUi,
 		routinesChanged: () => {
 			hooks.wakeChanged();
 			return hooks.arm();
 		},
-		approvalOpened: (approval) => approvalOpened(deps, approval),
-		approvalClosed: (approval) => approvalClosed(deps, approval),
 		conversation: async (id) => (id === main.id ? main : harness.conversation(id, context)),
 		createConversation: (mode) =>
 			harness.createConversation(
@@ -217,7 +216,7 @@ export async function openRuntime(
 		applyMode,
 		admit,
 		submitInput,
-		appUrl: new URL(env.BETTER_AUTH_URL).origin,
+		appUrl,
 		mailDomain: env.EMAIL_FROM.split("@").at(-1) ?? "localhost",
 		web: exaClient(env),
 		google: googleClient(env, ownerId),

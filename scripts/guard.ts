@@ -35,7 +35,6 @@ const LAYERS: Layer[] = [
 	},
 	{
 		from: "src/agent/domains/",
-		except: ["src/agent/domains/approvals/notices.ts"],
 		mayNotImport: [
 			"cloudflare:",
 			"src/worker",
@@ -48,7 +47,7 @@ const LAYERS: Layer[] = [
 			"src/agent/registry",
 			"src/agent/core/reply",
 		],
-		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds. Approval notices alone format the Telegram message.",
+		why: "A domain's rules are plain functions over Db, and its tools reach the outside only through AgentDeps, which src/agent/runtime.ts builds.",
 	},
 	{
 		from: CONTAINER,

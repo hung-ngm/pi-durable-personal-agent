@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueLinkCode, redeemLinkCode } from "../src/auth/telegram-link";
-import { parse } from "../src/channels/markdown";
-import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram";
-import { chunkMarkdown, telegramHtml } from "../src/channels/telegram-html";
+import { parsePrivateMessage, parseTap, telegramClient } from "../src/channels/telegram/client";
+import { chunkMarkdown, telegramHtml } from "../src/channels/telegram/html";
+import { parse } from "../src/channels/telegram/markdown";
 import {
 	fakeTelegram,
 	linkTelegram,
