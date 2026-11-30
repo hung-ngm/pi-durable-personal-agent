@@ -1,4 +1,4 @@
-import { sha256Hex } from "../lib/encoding";
+import { sha256Hex } from "#lib/encoding";
 
 const CODE_TTL_MS = 10 * 60_000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

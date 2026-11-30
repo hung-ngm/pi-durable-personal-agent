@@ -1,7 +1,7 @@
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import type { KernelBrowser, KernelResult } from "../../../../integrations/kernel";
-import { appTool, text } from "../../../core/tools";
-import { untrusted } from "../../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import type { KernelBrowser, KernelResult } from "#integrations/kernel";
 import { taskImageIds } from "../images";
 import { closeSession, openSessions, openWriter, recordSession } from "../sessions";
 import { addDomain, completeTask, taskForConversation } from "../tasks";

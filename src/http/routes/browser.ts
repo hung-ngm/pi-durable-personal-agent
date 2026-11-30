@@ -1,4 +1,4 @@
-import { IMAGE_ID } from "../../agent/domains/browser";
+import { IMAGE_ID } from "#agent/domains/browser";
 import { type Context, errorResponse, noContent, notFound, type Route, route } from "../router";
 
 const TASK_ID = "([A-Za-z0-9\\-]{1,100})";

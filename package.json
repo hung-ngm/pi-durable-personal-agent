@@ -3,6 +3,18 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
+	"imports": {
+		"#agent/domains/*": "./src/agent/domains/*/index.ts",
+		"#agent/*": "./src/agent/*.ts",
+		"#auth/*": "./src/auth/*.ts",
+		"#channels/*": "./src/channels/*.ts",
+		"#container/*": "./src/container/*.ts",
+		"#http/*": "./src/http/*.ts",
+		"#integrations/*": "./src/integrations/*.ts",
+		"#lib/*": "./src/lib/*.ts",
+		"#shared/contracts": "./shared/contracts/index.ts",
+		"#shared/*": "./shared/*.ts"
+	},
 	"scripts": {
 		"dev": "wrangler dev --var PREVIEW_DOMAIN:preview.localhost",
 		"build": "vite build web",
@@ -13,7 +25,7 @@
 		"test:container": "vitest run --config vitest.container.config.ts",
 		"check": "bun run check:static && bun run test && bun scripts/checked-tree.ts record",
 		"check:static": "bun run typecheck && bun run lint && bun run guard && bun run build",
-		"guard": "bun scripts/guard.ts && { [ ! -f .claude/skills/verify-routine-lifecycle/sync.ts ] || bun .claude/skills/verify-routine-lifecycle/sync.ts; } && bun test ./.claude/hooks",
+		"guard": "bun scripts/guard.ts && bun test ./.claude/hooks",
 		"prepare": "git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {

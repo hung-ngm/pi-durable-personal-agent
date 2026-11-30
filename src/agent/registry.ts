@@ -9,7 +9,7 @@ import {
 	section,
 	ToolTask,
 } from "@earendil-works/pi-durable";
-import { log } from "../lib/log";
+import { log } from "#lib/log";
 import type { DomainExtension, SectionKey } from "./core/extension";
 import { type Mode, modeOf } from "./core/modes";
 import type { ReplyTask } from "./core/reply";

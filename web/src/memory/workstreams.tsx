@@ -1,4 +1,3 @@
-import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "@shared/contracts";
 import { Badge } from "@web/components/ui/badge";
 import { Button } from "@web/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@web/components/ui/field";
@@ -21,6 +20,7 @@ import {
 } from "@web/components/ui/select";
 import { Textarea } from "@web/components/ui/textarea";
 import { useId, useState } from "react";
+import type { WorkstreamContent, WorkstreamRecord, WorkstreamStatus } from "#shared/contracts";
 import { type ActionReply, forgetWorkstream, type OnReply, saveWorkstream } from "../lib/api";
 import { useBusy } from "../lib/busy";
 import { EmptyList } from "../shell/page";

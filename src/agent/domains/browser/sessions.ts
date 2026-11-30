@@ -1,4 +1,4 @@
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
 
 export type BrowserSession = {
 	id: string;

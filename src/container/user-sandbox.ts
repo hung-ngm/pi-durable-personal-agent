@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { DirectoryBackup, type DirectoryBackupRecord, Files, SandboxFileError } from "@cloudflare/sandbox";
-import { log } from "../lib/log";
-import { errorText } from "../lib/parse";
+import { log } from "#lib/log";
+import { errorText } from "#lib/parse";
 import {
 	type ExecInput,
 	type ExecResult,

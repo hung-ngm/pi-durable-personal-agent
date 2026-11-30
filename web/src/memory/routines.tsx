@@ -1,6 +1,6 @@
-import type { Routine } from "@shared/contracts";
 import { Badge } from "@web/components/ui/badge";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@web/components/ui/item";
+import type { Routine } from "#shared/contracts";
 import { EmptyList } from "../shell/page";
 import { statusVariant } from "./workstreams";
 

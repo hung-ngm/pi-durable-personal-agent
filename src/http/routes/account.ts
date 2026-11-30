@@ -1,7 +1,7 @@
-import type { LinkCode, Me } from "../../../shared/contracts";
-import { isLinked, issueLinkCode } from "../../auth/telegram-link";
-import { telegramClient } from "../../channels/telegram/client";
-import { googleClient } from "../../integrations/google";
+import { isLinked, issueLinkCode } from "#auth/telegram-link";
+import { telegramClient } from "#channels/telegram/client";
+import { googleClient } from "#integrations/google";
+import type { LinkCode, Me } from "#shared/contracts";
 import { type Route, route } from "../router";
 
 export const accountRoutes: Route[] = [

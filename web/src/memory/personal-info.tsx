@@ -1,8 +1,8 @@
-import type { PersonalInfo } from "@shared/contracts";
 import { Button } from "@web/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@web/components/ui/field";
 import { Input } from "@web/components/ui/input";
 import { useId, useState } from "react";
+import type { PersonalInfo } from "#shared/contracts";
 import { type OnReply, savePersonalInfo } from "../lib/api";
 import { useBusy } from "../lib/busy";
 

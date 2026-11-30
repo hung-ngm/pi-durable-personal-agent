@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { type OwnerToolsDeps, ownerTools } from "./tools";
 
 export type { OwnerToolsDeps } from "./tools";

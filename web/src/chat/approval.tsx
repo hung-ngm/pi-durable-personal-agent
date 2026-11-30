@@ -1,4 +1,3 @@
-import type { ApprovalCard } from "@shared/contracts";
 import { Button } from "@web/components/ui/button";
 import { CodeBlock, CodeBlockContent } from "@web/components/ui/code-block";
 import {
@@ -10,6 +9,7 @@ import {
 	ItemTitle,
 } from "@web/components/ui/item";
 import { ShieldAlertIcon } from "lucide-react";
+import type { ApprovalCard } from "#shared/contracts";
 import { chat } from "./store";
 
 export function Approval({ approval }: { approval: ApprovalCard }) {

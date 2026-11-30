@@ -1,7 +1,7 @@
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
-import type { Db } from "../../core/db";
-import type { Mode } from "../../core/modes";
-import type { ReplyInput } from "../../core/reply";
+import type { Db } from "#agent/core/db";
+import type { Mode } from "#agent/core/modes";
+import type { ReplyInput } from "#agent/core/reply";
 import {
 	claimRunsToStart,
 	conversationOf,

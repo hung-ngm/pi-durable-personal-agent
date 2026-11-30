@@ -373,7 +373,10 @@ function comments(source: ts.SourceFile): Map<number, string> {
 
 function importedPath(file: string, specifier: string): string {
 	if (specifier.startsWith("@web/")) return normalize(`web/src/${specifier.slice("@web/".length)}`);
-	if (specifier.startsWith("@shared/")) return normalize(`shared/${specifier.slice("@shared/".length)}`);
+	if (specifier === "#shared/contracts") return "shared/contracts/index";
+	if (specifier.startsWith("#shared/")) return specifier.slice(1);
+	if (specifier.startsWith("#agent/domains/")) return `src/${specifier.slice(1)}/index`;
+	if (specifier.startsWith("#")) return `src/${specifier.slice(1)}`;
 	return specifier.startsWith(".") ? normalize(join(dirname(file), specifier)) : specifier;
 }
 

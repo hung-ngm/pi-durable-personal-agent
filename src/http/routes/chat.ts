@@ -1,4 +1,4 @@
-import { parseEntryQuery } from "../../channels/web-socket";
+import { parseEntryQuery } from "#channels/web-socket";
 import { errorResponse, type Route, route } from "../router";
 
 export const chatRoutes: Route[] = [

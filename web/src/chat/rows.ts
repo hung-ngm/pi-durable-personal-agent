@@ -1,6 +1,6 @@
 import type { EntryId, EntryRecord, JsonObject, TranscriptItem } from "@earendil-works/pi-durable";
 import { arr, compile, num, obj, opt, type Static, str, unknown } from "@earendil-works/pi-schema";
-import { handleOf, type VaultEntryKind } from "@shared/contracts";
+import { handleOf, type VaultEntryKind } from "#shared/contracts";
 import type { Gap, Outgoing } from "./store";
 
 export type Role = "user" | "assistant";

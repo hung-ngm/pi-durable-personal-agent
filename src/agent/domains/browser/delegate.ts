@@ -9,10 +9,10 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import type { Browsers } from "../../../integrations/kernel";
-import type { Db } from "../../core/db";
-import { setMode } from "../../core/modes";
-import { appTool, text } from "../../core/tools";
+import type { Db } from "#agent/core/db";
+import { setMode } from "#agent/core/modes";
+import { appTool, text } from "#agent/core/tools";
+import type { Browsers } from "#integrations/kernel";
 import { type Approval, cancelConversationApprovals } from "../approvals";
 import { findImages, imageReference } from "./images";
 import { closeSession, openSessions } from "./sessions";

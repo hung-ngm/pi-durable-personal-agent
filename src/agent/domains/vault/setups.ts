@@ -1,4 +1,6 @@
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
+import type { Db } from "#agent/core/db";
+import type { ReplyInput } from "#agent/core/reply";
 import {
 	type ChannelId,
 	handleOf,
@@ -6,9 +8,7 @@ import {
 	type VaultEntryKind,
 	type VaultItem,
 	type VaultSetup,
-} from "../../../../shared/contracts";
-import type { Db } from "../../core/db";
-import type { ReplyInput } from "../../core/reply";
+} from "#shared/contracts";
 
 export type SetupStatus = "pending" | "saved" | "dismissed";
 

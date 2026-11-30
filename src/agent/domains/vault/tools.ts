@@ -1,8 +1,8 @@
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
-import { handleOf } from "../../../../shared/contracts";
-import type { Db } from "../../core/db";
-import { inputChannel } from "../../core/inbound";
-import { appTool, text } from "../../core/tools";
+import type { Db } from "#agent/core/db";
+import { inputChannel } from "#agent/core/inbound";
+import { appTool, text } from "#agent/core/tools";
+import { handleOf } from "#shared/contracts";
 import { canonicalOrigin, NAME_PATTERN } from "./parse";
 import { requestSetup } from "./setups";
 import type { Vault } from "./vault";

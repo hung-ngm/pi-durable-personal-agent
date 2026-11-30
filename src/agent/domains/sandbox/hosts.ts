@@ -1,5 +1,5 @@
-import { dnsName } from "../../../lib/parse";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
+import { dnsName } from "#lib/parse";
 
 export const MAX_HOSTS = 5;
 

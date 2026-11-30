@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { log } from "../lib/log";
-import { errorText } from "../lib/parse";
+import { log } from "#lib/log";
+import { errorText } from "#lib/parse";
 
 export type EgressProps = { ownerId: string };
 

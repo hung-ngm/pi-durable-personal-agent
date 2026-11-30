@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { devTools } from "./dev-tools";
 import { maskHook } from "./hooks";
 import type { SetupFollowUpDeps } from "./setups";

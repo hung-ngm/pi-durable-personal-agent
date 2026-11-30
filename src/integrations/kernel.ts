@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-schema";
 import Kernel, { APIError } from "@onkernel/sdk";
 import type { ComputerBatchParams } from "@onkernel/sdk/resources/browsers/computer";
-import { toBase64 } from "../lib/encoding";
+import { toBase64 } from "#lib/encoding";
 import {
 	ACT_SCRIPT,
 	FILL_SCRIPT,

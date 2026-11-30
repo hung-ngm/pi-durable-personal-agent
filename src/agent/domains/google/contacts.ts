@@ -1,6 +1,6 @@
 import { arr, compile, int, obj, opt, str } from "@earendil-works/pi-schema";
-import { appTool, text } from "../../core/tools";
-import { untrusted } from "../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
 import { type GoogleDeps, googleFailure } from "./shared";
 
 const SEARCH = "https://people.googleapis.com/v1/people:searchContacts";

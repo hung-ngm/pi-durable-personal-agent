@@ -1,7 +1,7 @@
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { ExaError, Web } from "../../../integrations/exa";
-import { appTool, text } from "../../core/tools";
-import { untrusted } from "../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import type { ExaError, Web } from "#integrations/exa";
 
 export type WebDeps = { web: Web };
 

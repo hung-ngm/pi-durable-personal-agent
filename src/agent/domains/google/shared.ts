@@ -1,7 +1,7 @@
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { str } from "@earendil-works/pi-schema";
-import type { Google, GoogleFailure } from "../../../integrations/google";
-import { text } from "../../core/tools";
+import { text } from "#agent/core/tools";
+import type { Google, GoogleFailure } from "#integrations/google";
 
 export type GoogleDeps = { google: Google; appUrl: string; mailDomain: string };
 

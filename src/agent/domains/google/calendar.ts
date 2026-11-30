@@ -1,6 +1,6 @@
 import { arr, compile, int, map, obj, opt, str } from "@earendil-works/pi-schema";
-import { appTool, text } from "../../core/tools";
-import { untrusted } from "../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
 import { ADDRESS, type GoogleDeps, googleFailure } from "./shared";
 
 const CALENDAR = "https://www.googleapis.com/calendar/v3";

@@ -6,7 +6,7 @@ export default defineConfig({
 	root: import.meta.dirname,
 	plugins: [react(), tailwindcss()],
 	resolve: {
-		alias: { "@web": `${import.meta.dirname}/src`, "@shared": `${import.meta.dirname}/../shared` },
+		alias: { "@web": `${import.meta.dirname}/src` },
 	},
 	build: { outDir: "../dist/web", emptyOutDir: true },
 });

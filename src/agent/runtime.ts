@@ -10,16 +10,16 @@ import {
 	type Wake,
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import type { ChannelId } from "../../shared/contracts";
-import { linkedChatId } from "../auth/telegram-link";
-import { telegramClient } from "../channels/telegram/client";
-import { previewDomain } from "../container/preview";
-import type { Sandbox } from "../container/protocol";
-import { exaClient } from "../integrations/exa";
-import { googleClient } from "../integrations/google";
-import { kernelClient } from "../integrations/kernel";
-import { sha256Hex } from "../lib/encoding";
-import { log } from "../lib/log";
+import { linkedChatId } from "#auth/telegram-link";
+import { telegramClient } from "#channels/telegram/client";
+import { previewDomain } from "#container/preview";
+import type { Sandbox } from "#container/protocol";
+import { exaClient } from "#integrations/exa";
+import { googleClient } from "#integrations/google";
+import { kernelClient } from "#integrations/kernel";
+import { sha256Hex } from "#lib/encoding";
+import { log } from "#lib/log";
+import type { ChannelId } from "#shared/contracts";
 import type { Db } from "./core/db";
 import { type Effects, effects, settleInterruptedEffects } from "./core/effects";
 import { type Mode, setMode } from "./core/modes";

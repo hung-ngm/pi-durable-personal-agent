@@ -1,7 +1,7 @@
 import type { EntryId } from "@earendil-works/pi-durable";
 import { bool, compile, lit, obj, type Schema, str, union } from "@earendil-works/pi-schema";
-import { type ClientFrame, MAX_TEXT, type ServerFrame } from "../../shared/contracts";
-import type { Inbound } from "../agent/core/inbound";
+import type { Inbound } from "#agent/core/inbound";
+import { type ClientFrame, MAX_TEXT, type ServerFrame } from "#shared/contracts";
 
 const ClientFrameSchema: Schema<ClientFrame> = union([
 	obj({ type: lit("send"), id: str(), text: str() }, { open: true }),

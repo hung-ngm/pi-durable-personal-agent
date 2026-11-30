@@ -1,7 +1,7 @@
 import type { SignalResult } from "@earendil-works/pi-durable";
-import type { ApprovalCard } from "../../../../shared/contracts";
-import type { Db } from "../../core/db";
-import type { Inbound } from "../../core/inbound";
+import type { Db } from "#agent/core/db";
+import type { Inbound } from "#agent/core/inbound";
+import type { ApprovalCard } from "#shared/contracts";
 import { type Approval, closeApproval, getApproval } from "./approvals";
 
 export const CLOSED_LABEL: Record<Approval["status"], string> = {

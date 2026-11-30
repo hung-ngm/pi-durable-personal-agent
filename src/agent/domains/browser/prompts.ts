@@ -1,4 +1,4 @@
-import { UNTRUSTED_RULE } from "../../core/untrusted";
+import { UNTRUSTED_RULE } from "#agent/core/untrusted";
 
 export const COORDINATOR_RULES = (appUrl: string) =>
 	[

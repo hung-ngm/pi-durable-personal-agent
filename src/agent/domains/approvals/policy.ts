@@ -1,5 +1,5 @@
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
-import { sha256Hex } from "../../../lib/encoding";
+import { sha256Hex } from "#lib/encoding";
 
 const isList = (value: JsonValue): value is readonly JsonValue[] => Array.isArray(value);
 

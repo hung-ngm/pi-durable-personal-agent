@@ -1,18 +1,18 @@
 import { arr, bool, int, obj, opt, str } from "@earendil-works/pi-schema";
-import { previewLink, previewRequest } from "../../../container/preview";
+import type { Db } from "#agent/core/db";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import { previewLink, previewRequest } from "#container/preview";
 import {
 	type ExecInput,
 	type ExecResult,
 	PREVIEW_PROBLEM,
 	type Sandbox,
 	type Session,
-} from "../../../container/protocol";
-import type { SaveProblem } from "../../../container/workspace";
-import { log } from "../../../lib/log";
-import { errorText } from "../../../lib/parse";
-import type { Db } from "../../core/db";
-import { appTool, text } from "../../core/tools";
-import { untrusted } from "../../core/untrusted";
+} from "#container/protocol";
+import type { SaveProblem } from "#container/workspace";
+import { log } from "#lib/log";
+import { errorText } from "#lib/parse";
 import type { DeniedHosts } from "./egress";
 import { allowHosts, type Host, MAX_HOSTS, parseHost } from "./hosts";
 import { exposePort } from "./ports";

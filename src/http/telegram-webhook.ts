@@ -1,12 +1,12 @@
-import type { Inbound } from "../agent/core/inbound";
-import { linkedUser, redeemLinkCode } from "../auth/telegram-link";
+import type { Inbound } from "#agent/core/inbound";
+import { linkedUser, redeemLinkCode } from "#auth/telegram-link";
 import {
 	parsePrivateMessage,
 	parseTap,
 	startCode,
 	telegramClient,
 	webhookAuthorized,
-} from "../channels/telegram/client";
+} from "#channels/telegram/client";
 import { errorResponse } from "./router";
 
 export async function telegramWebhook(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

@@ -1,5 +1,5 @@
 import { hook, ToolTask } from "@earendil-works/pi-durable";
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { type RunBrowserDeps, runBrowserTools } from "./delegate";
 import type { OperatorDeps } from "./operator/shared";
 import { BROWSER_STATE_TOOLS, browserOperatorTools } from "./operator/tools";

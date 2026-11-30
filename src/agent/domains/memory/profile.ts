@@ -1,7 +1,7 @@
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { MAX_FACTS, type ProfileFact } from "../../../../shared/contracts";
-import { parser, trimmed } from "../../../lib/parse";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
+import { parser, trimmed } from "#lib/parse";
+import { MAX_FACTS, type ProfileFact } from "#shared/contracts";
 
 export const MAX_FACT_LENGTH = 300;
 

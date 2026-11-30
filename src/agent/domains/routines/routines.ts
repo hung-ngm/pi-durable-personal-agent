@@ -1,8 +1,8 @@
 import type { SqliteExecutor } from "@earendil-works/chord/sqlite";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { compile, lit, num, obj, oneOf, type Schema, str, union } from "@earendil-works/pi-schema";
-import type { MissedRunRule, Routine, Timing } from "../../../../shared/contracts";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
+import type { MissedRunRule, Routine, Timing } from "#shared/contracts";
 import { latestRun, nextRun } from "./timing";
 
 export const MISSED_AFTER_MS = 5 * 60_000;

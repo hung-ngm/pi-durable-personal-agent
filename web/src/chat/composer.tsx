@@ -1,4 +1,3 @@
-import { MAX_TEXT } from "@shared/contracts";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -7,6 +6,7 @@ import {
 } from "@web/components/ui/input-group";
 import { ArrowUpIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { MAX_TEXT } from "#shared/contracts";
 import { chat } from "./store";
 
 export function Composer() {

@@ -1,5 +1,5 @@
-import { MAX_FACTS, MAX_WORKSTREAMS, type MemoryResponse } from "@shared/contracts";
 import { useState } from "react";
+import { MAX_FACTS, MAX_WORKSTREAMS, type MemoryResponse } from "#shared/contracts";
 import { type ActionReply, type OnReply, useMemory } from "../lib/api";
 import { Page, PageSection } from "../shell/page";
 import { PersonalInfoForm } from "./personal-info";

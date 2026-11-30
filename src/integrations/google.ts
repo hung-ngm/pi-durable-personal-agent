@@ -2,10 +2,10 @@ import { arr, compile, obj, opt, str, type Validator } from "@earendil-works/pi-
 import type { Account } from "better-auth";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { refreshAccessToken } from "better-auth/oauth2";
-import type { GoogleLink } from "../../shared/contracts";
-import { getAuth } from "../auth/auth";
-import { GOOGLE_SCOPES } from "../auth/options";
-import { fromBase64Url } from "../lib/encoding";
+import { getAuth } from "#auth/auth";
+import { GOOGLE_SCOPES } from "#auth/options";
+import { fromBase64Url } from "#lib/encoding";
+import type { GoogleLink } from "#shared/contracts";
 
 export type GoogleError = "unlinked" | "relink" | "rate_limited" | "failed";
 

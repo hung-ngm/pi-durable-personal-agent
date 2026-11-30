@@ -1,6 +1,6 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import type { SendOutcome } from "../../core/reply";
-import { appTool, text } from "../../core/tools";
+import type { SendOutcome } from "#agent/core/reply";
+import { appTool, text } from "#agent/core/tools";
 
 export type OwnerToolsDeps = { sendToOwner(key: string, text: string): Promise<SendOutcome> };
 

@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { type WebDeps, webTools } from "./tools";
 
 export type { WebDeps } from "./tools";

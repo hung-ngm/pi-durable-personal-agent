@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { allowedHosts } from "./hosts";
 import { sandboxRules } from "./prompt";
 import { type SandboxDeps, sandboxTools } from "./tools";

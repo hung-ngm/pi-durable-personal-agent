@@ -1,4 +1,4 @@
-import type { BrowserCard } from "@shared/contracts";
+import type { BrowserCard } from "#shared/contracts";
 import { mintLiveView } from "../lib/api";
 import { store } from "../lib/store";
 import { kernelEvent, type Mode, nextOpen, reduce, type Viewer, type ViewerEvent } from "./viewer";

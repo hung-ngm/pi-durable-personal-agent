@@ -1,10 +1,10 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineSignal } from "@earendil-works/pi-durable";
 import { int, lit, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
-import type { Routine, Timing } from "../../../../shared/contracts";
-import type { Db } from "../../core/db";
-import type { SendOutcome } from "../../core/reply";
-import { appTool, text } from "../../core/tools";
+import type { Db } from "#agent/core/db";
+import type { SendOutcome } from "#agent/core/reply";
+import { appTool, text } from "#agent/core/tools";
+import type { Routine, Timing } from "#shared/contracts";
 import { closeQuestion, openQuestion, QUESTION_TTL_MS } from "./questions";
 import { createRoutine, deleteRoutine, listRoutines, resumeRoutine } from "./routines";
 import { validTimeZone } from "./timing";

@@ -1,6 +1,10 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 import { str } from "@earendil-works/pi-schema";
+import type { Db } from "#agent/core/db";
+import { text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import type { Vault } from "#agent/domains/vault";
 import type {
 	Browsers,
 	KernelResult,
@@ -8,11 +12,7 @@ import type {
 	Screenshot,
 	ScriptName,
 	ScriptValue,
-} from "../../../../integrations/kernel";
-import type { Db } from "../../../core/db";
-import { text } from "../../../core/tools";
-import { untrusted } from "../../../core/untrusted";
-import type { Vault } from "../../vault";
+} from "#integrations/kernel";
 import { type BrowserSession, closeSession, ownedSession } from "../sessions";
 import { addDomain, type BrowserTask, taskForConversation } from "../tasks";
 

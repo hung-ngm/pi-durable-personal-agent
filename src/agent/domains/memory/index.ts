@@ -1,5 +1,5 @@
-import type { DomainExtension } from "../../core/extension";
-import { untrusted } from "../../core/untrusted";
+import type { DomainExtension } from "#agent/core/extension";
+import { untrusted } from "#agent/core/untrusted";
 import { personalInfoSection, profileSection, workstreamsSection } from "./recall";
 import { type MemoryDeps, memoryTools } from "./tools";
 

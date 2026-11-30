@@ -1,4 +1,3 @@
-import { Href } from "@shared/href";
 import {
 	CodeBlock,
 	CodeBlockActions,
@@ -16,6 +15,7 @@ import {
 	type UrlTransform,
 	useIsCodeFenceIncomplete,
 } from "streamdown";
+import { Href } from "#shared/href";
 
 const urlTransform: UrlTransform = (url, key) =>
 	key === "src" ? Href.artifact(url)?.url : Href.parse(url)?.url;

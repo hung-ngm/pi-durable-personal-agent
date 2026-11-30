@@ -1,4 +1,3 @@
-import { handleOf, type VaultItem } from "@shared/contracts";
 import { Alert, AlertDescription } from "@web/components/ui/alert";
 import { Badge } from "@web/components/ui/badge";
 import { Button } from "@web/components/ui/button";
@@ -20,6 +19,7 @@ import {
 } from "@web/components/ui/item";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
+import { handleOf, type VaultItem } from "#shared/contracts";
 import { deleteVaultItem, useVaultItems, useVaultSetup } from "../lib/api";
 import { EmptyList, Page, PageSection } from "../shell/page";
 import { KIND_LABEL, VaultForm } from "./form";

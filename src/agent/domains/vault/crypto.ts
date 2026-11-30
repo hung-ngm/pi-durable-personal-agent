@@ -1,5 +1,5 @@
-import type { VaultKind } from "../../../../shared/contracts";
-import { fromBase64, fromBase64Url, toBase64Url } from "../../../lib/encoding";
+import { fromBase64, fromBase64Url, toBase64Url } from "#lib/encoding";
+import type { VaultKind } from "#shared/contracts";
 
 export type Bound = { id: string; name: string; kind: VaultKind; origins: string };
 

@@ -1,5 +1,5 @@
-import type { Session } from "../../../container/protocol";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
+import type { Session } from "#container/protocol";
 
 export async function recordSession(db: Db, session: Session, now: number): Promise<void> {
 	await db.transaction(async (tx) => {

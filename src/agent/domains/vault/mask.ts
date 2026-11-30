@@ -1,5 +1,5 @@
-import { handleOf } from "../../../../shared/contracts";
-import { toBase64, toBase64Url, toHex } from "../../../lib/encoding";
+import { toBase64, toBase64Url, toHex } from "#lib/encoding";
+import { handleOf } from "#shared/contracts";
 import { MIN_SECRET_LENGTH } from "./parse";
 import type { Secrets } from "./types";
 

@@ -1,7 +1,7 @@
 import { arr, compile, int, obj, opt, recursive, type Static, str } from "@earendil-works/pi-schema";
-import { fromBase64Url, toBase64, toBase64Url } from "../../../lib/encoding";
-import { appTool, text } from "../../core/tools";
-import { untrusted } from "../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import { fromBase64Url, toBase64, toBase64Url } from "#lib/encoding";
 import { ADDRESS, type GoogleDeps, googleFailure } from "./shared";
 
 type Outgoing = {

@@ -1,4 +1,3 @@
-import type { BrowserCard } from "@shared/contracts";
 import { BrowserCardView } from "@web/browser/card";
 import { viewer } from "@web/browser/live-view";
 import { nextOpen, reduce, type Viewer, type ViewerEvent } from "@web/browser/viewer";
@@ -9,6 +8,7 @@ import { VaultSetupCard } from "@web/vault/setup-card";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { BrowserCard } from "#shared/contracts";
 
 const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 

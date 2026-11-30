@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { calendarTools } from "./calendar";
 import { contactsTools } from "./contacts";
 import { gmailTools } from "./gmail";

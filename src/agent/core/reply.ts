@@ -1,11 +1,6 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTask, type EntryRecord, SubmissionSettled } from "@earendil-works/pi-durable";
-import {
-	type Channel,
-	deliveryOutcome,
-	type ReplyImage,
-	type SendResult,
-} from "../../channels/telegram/types";
+import { type Channel, deliveryOutcome, type ReplyImage, type SendResult } from "#channels/telegram/types";
 import type { Effects } from "./effects";
 
 export type SendOutcome = { kind: "sent" } | { kind: "not_sent"; reason: string };

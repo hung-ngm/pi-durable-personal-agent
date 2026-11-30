@@ -1,5 +1,4 @@
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import type { ServerFrame } from "@shared/contracts";
 import { viewer } from "@web/browser/live-view";
 import { createChatMirror } from "@web/chat/mirror";
 import { liveOf } from "@web/chat/rows";
@@ -8,6 +7,7 @@ import { type Query, query, useQuery } from "@web/lib/store";
 import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ServerFrame } from "#shared/contracts";
 
 type Deferred = { url: string; resolve: (response: Response | undefined) => void };
 

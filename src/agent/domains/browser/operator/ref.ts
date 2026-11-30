@@ -1,6 +1,6 @@
 import { int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import { appTool, text } from "../../../core/tools";
-import { untrusted } from "../../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
 import {
 	failureMessage,
 	interactive,

@@ -1,4 +1,3 @@
-import type { MemoryResponse } from "@shared/contracts";
 import { unlinkGoogle } from "@web/lib/api";
 import { MemorySections } from "@web/memory/page";
 import { AccountCard, GoogleCard, linkError } from "@web/settings/page";
@@ -6,6 +5,7 @@ import { VaultList } from "@web/vault/page";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MemoryResponse } from "#shared/contracts";
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");

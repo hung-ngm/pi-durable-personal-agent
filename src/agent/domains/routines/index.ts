@@ -1,4 +1,4 @@
-import type { DomainExtension } from "../../core/extension";
+import type { DomainExtension } from "#agent/core/extension";
 import { routineForConversation } from "./routines";
 import type { RoutineStartDeps } from "./start";
 import { type RoutineToolDeps, routineTools } from "./tools";

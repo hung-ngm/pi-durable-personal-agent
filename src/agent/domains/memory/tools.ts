@@ -1,6 +1,6 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import type { Db } from "../../core/db";
-import { appTool, text } from "../../core/tools";
+import type { Db } from "#agent/core/db";
+import { appTool, text } from "#agent/core/tools";
 import type { Vault } from "../vault";
 import { PersonalInfoPatchSchema, refinePersonalInfoPatch, updatePersonalInfo } from "./personal-info";
 import { addFact, forgetFact, refineFact, replaceFact, SaveFactSchema } from "./profile";

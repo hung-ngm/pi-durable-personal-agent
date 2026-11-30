@@ -1,8 +1,8 @@
 import { nullable, obj, opt, type Schema, type Static, str } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
-import type { PersonalInfo } from "../../../../shared/contracts";
-import { type Parsed, parser, trimmed } from "../../../lib/parse";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
+import { type Parsed, parser, trimmed } from "#lib/parse";
+import type { PersonalInfo } from "#shared/contracts";
 
 type Field = keyof PersonalInfo;
 

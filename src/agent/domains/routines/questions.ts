@@ -1,5 +1,5 @@
 import type { TaskId } from "@earendil-works/pi-durable";
-import type { Db } from "../../core/db";
+import type { Db } from "#agent/core/db";
 
 export const QUESTION_TTL_MS = 60 * 60_000;
 

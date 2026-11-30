@@ -1,7 +1,7 @@
-import { ownerId } from "../auth/auth";
-import { previewRequest } from "../container/preview";
-import type { Sandbox } from "../container/protocol";
-import { log } from "../lib/log";
+import { ownerId } from "#auth/auth";
+import { previewRequest } from "#container/preview";
+import type { Sandbox } from "#container/protocol";
+import { log } from "#lib/log";
 
 export type SandboxOf = (ownerId: string) => Pick<Sandbox, "fetch">;
 

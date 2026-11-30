@@ -1,9 +1,9 @@
 import { defineSignal, hook, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { bool, obj } from "@earendil-works/pi-schema";
-import type { Db } from "../../core/db";
-import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "../../core/effects";
-import type { DomainExtension } from "../../core/extension";
-import type { Risk } from "../../core/tools";
+import type { Db } from "#agent/core/db";
+import { recordBlocked, settleAudit, startAudit, TOOL_AUDIT_PREFIX } from "#agent/core/effects";
+import type { DomainExtension } from "#agent/core/extension";
+import type { Risk } from "#agent/core/tools";
 import type { Mask } from "../vault";
 import { APPROVAL_TTL_MS, type Approval, closeApproval, type Decided, openApproval } from "./approvals";
 import { actionHash, canonicalJson } from "./policy";

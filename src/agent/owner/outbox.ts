@@ -1,5 +1,5 @@
-import { decisionData, type TelegramClient } from "../../channels/telegram/client";
-import { deliveryOutcome } from "../../channels/telegram/types";
+import { decisionData, type TelegramClient } from "#channels/telegram/client";
+import { deliveryOutcome } from "#channels/telegram/types";
 import type { Db } from "../core/db";
 import { type Effects, telegramSendStatuses } from "../core/effects";
 import { MAX_RETRIES, type SendOutcome } from "../core/reply";

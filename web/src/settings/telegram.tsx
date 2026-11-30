@@ -1,10 +1,10 @@
-import type { LinkCode } from "@shared/contracts";
 import { Button } from "@web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@web/components/ui/card";
 import { makeTelegramLinkCode, me } from "@web/lib/api";
 import { clock, store, useStore } from "@web/lib/store";
 import { ErrorAlert } from "@web/shell/page";
 import { useState } from "react";
+import type { LinkCode } from "#shared/contracts";
 
 export function TelegramCard() {
 	const linked = useStore(me)?.telegramLinked === true;

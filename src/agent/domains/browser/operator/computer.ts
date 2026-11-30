@@ -11,9 +11,9 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-schema";
-import type { ComputerAction, Screenshot } from "../../../../integrations/kernel";
-import { appTool, text } from "../../../core/tools";
-import { untrusted } from "../../../core/untrusted";
+import { appTool, text } from "#agent/core/tools";
+import { untrusted } from "#agent/core/untrusted";
+import type { ComputerAction, Screenshot } from "#integrations/kernel";
 import {
 	captureScreenshot,
 	closedIfGone,

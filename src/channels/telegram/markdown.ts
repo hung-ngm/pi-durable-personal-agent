@@ -2,7 +2,7 @@ import type { PhrasingContent, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { Href } from "../../../shared/href";
+import { Href } from "#shared/href";
 
 export type Inline =
 	| { type: "text"; text: string }

@@ -1,6 +1,6 @@
 import { obj, str } from "@earendil-works/pi-schema";
-import { toBase64, toBase64Url, toHex } from "../../../lib/encoding";
-import { appTool, text } from "../../core/tools";
+import { appTool, text } from "#agent/core/tools";
+import { toBase64, toBase64Url, toHex } from "#lib/encoding";
 import type { Vault } from "./vault";
 
 const encoder = new TextEncoder();

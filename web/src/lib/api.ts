@@ -11,7 +11,7 @@ import type {
 	VaultPayload,
 	VaultSetup,
 	WorkstreamContent,
-} from "@shared/contracts";
+} from "#shared/contracts";
 import { query, useQuery } from "./store";
 
 type Method = "POST" | "PUT" | "DELETE";
