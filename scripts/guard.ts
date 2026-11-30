@@ -471,10 +471,35 @@ function check(file: string, text = readFileSync(file, "utf8")): Violation[] {
 	return violations;
 }
 
+const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+const commit = (ref: string) => {
+	const parsed = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+	return parsed.status === 0 ? parsed.stdout.trim() : undefined;
+};
+
+function shippedBase(): string | undefined {
+	const pushed = process.env.MIGRATION_BASE ?? "";
+	if (pushed !== "" && !/^0+$/.test(pushed) && commit(pushed) !== undefined) return pushed;
+	const main = commit("origin/main");
+	if (main !== undefined && main !== commit("HEAD")) {
+		const forked = git(["merge-base", main, "HEAD"]);
+		if (forked.status === 0) return forked.stdout.trim();
+	}
+	if (commit("HEAD~1") !== undefined) return "HEAD~1";
+	return process.env.CI === "true" ? undefined : "HEAD";
+}
+
 function editedMigrations(): Violation[] {
-	const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
-	const shipped =
-		git(["rev-parse", "--verify", "--quiet", "origin/main"]).status === 0 ? "origin/main" : "HEAD";
+	const shipped = shippedBase();
+	if (shipped === undefined)
+		return [
+			{
+				file: "scripts/guard.ts",
+				line: 1,
+				message:
+					"no shipped commit to diff migrations against. Set MIGRATION_BASE, or check out with fetch-depth: 0.",
+			},
+		];
 	const edited = git([
 		"diff",
 		"--name-only",
