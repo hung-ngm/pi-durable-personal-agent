@@ -101,14 +101,15 @@ export const addFact = (text: string, idempotencyKey: string) =>
 	sendAction("POST", "/api/memory/facts", { text }, idempotencyKey);
 
 export const replaceFact = (id: string, text: string) =>
-	sendAction("PUT", `/api/memory/facts/${id}`, { text });
+	sendAction("PUT", `/api/memory/facts/${encodeURIComponent(id)}`, { text });
 
-export const forgetFact = (id: string) => sendAction("DELETE", `/api/memory/facts/${id}`);
+export const forgetFact = (id: string) => sendAction("DELETE", `/api/memory/facts/${encodeURIComponent(id)}`);
 
 export const saveWorkstream = (id: string, content: WorkstreamContent) =>
-	sendAction("PUT", `/api/memory/workstreams/${id}`, { content });
+	sendAction("PUT", `/api/memory/workstreams/${encodeURIComponent(id)}`, { content });
 
-export const forgetWorkstream = (id: string) => sendAction("DELETE", `/api/memory/workstreams/${id}`);
+export const forgetWorkstream = (id: string) =>
+	sendAction("DELETE", `/api/memory/workstreams/${encodeURIComponent(id)}`);
 
 export const useVaultItems = () => useQuery<VaultItem[]>("/api/vault/items");
 
@@ -132,9 +133,10 @@ export const dismissVaultSetup = (id: string) =>
 	sendAction("POST", `/api/vault/setups/${encodeURIComponent(id)}/dismiss`);
 
 export const mintLiveView = (taskId: string) =>
-	sendJson<{ url?: string }>("POST", `/api/browser/tasks/${taskId}/live-view`);
+	sendJson<{ url?: string }>("POST", `/api/browser/tasks/${encodeURIComponent(taskId)}/live-view`);
 
-export const stopBrowserTask = (taskId: string) => sendAction("POST", `/api/browser/tasks/${taskId}/stop`);
+export const stopBrowserTask = (taskId: string) =>
+	sendAction("POST", `/api/browser/tasks/${encodeURIComponent(taskId)}/stop`);
 
 export const loadEntries: EntryLoader = async (range) => {
 	const params = new URLSearchParams({ order: range.order ?? "descending" });

@@ -1,11 +1,11 @@
 import { IMAGE_ID } from "../../agent/domains/browser/images";
-import { errorResponse, noContent, notFound, type Route, route } from "../router";
+import { type Context, errorResponse, noContent, notFound, type Route, route } from "../router";
 
 const TASK_ID = "([A-Za-z0-9\\-]{1,100})";
 
-async function artifactImage(env: Env, userId: string, id: string): Promise<Response> {
-	const image = IMAGE_ID.test(id) ? await env.USER_AGENT.getByName(userId).browserImage(id) : null;
-	const object = image === null ? null : await env.FILES.get(image.key);
+async function artifactImage(agent: Context["agent"], files: R2Bucket, id: string): Promise<Response> {
+	const image = IMAGE_ID.test(id) ? await agent.browserImage(id) : null;
+	const object = image === null ? null : await files.get(image.key);
 	if (image === null || object === null) return notFound();
 	return new Response(object.body, {
 		headers: {
@@ -25,5 +25,5 @@ export const browserRoutes: Route[] = [
 	route("POST", `/api/browser/tasks/:id${TASK_ID}/stop`, async ({ agent, id }) =>
 		(await agent.stopBrowserTask(id)) ? noContent() : notFound(),
 	),
-	route("GET", "/api/artifacts/:id", ({ env, owner, id }) => artifactImage(env, owner.userId, id)),
+	route("GET", "/api/artifacts/:id", ({ agent, env, id }) => artifactImage(agent, env.FILES, id)),
 ];

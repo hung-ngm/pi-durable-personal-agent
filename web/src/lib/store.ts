@@ -69,7 +69,7 @@ export function query<T>(url: string, options: QueryOptions<T> = {}): Query<T> {
 
 export function useQuery<T>(url: string, options: QueryOptions<T> = {}): [T | undefined, Query<T>] {
 	const { pollMs, fallback } = options;
-	const made = useMemo(() => query<T>(url, { pollMs, fallback }), [url, pollMs, fallback]);
+	const made = useMemo(() => query<T>(url, { pollMs, fallback }), [url, pollMs]);
 	return [useStore(made), made];
 }
 

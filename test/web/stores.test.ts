@@ -3,7 +3,9 @@ import { viewer } from "@web/browser/live-view";
 import { createChatMirror } from "@web/chat/mirror";
 import { liveOf } from "@web/chat/rows";
 import { chat } from "@web/chat/store";
-import { query } from "@web/lib/store";
+import { type Query, query, useQuery } from "@web/lib/store";
+import { createElement, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerFrame } from "../../shared/contracts";
 
@@ -60,6 +62,22 @@ describe("query", () => {
 		calls[3]?.resolve(undefined);
 		await blip;
 		expect(me.get()).toBe("ada");
+	});
+});
+
+describe("useQuery", () => {
+	it("keeps one store across rerenders when the fallback is an inline array", () => {
+		const made: Query<string[]>[] = [];
+		function Items() {
+			const [renders, setRenders] = useState(0);
+			const [, items] = useQuery<string[]>("/api/items", { fallback: [] });
+			made.push(items);
+			if (renders < 3) setRenders(renders + 1);
+			return null;
+		}
+		renderToStaticMarkup(createElement(Items));
+		expect(made).toHaveLength(4);
+		expect(new Set(made).size).toBe(1);
 	});
 });
 
