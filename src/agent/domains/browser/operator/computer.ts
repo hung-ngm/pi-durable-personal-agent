@@ -11,8 +11,8 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-schema";
-import type { ComputerAction, Screenshot } from "../../../integrations/kernel";
-import { appTool, text, untrusted } from "../../tool-kit";
+import type { ComputerAction, Screenshot } from "../../../../integrations/kernel";
+import { appTool, text, untrusted } from "../../../tool-kit";
 import {
 	type BrowserDeps,
 	captureScreenshot,
@@ -21,7 +21,7 @@ import {
 	type KernelFailure,
 	sessionFor,
 	sessionId,
-} from "./worker";
+} from "./shared";
 
 const HOLD_KEYS = opt(
 	arr(str(), { maxItems: 4, description: "Modifier keys to hold, such as Ctrl or Shift." }),

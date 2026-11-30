@@ -287,7 +287,7 @@ const SITES: Site[] = [
 		what: "an openSecret() call",
 		only: [
 			"src/agent/domains/vault/",
-			"src/agent/domains/browser/worker-vault.ts",
+			"src/agent/domains/browser/operator/vault-fill.ts",
 			"src/agent/domains/sandbox/egress.ts",
 		],
 		why: "A vault value reaches only its two sinks, browser autofill and the sandbox header swap (D12).",

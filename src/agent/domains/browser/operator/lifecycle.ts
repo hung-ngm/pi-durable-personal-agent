@@ -1,21 +1,21 @@
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import type { KernelBrowser, KernelResult } from "../../../integrations/kernel";
-import { appTool, text, untrusted } from "../../tool-kit";
-import { taskImageIds } from "./images";
-import { closeSession, openSessions, openWriter, recordSession } from "./sessions";
-import { addDomain, completeTask, taskForConversation } from "./tasks";
+import type { KernelBrowser, KernelResult } from "../../../../integrations/kernel";
+import { appTool, text, untrusted } from "../../../tool-kit";
+import { taskImageIds } from "../images";
+import { closeSession, openSessions, openWriter, recordSession } from "../sessions";
+import { addDomain, completeTask, taskForConversation } from "../tasks";
 import {
 	type BrowserDeps,
 	closedIfGone,
 	kernelFailure,
-	notAWorker,
+	notTheOperator,
 	type Owned,
 	origin,
 	ownedBy,
 	RESULT_LIMIT,
 	sessionFor,
 	sessionId,
-} from "./worker";
+} from "./shared";
 
 const TIMEOUT_FLOOR_SECONDS = 900;
 
@@ -55,7 +55,7 @@ export function lifecycleTools(deps: BrowserDeps) {
 		}),
 		async execute(args, api) {
 			const task = await taskForConversation(deps.db, api.conversationId);
-			if (task === undefined) return notAWorker();
+			if (task === undefined) return notTheOperator();
 			if ((args.viewport_width === undefined) !== (args.viewport_height === undefined))
 				return text("Give viewport_width and viewport_height together.", true);
 			const viewport =
@@ -204,7 +204,7 @@ export function lifecycleTools(deps: BrowserDeps) {
 		replay: "safe",
 		async execute(args, api) {
 			const task = await taskForConversation(deps.db, api.conversationId);
-			if (task === undefined) return notAWorker();
+			if (task === undefined) return notTheOperator();
 			const known = await taskImageIds(deps.db, task.id);
 			const unknown = args.images.filter((id) => !known.has(id));
 			if (unknown.length > 0)

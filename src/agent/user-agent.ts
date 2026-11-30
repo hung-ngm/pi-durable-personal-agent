@@ -18,7 +18,7 @@ import { sha256Hex } from "../lib/encoding";
 import { type Db, openDb } from "./db";
 import { Decision } from "./domains/approvals/gate";
 import { decide } from "./domains/approvals/notices";
-import { browserLiveView, stopBrowserTask } from "./domains/browser/control";
+import { browserLiveView, stopBrowserTask } from "./domains/browser/delegate";
 import { type BrowserImage, findImages } from "./domains/browser/images";
 import { updatePersonalInfo } from "./domains/memory/personal-info";
 import { addFact, type FactResult, forgetFact, replaceFact } from "./domains/memory/profile";

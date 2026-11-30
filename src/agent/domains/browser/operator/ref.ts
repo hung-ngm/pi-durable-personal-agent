@@ -1,5 +1,5 @@
 import { int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import { appTool, text, untrusted } from "../../tool-kit";
+import { appTool, text, untrusted } from "../../../tool-kit";
 import {
 	type BrowserDeps,
 	failureMessage,
@@ -13,7 +13,7 @@ import {
 	sessionFor,
 	sessionId,
 	staleRef,
-} from "./worker";
+} from "./shared";
 
 const SNAPSHOT_DEPTH = 15;
 const SNAPSHOT_TIMEOUT_SECONDS = 15;

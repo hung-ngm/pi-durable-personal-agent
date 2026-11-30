@@ -1,10 +1,16 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { ToolExecutionApi, ToolExecutionResult } from "@earendil-works/pi-durable";
 import { str } from "@earendil-works/pi-schema";
-import type { KernelResult, Region, Screenshot, ScriptName, ScriptValue } from "../../../integrations/kernel";
-import { type AgentDeps, text, untrusted } from "../../tool-kit";
-import { type BrowserSession, closeSession, ownedSession } from "./sessions";
-import { addDomain, type BrowserTask, taskForConversation } from "./tasks";
+import type {
+	KernelResult,
+	Region,
+	Screenshot,
+	ScriptName,
+	ScriptValue,
+} from "../../../../integrations/kernel";
+import { type AgentDeps, text, untrusted } from "../../../tool-kit";
+import { type BrowserSession, closeSession, ownedSession } from "../sessions";
+import { addDomain, type BrowserTask, taskForConversation } from "../tasks";
 
 export type BrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "browserProfile" | "vault" | "files">;
 
@@ -36,7 +42,7 @@ export async function closedIfGone(deps: BrowserDeps, id: string, failure: Kerne
 	return failure;
 }
 
-export const notAWorker = () => text("Only the browser worker can use this tool.", true);
+export const notTheOperator = () => text("Only the browser worker can use this tool.", true);
 
 export async function ownedBy(deps: BrowserDeps, task: BrowserTask, id: string) {
 	const session = await ownedSession(deps.db, task.id, id);
@@ -49,7 +55,7 @@ export async function ownedBy(deps: BrowserDeps, task: BrowserTask, id: string) 
 
 export async function sessionFor(deps: BrowserDeps, api: ToolExecutionApi, id: string) {
 	const task = await taskForConversation(deps.db, api.conversationId);
-	if (task === undefined) return { error: notAWorker() } as const;
+	if (task === undefined) return { error: notTheOperator() } as const;
 	return ownedBy(deps, task, id);
 }
 

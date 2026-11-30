@@ -1,8 +1,8 @@
 import { evictDurableObject, SELF } from "cloudflare:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { describe, expect, it } from "vitest";
-import { runBrowserTools } from "../src/agent/domains/browser/tools";
-import { WORKER_PROMPT } from "../src/agent/prompts";
+import { runBrowserTools } from "../src/agent/domains/browser/delegate";
+import { OPERATOR_PROMPT } from "../src/agent/prompts";
 import { UNTRUSTED_RULE } from "../src/agent/tool-kit";
 import { kernelClient } from "../src/integrations/kernel";
 import {
@@ -15,6 +15,7 @@ import {
 	execute,
 	isWorker,
 	kernel,
+	OPERATOR_TOOLS,
 	OWNER_TG,
 	owner,
 	say,
@@ -22,7 +23,6 @@ import {
 	tasks,
 	telegram,
 	toolResults,
-	WORKER_TOOLS,
 } from "./browser-fixture";
 import {
 	fakeHost,
@@ -55,12 +55,12 @@ describe("browser worker", () => {
 		const coordinator = modelView(requests.find((request) => !isWorker(request)) ?? []).tools;
 		const workerView = modelView(requests.find(isWorker) ?? []);
 		const worker = workerView.tools;
-		expect(workerView.sections.persona).toBe([WORKER_PROMPT, UNTRUSTED_RULE].join("\n\n"));
+		expect(workerView.sections.persona).toBe([OPERATOR_PROMPT, UNTRUSTED_RULE].join("\n\n"));
 		expect(coordinator).toContain("run_browser");
 		expect(coordinator).not.toEqual(expect.arrayContaining(["manage_browsers"]));
-		for (const tool of WORKER_TOOLS.filter((name) => name !== "vault_list"))
+		for (const tool of OPERATOR_TOOLS.filter((name) => name !== "vault_list"))
 			expect(coordinator).not.toContain(tool);
-		expect(worker.sort()).toEqual([...WORKER_TOOLS].sort());
+		expect(worker.sort()).toEqual([...OPERATOR_TOOLS].sort());
 
 		const [result] = await toolResults("run_browser");
 		expect(result).toMatch(/^taskId: b\S+\nstatus: success\nmessage: The title is Example Domain\.$/);
@@ -440,7 +440,7 @@ describe("browser worker", () => {
 					closed.push(approval.status);
 				},
 				browserModel: { model: { provider: "faux", modelId: "faux" }, thinkingLevel: "off" },
-				workerTools: () => [],
+				operatorTools: () => [],
 			});
 			const pending = await db.all<{ taskId: number }>(
 				"SELECT task_id AS taskId FROM approvals WHERE status = 'pending'",

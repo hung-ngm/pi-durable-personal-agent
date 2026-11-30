@@ -1,26 +1,88 @@
+import type { Context } from "@earendil-works/chord/context";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
+	type ConversationId,
 	configure,
 	type ModelRef,
 	SubmissionSettled,
+	type TaskId,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { setMode } from "../../modes";
 import { type AgentDeps, appTool, text } from "../../tool-kit";
-import { cancelBrowserTask, closeTaskBrowsers, STOPPED } from "./control";
+import { cancelConversationApprovals } from "../approvals/approvals";
 import { findImages, imageReference } from "./images";
-import { completeTask, getTask, startAssignment } from "./tasks";
-import type { BrowserDeps } from "./worker";
-import { computerTool } from "./worker-computer";
-import { imageTool } from "./worker-image";
-import { lifecycleTools } from "./worker-lifecycle";
-import { refTools } from "./worker-ref";
-import { vaultFillTool } from "./worker-vault";
+import { closeSession, openSessions } from "./sessions";
+import { type BrowserTask, completeTask, getTask, startAssignment } from "./tasks";
+
+const LIVE_VIEW_SECONDS = 600;
+export const STOPPED = "The owner stopped this task.";
+
+type ControlDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "approvalClosed" | "syncUi">;
+
+type Pi = {
+	getTask(id: TaskId, context: Context): Promise<{ conversationId?: ConversationId } | undefined>;
+	conversation(
+		id: ConversationId,
+		context: Context,
+	): Promise<{ abort(context: Context): Promise<void> } | undefined>;
+};
+
+export async function closeTaskBrowsers(deps: Pick<AgentDeps, "db" | "now" | "browsers">, taskId: string) {
+	await Promise.all(
+		(await openSessions(deps.db, taskId)).map(async (session) => {
+			const deleted = await deps.browsers.delete(session.id);
+			if (deleted.ok) await closeSession(deps.db, session.id, deps.now());
+		}),
+	);
+}
+
+export async function cancelBrowserTask(deps: ControlDeps, pi: Pi, task: BrowserTask, context: Context) {
+	await completeTask(deps.db, task.id, { status: "cancelled", message: STOPPED, images: [] }, deps.now());
+	const closed = await cancelConversationApprovals(
+		deps,
+		async (id) => (await pi.getTask(id, context))?.conversationId,
+		task.conversationId,
+	);
+	const operator = await pi.conversation(task.conversationId, context);
+	await operator?.abort(context);
+	await closeTaskBrowsers(deps, task.id);
+	await Promise.allSettled(closed.map((approval) => deps.approvalClosed(approval)));
+	await deps.syncUi();
+}
+
+export async function stopBrowserTask(deps: ControlDeps, pi: Pi, taskId: string, context: Context) {
+	const task = await getTask(deps.db, taskId);
+	if (task === undefined) return false;
+	if (task.status === "running") {
+		await cancelBrowserTask(deps, pi, task, context);
+		return true;
+	}
+	await closeTaskBrowsers(deps, taskId);
+	await deps.syncUi();
+	return true;
+}
+
+export async function browserLiveView(
+	deps: Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi">,
+	taskId: string,
+): Promise<{ url: string } | { error: string }> {
+	const [session] = await openSessions(deps.db, taskId);
+	if (session === undefined) return { error: "This task has no open browser." };
+	const minted = await deps.browsers.liveView(session.id, LIVE_VIEW_SECONDS);
+	if (minted.ok) return { url: minted.value };
+	if (minted.error === "not_found") {
+		await closeSession(deps.db, session.id, deps.now());
+		await deps.syncUi();
+		return { error: "This browser has closed." };
+	}
+	return { error: "Kernel did not open a live view. Try again." };
+}
 
 export type RunBrowserDeps = Pick<AgentDeps, "db" | "now" | "browsers" | "syncUi" | "approvalClosed"> & {
 	browserModel: { model: ModelRef; thinkingLevel: ModelThinkingLevel };
-	workerTools(): ToolRegistration[];
+	operatorTools(): ToolRegistration[];
 };
 
 const SETTLED = "worker";
@@ -112,15 +174,15 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 					const conversation =
 						existing?.conversationId ??
 						(await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
-					await configure(tx, conversation, { model, thinkingLevel, tools: deps.workerTools() });
+					await configure(tx, conversation, { model, thinkingLevel, tools: deps.operatorTools() });
 					await setMode(tx, conversation, "browser");
 					return conversation;
 				}, context);
 				await startAssignment(deps.db, { id, conversationId, title }, deps.now());
 				await deps.syncUi();
-				const worker = await api.conversation(conversationId, context);
-				if (worker === undefined) return text("The browser worker's conversation is missing.", true);
-				await worker.submit(
+				const operator = await api.conversation(conversationId, context);
+				if (operator === undefined) return text("The browser worker's conversation is missing.", true);
+				await operator.submit(
 					{
 						type: "input",
 						content: args.message,
@@ -138,30 +200,5 @@ export function runBrowserTools(deps: RunBrowserDeps) {
 				await cancelBrowserTask(deps, api, task, context);
 			},
 		}),
-	];
-}
-
-export const BROWSER_STATE_TOOLS = [
-	"manage_browsers",
-	"playwright_execute",
-	"browser_snapshot",
-	"browser_act",
-	"computer_action",
-	"fill_from_vault",
-	"capture_browser_image",
-	"complete_browser_task",
-];
-
-export function browserWorkerTools(deps: BrowserDeps) {
-	const lifecycle = lifecycleTools(deps);
-	return [
-		lifecycle.manage,
-		lifecycle.execute,
-		...refTools(deps),
-		computerTool(deps),
-		vaultFillTool(deps),
-		imageTool(deps),
-		lifecycle.approval,
-		lifecycle.complete,
 	];
 }

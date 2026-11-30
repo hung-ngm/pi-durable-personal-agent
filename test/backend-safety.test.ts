@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { auditRows, effects } from "../src/agent/audit";
-import { limitDepth } from "../src/agent/domains/browser/worker";
+import { limitDepth } from "../src/agent/domains/browser/operator/shared";
 import { importMasterKey, open, seal } from "../src/agent/domains/vault/crypto";
 import { UNTRUSTED_LIMIT, untrusted } from "../src/agent/tool-kit";
 import { withDb } from "./helpers";

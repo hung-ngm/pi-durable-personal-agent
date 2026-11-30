@@ -33,7 +33,7 @@ import type { ScriptStep, ToolCall } from "./worker";
 
 export const OWNER_TG = 7171;
 
-export const WORKER_TOOLS = [
+export const OPERATOR_TOOLS = [
 	"manage_browsers",
 	"playwright_execute",
 	"browser_snapshot",

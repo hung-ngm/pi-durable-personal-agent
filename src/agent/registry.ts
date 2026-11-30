@@ -11,7 +11,8 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Db } from "./db";
 import { approvalGate } from "./domains/approvals/gate";
-import { BROWSER_STATE_TOOLS, browserWorkerTools, runBrowserTools } from "./domains/browser/tools";
+import { runBrowserTools } from "./domains/browser/delegate";
+import { BROWSER_STATE_TOOLS, browserOperatorTools } from "./domains/browser/operator/tools";
 import { calendarTools } from "./domains/google/calendar";
 import { contactsTools } from "./domains/google/contacts";
 import { gmailTools } from "./domains/google/gmail";
@@ -27,7 +28,7 @@ import { maskExtension } from "./domains/vault/hooks";
 import { vaultTools } from "./domains/vault/tools";
 import { webTools } from "./domains/web/tools";
 import { type MemorySection, modeOf, SECTIONS } from "./modes";
-import { COORDINATOR_RULES, PERSONA, routineRules, sandboxRules, WORKER_PERSONA } from "./prompts";
+import { COORDINATOR_RULES, OPERATOR_PERSONA, PERSONA, routineRules, sandboxRules } from "./prompts";
 import { type AgentDeps, toolManifest, toolTiming, untrusted } from "./tool-kit";
 
 function stampSendTime(messages: readonly Message[]): readonly Message[] {
@@ -57,7 +58,7 @@ export function buildRegistry(deps: AgentDeps) {
 					"persona",
 					async (input, context) =>
 						(await mode(input, context)) === "browser"
-							? WORKER_PERSONA
+							? OPERATOR_PERSONA
 							: `${PERSONA}\n\n${COORDINATOR_RULES(deps.appUrl)}`,
 					{ tag: false },
 				),
@@ -92,9 +93,9 @@ export function buildRegistry(deps: AgentDeps) {
 		...gmailTools(deps),
 		...calendarTools(deps),
 		...contactsTools(deps),
-		...runBrowserTools({ ...deps, workerTools: () => manifest.inMode("browser") }),
+		...runBrowserTools({ ...deps, operatorTools: () => manifest.inMode("browser") }),
 		...sandboxTools(deps),
-		...browserWorkerTools(deps),
+		...browserOperatorTools(deps),
 		...(deps.devTools ? devTools(deps) : []),
 	]);
 	const { tools } = manifest;
