@@ -193,6 +193,8 @@ describe("conversation modes", () => {
 				sql.exec("DROP TABLE sandbox_hosts");
 				sql.exec("DROP TABLE sandbox_ports");
 				sql.exec("ALTER TABLE browser_sessions DROP COLUMN vault_filled");
+				sql.exec("DROP INDEX audit_page");
+				sql.exec("CREATE INDEX audit_started ON audit (started_at)");
 				sql.exec("UPDATE app_schema SET version = 6");
 				sql.exec(
 					"INSERT INTO routines (id, title, instruction, timing, missed, status, conversation_id, created_at) VALUES ('r', 't', 'i', '{}', 'skip', 'active', 41, 0)",
