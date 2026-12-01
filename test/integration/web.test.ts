@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../../src/agent/core/effects";
+import { auditPage } from "../../src/agent/core/effects";
 import { UNTRUSTED_RULE } from "../../src/agent/core/untrusted";
 import { lastModelView, lastToolResults, withDb } from "../support/agent";
 import { type Session, signIn } from "../support/auth";
@@ -82,7 +82,7 @@ describe("web tools", () => {
 		reply = () => Response.json({ results: [{ url: "https://example.com/a", title: "A", text: "Body." }] });
 		await turn("web_fetch", { url: "https://example.com/a" });
 
-		const rows = await withDb(session.userId, (db) => auditRows(db));
+		const rows = await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows);
 		expect(rows.filter((row) => row.action === "web_fetch")).toMatchObject([
 			{ detail: '{"url":"https://example.com/a"}', status: "succeeded" },
 		]);

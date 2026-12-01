@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../../src/agent/core/effects";
+import { auditPage } from "../../src/agent/core/effects";
 import { allowHosts, type Host, parseHost } from "../../src/agent/domains/sandbox/hosts";
 import {
 	afterFailure,
@@ -51,7 +51,9 @@ const stopResult = (result: { savedBytes: number | null; error: string | null })
 	runInDurableObject(owner(), (instance: UserAgent) => instance.sandboxStop(result));
 const calls = () => runInDurableObject(owner(), (instance: UserAgent) => instance.sandboxCalls());
 const toolAudit = async () =>
-	(await withDb(session.userId, (db) => auditRows(db))).filter((row) => row.key.startsWith("tool:"));
+	(await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows)).filter((row) =>
+		row.key.startsWith("tool:"),
+	);
 const sessions = async () =>
 	(
 		await withDb(session.userId, (db) =>

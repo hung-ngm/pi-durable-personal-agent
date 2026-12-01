@@ -2,7 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { auditRows } from "../../src/agent/core/effects";
+import { auditPage } from "../../src/agent/core/effects";
 import { UNTRUSTED_LIMIT } from "../../src/agent/core/untrusted";
 import type { Approval } from "../../src/agent/domains/approvals/approvals";
 import { GOOGLE_SCOPES } from "../../src/auth/options";
@@ -327,7 +327,7 @@ describe("Google read tools", () => {
 		expect(contactSearches.map((call) => call.url.searchParams.get("query"))).toEqual(["alice"]);
 		const approvals = await withDb(session.userId, (db) => db.all<Approval>("SELECT id FROM approvals"));
 		expect(approvals).toEqual([]);
-		const rows = await withDb(session.userId, (db) => auditRows(db));
+		const rows = await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows);
 		expect(rows.filter((row) => row.key.startsWith("tool:"))).toEqual([]);
 	});
 
@@ -450,7 +450,9 @@ async function decide(allow: boolean): Promise<void> {
 const approvalRows = () =>
 	withDb(session.userId, (db) => db.all<Approval>("SELECT id, status, tool, arguments FROM approvals"));
 const toolAudit = async () =>
-	(await withDb(session.userId, (db) => auditRows(db))).filter((row) => row.key.startsWith("tool:"));
+	(await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows)).filter((row) =>
+		row.key.startsWith("tool:"),
+	);
 
 function writes(call: FakeCall): Response | undefined {
 	if (call.method !== "POST") return undefined;

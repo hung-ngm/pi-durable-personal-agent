@@ -1,7 +1,7 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type AuditRow, auditRows } from "../../src/agent/core/effects";
+import { type AuditRow, auditPage } from "../../src/agent/core/effects";
 import { replyTask } from "../../src/agent/core/reply";
 import type { Approval } from "../../src/agent/domains/approvals/approvals";
 import { devToolsEnabled } from "../../src/agent/runtime";
@@ -61,7 +61,7 @@ async function approvals(): Promise<Approval[]> {
 }
 
 async function audit(): Promise<AuditRow[]> {
-	return withDb(session.userId, (db) => auditRows(db));
+	return withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows);
 }
 
 const toolAudit = async () => (await audit()).filter((row) => row.key.startsWith("tool:"));
