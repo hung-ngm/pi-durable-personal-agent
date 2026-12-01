@@ -1,7 +1,8 @@
+import type { AuditStatus } from "@pi-agent/contracts";
 import { fromBase64Url, toBase64Url } from "#lib/encoding";
 import type { Db } from "./db";
 
-export type AuditStatus = "started" | "succeeded" | "failed" | "blocked" | "outcome_unknown";
+export type { AuditStatus };
 
 export type Settled = Exclude<AuditStatus, "started">;
 
