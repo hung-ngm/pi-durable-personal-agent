@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
+	type Activity,
+	type AuditPage,
 	type EntryPage,
 	MESSAGE_ENTRY,
 	type Memory,
@@ -11,10 +13,12 @@ import {
 	type VaultSetup,
 } from "@pi-agent/contracts";
 import { type EntryPageQuery, parseClientFrame, parseFrom } from "#channels/web-socket";
-import type { Sandbox } from "#container/protocol";
+import type { Sandbox, Session } from "#container/protocol";
 import { sendOutbound } from "#integrations/outbound";
 import { sha256Hex } from "#lib/encoding";
+import { readActivity, readAuditPage } from "./activity";
 import { type Db, openDb } from "./core/db";
+import type { AuditCursor } from "./core/effects";
 import { type Inbound, type MessageInbound, modelText } from "./core/inbound";
 import { Decision, decide } from "./domains/approvals";
 import { type BrowserImage, browserLiveView, findImages, stopBrowserTask } from "./domains/browser";
@@ -38,7 +42,7 @@ import {
 	questionAnsweredBy,
 	startDueRuns,
 } from "./domains/routines";
-import { egress, type PreviewTarget, previewTarget } from "./domains/sandbox";
+import { egress, type Host, type PreviewTarget, previewTarget, removeHost } from "./domains/sandbox";
 import type { AddResult, AddVaultItem } from "./domains/vault";
 import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault";
 import { type AgentRuntime, devToolsEnabled, gatewayModels, type ModelAccess, openRuntime } from "./runtime";
@@ -229,6 +233,32 @@ export class UserAgent extends DurableObject<Env> {
 
 	async routines(): Promise<Routine[]> {
 		return listRoutines(this.#db);
+	}
+
+	#activityDeps() {
+		return {
+			db: this.#db,
+			mask: this.#runtime.deps.mask,
+			previewDomain: this.#runtime.deps.previewDomain,
+		};
+	}
+
+	async activity(): Promise<Activity> {
+		let live: Session | null | "unknown";
+		try {
+			live = (await this.sandbox().status()).session;
+		} catch {
+			live = "unknown";
+		}
+		return readActivity(this.#activityDeps(), live, this.now());
+	}
+
+	async auditPage(before: AuditCursor): Promise<AuditPage> {
+		return readAuditPage(this.#activityDeps(), before);
+	}
+
+	async removeSandboxHost(host: Host): Promise<boolean> {
+		return removeHost(this.#db, host);
 	}
 
 	async vaultItems(): Promise<VaultItem[]> {
