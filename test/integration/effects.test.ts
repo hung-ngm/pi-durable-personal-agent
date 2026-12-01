@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditRows, effects } from "../../src/agent/core/effects";
+import { auditPage, effects } from "../../src/agent/core/effects";
 import { withDb } from "../support/agent";
 
 describe("effects.run", () => {
@@ -29,7 +29,9 @@ describe("effects.run", () => {
 
 			expect(second).toEqual({ ran: false, status: "started" });
 			expect(await first).toEqual({ ran: true, value: "done" });
-			expect((await auditRows(db)).find((row) => row.key === "send:1")?.status).toBe("succeeded");
+			expect((await auditPage(db, undefined, 100)).rows.find((row) => row.key === "send:1")?.status).toBe(
+				"succeeded",
+			);
 		});
 	});
 });

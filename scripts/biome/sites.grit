@@ -51,8 +51,8 @@ or {
 		register_diagnostic(span = $node, message = "A submit() without a requestId is not allowed in src/. A retried message with no requestId runs the model twice.")
 	},
 	or { `JSON.parse`, `$_.json($...)` } as $node where {
-		$filename <: not r".*/src/(?:http/.*|channels/.*|integrations/.*|agent/domains/(?:memory/workstreams|routines/routines|vault/store)\.ts)",
-		register_diagnostic(span = $node, message = "JSON parsing belongs in src/http/, src/channels/, src/integrations/, and the domain files that read their own rows. Outside data becomes a typed value once, at the edge or where a module reads its own rows.")
+		$filename <: not r".*/src/(?:http/.*|channels/.*|integrations/.*|agent/core/effects\.ts|agent/domains/(?:memory/workstreams|routines/routines|vault/store)\.ts)",
+		register_diagnostic(span = $node, message = "JSON parsing belongs in src/http/, src/channels/, src/integrations/, src/agent/core/effects.ts for the audit cursor, and the domain files that read their own rows. Outside data becomes a typed value once, at the edge or where a module reads its own rows.")
 	},
 	or {
 		`ctx.container`,

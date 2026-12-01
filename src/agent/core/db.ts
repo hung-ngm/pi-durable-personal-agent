@@ -10,6 +10,7 @@ import SESSION_VAULT_FILLED from "./migrations/0008_session_vault_filled.sql";
 import SANDBOX_SESSIONS from "./migrations/0009_sandbox_sessions.sql";
 import SANDBOX_HOSTS from "./migrations/0010_sandbox_hosts.sql";
 import SANDBOX_PORTS from "./migrations/0011_sandbox_ports.sql";
+import AUDIT_PAGE from "./migrations/0012_audit_page.sql";
 
 export type Db = DurableObjectSqliteDatabase;
 
@@ -25,6 +26,7 @@ const MIGRATIONS = [
 	SANDBOX_SESSIONS,
 	SANDBOX_HOSTS,
 	SANDBOX_PORTS,
+	AUDIT_PAGE,
 ];
 
 export async function openDb(

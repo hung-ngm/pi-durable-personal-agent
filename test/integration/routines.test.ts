@@ -2,7 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } f
 import { env } from "cloudflare:workers";
 import type { Routine } from "@pi-agent/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { auditRows } from "../../src/agent/core/effects";
+import { auditPage } from "../../src/agent/core/effects";
 import { type RoutineRun, replyTask } from "../../src/agent/core/reply";
 import { openQuestion } from "../../src/agent/domains/routines/questions";
 import { STALE_RUN_MS } from "../../src/agent/domains/routines/routines";
@@ -138,7 +138,9 @@ describe("routines", () => {
 		await afterDowntime(MINUTE + 1_000);
 		await until(() => telegram.sent().some((sent) => sent.startsWith("Tea or coffee?")));
 		const asked = await eventually(async () =>
-			(await withDb(session.userId, (db) => auditRows(db))).find((row) => row.key.startsWith("ask_user:")),
+			(await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows)).find((row) =>
+				row.key.startsWith("ask_user:"),
+			),
 		);
 		expect(asked).toMatchObject({ action: "telegram_send", status: "succeeded" });
 
@@ -257,7 +259,7 @@ describe("routines", () => {
 		await script(session.userId, [{ tool: "delete_routine", args: { id: routine?.id ?? "" } }, deleted]);
 		await webhook(update(OWNER_TG, { text: "delete that routine" }));
 		await until(() => telegram.sent().includes(deleted));
-		const audited = (await withDb(session.userId, (db) => auditRows(db)))
+		const audited = (await withDb(session.userId, async (db) => (await auditPage(db, undefined, 100)).rows))
 			.filter((row) => row.key.startsWith("tool:"))
 			.map(({ action, status }) => ({ action, status }));
 		expect(audited).toEqual(
