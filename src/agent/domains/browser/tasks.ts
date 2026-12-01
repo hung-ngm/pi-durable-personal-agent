@@ -1,5 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { BrowserCard } from "@pi-agent/contracts";
+import type { BrowserCard, BrowserTaskSummary } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
 
 export type BrowserTaskStatus = "running" | "success" | "failure" | "error" | "cancelled";
@@ -68,6 +68,19 @@ export async function browserCards(db: Db): Promise<BrowserCard[]> {
 
 export async function listTasks(db: Db, limit: number): Promise<BrowserTask[]> {
 	return (await db.all<Row>(`${SELECT} ORDER BY started_at DESC LIMIT ?`, limit)).map(toTask);
+}
+
+export async function listTaskSummaries(db: Db, limit: number): Promise<BrowserTaskSummary[]> {
+	const tasks = await listTasks(db, limit);
+	return tasks.map(({ id, title, status, domains, startedAt, completedAt, message }) => ({
+		id,
+		title,
+		status,
+		domains,
+		startedAt,
+		completedAt,
+		message,
+	}));
 }
 
 export async function startAssignment(

@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { openDb } from "../../src/agent/core/db";
 import { type AuditCursor, auditPage } from "../../src/agent/core/effects";
+import type { UserAgent } from "../worker";
 
 const COUNT = 10_000;
 const PAGE = 50;
@@ -77,3 +78,58 @@ it("pages 10000 audit rows newest first", async () => {
 		}
 	});
 }, 60_000);
+
+function report(name: string, samples: number[]): void {
+	const sorted = [...samples].sort((left, right) => left - right);
+	const low = sorted[0] ?? 0;
+	const high = sorted.at(-1) ?? low;
+	const median = sorted[Math.floor(sorted.length / 2)] ?? low;
+	console.log(
+		`${name} ${samples.map((sample) => sample.toFixed(1)).join(" ")} median ${median.toFixed(1)} spread ${(high - low).toFixed(1)}`,
+	);
+}
+
+async function timeActivity(
+	name: string,
+	count: number,
+): Promise<{ ms: number; rows: number; next: string | null }[]> {
+	return runInDurableObject(env.USER_AGENT.getByName(name), async (instance: UserAgent, state) => {
+		state.storage.transactionSync(() => {
+			for (let i = 0; i < count; i++) {
+				state.storage.sql.exec(
+					"INSERT INTO audit (key, action, detail, status, started_at) VALUES (?, 'act', 'd', 'succeeded', ?)",
+					String(i).padStart(6, "0"),
+					i,
+				);
+			}
+		});
+		const samples: { ms: number; rows: number; next: string | null }[] = [];
+		while (samples.length < 5) {
+			const started = performance.now();
+			const page = await instance.activity();
+			samples.push({
+				ms: performance.now() - started,
+				rows: page.audit.rows.length,
+				next: page.audit.next,
+			});
+		}
+		return samples;
+	});
+}
+
+it("prints activity() wall time at 10000 and 100000 audit rows", async () => {
+	const ten = await timeActivity("activity-time-10k", 10_000);
+	const hundred = await timeActivity("activity-time-100k", 100_000);
+	for (const sample of [...ten, ...hundred]) {
+		expect(sample.rows).toBe(50);
+		expect(sample.next).not.toBeNull();
+	}
+	report(
+		"activity-time-10k ms",
+		ten.map((sample) => sample.ms),
+	);
+	report(
+		"activity-time-100k ms",
+		hundred.map((sample) => sample.ms),
+	);
+}, 180_000);
