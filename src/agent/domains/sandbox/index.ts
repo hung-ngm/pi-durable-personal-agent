@@ -4,7 +4,7 @@ import { sandboxRules } from "./prompt";
 import { type SandboxDeps, sandboxTools } from "./tools";
 
 export { type DeniedHosts, deniedHosts, egress } from "./egress";
-export { listHosts, removeHost } from "./hosts";
+export { type Host, listHosts, parseHost, removeHost } from "./hosts";
 export { hidePreviewTokens, openPorts, type PreviewTarget, previewTarget } from "./ports";
 export { listSessions, reconcileSessions } from "./sessions";
 export type { SandboxDeps } from "./tools";

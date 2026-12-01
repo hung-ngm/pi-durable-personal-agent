@@ -7,7 +7,7 @@ import { COORDINATOR_RULES, OPERATOR_PERSONA } from "./prompts";
 
 export { type BrowserModel, browserLiveView, stopBrowserTask } from "./delegate";
 export { type BrowserImage, findImages, IMAGE_ID, imageReferences, MAX_REPLY_IMAGES } from "./images";
-export { browserCards } from "./tasks";
+export { browserCards, listTaskSummaries } from "./tasks";
 
 export type BrowserDeps = OperatorDeps & Omit<RunBrowserDeps, "operatorTools"> & { appUrl: string };
 

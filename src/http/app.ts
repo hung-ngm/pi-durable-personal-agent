@@ -4,13 +4,21 @@ import { previewDomain, previewHost } from "#container/preview";
 import { preview, type SandboxOf } from "./preview";
 import { dispatch, errorResponse, notFound, type Route } from "./router";
 import { accountRoutes } from "./routes/account";
+import { activityRoutes } from "./routes/activity";
 import { browserRoutes } from "./routes/browser";
 import { chatRoutes } from "./routes/chat";
 import { memoryRoutes } from "./routes/memory";
 import { vaultRoutes } from "./routes/vault";
 import { telegramWebhook } from "./telegram-webhook";
 
-const ROUTES: Route[] = [...accountRoutes, ...memoryRoutes, ...vaultRoutes, ...browserRoutes, ...chatRoutes];
+const ROUTES: Route[] = [
+	...accountRoutes,
+	...memoryRoutes,
+	...activityRoutes,
+	...vaultRoutes,
+	...browserRoutes,
+	...chatRoutes,
+];
 
 function crossOrigin(request: Request, url: URL): boolean {
 	const writes = request.method !== "GET" && request.method !== "HEAD";
