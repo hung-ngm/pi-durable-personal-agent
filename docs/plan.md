@@ -61,11 +61,11 @@ export type Activity = {
 
 ### U2. Sandbox stores
 
-- [ ] `hosts.ts`: `listHosts(db): Promise<SandboxHost[]>` and `removeHost(db, host: Host): Promise<boolean>`.
-- [ ] `ports.ts`: `openPorts(db, now): Promise<SandboxPort[]>` with the same join and `LINK_MS` filter as `previewTarget`, and no token column. `hidePreviewTokens(text, previewDomain)` replaces `<40 hex>.<previewDomain>` with `<link>.<previewDomain>`.
-- [ ] `sessions.ts`: `listSessions(db, limit): Promise<SandboxSession[]>`, newest first. `reconcileSessions(db, live: Session | null, now)` calls `closeSessions` for `null` and `recordSession` otherwise.
-- [ ] Export all six from `domains/sandbox/index.ts`.
-- [ ] Check: after `removeHost`, `egress()` refuses a request to that host, and the sandbox prompt section no longer lists it. After `reconcileSessions(db, null, now)`, the open row has `ended_at` and `openPorts` is empty. A second call changes nothing.
+- [x] `hosts.ts`: `listHosts(db): Promise<SandboxHost[]>` and `removeHost(db, host: Host): Promise<boolean>`.
+- [x] `ports.ts`: `openPorts(db, now): Promise<SandboxPort[]>` with the same join and `LINK_MS` filter as `previewTarget`, and no token column. `hidePreviewTokens(text, previewDomain)` replaces `<40 hex>.<previewDomain>` with `<link>.<previewDomain>`.
+- [x] `sessions.ts`: `listSessions(db, limit): Promise<SandboxSession[]>`, newest first. `reconcileSessions(db, live: Session | null, now)` calls `closeSessions` for `null` and `recordSession` otherwise.
+- [x] Export all six from `domains/sandbox/index.ts`.
+- [x] Check: after `removeHost`, `egress()` refuses a request to that host, and the sandbox prompt section no longer lists it. After `reconcileSessions(db, null, now)`, the open row has `ended_at` and `openPorts` is empty. A second call changes nothing.
 
 ### U3. Agent read and routes
 

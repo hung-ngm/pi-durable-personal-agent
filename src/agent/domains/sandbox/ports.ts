@@ -1,3 +1,4 @@
+import type { SandboxPort } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
 import type { Session } from "#container/protocol";
 
@@ -8,6 +9,19 @@ export type PreviewTarget = { port: number; sessionId: string };
 function newToken(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(20));
 	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function openPorts(db: Db, now: number): Promise<SandboxPort[]> {
+	return db.all<SandboxPort>(
+		"SELECT p.port AS port, p.created_at AS createdAt FROM sandbox_ports p JOIN sandbox_sessions s ON s.id = p.session_id WHERE s.ended_at IS NULL AND p.created_at > ? ORDER BY p.port",
+		now - LINK_MS,
+	);
+}
+
+export function hidePreviewTokens(text: string, previewDomain: string | null): string {
+	if (previewDomain === null || previewDomain === "") return text;
+	const domain = previewDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return text.replace(new RegExp(`(?<![0-9a-fA-F])[0-9a-f]{40}(?=\\.${domain})`, "g"), "<link>");
 }
 
 export async function previewTarget(db: Db, token: string, now: number): Promise<PreviewTarget | null> {

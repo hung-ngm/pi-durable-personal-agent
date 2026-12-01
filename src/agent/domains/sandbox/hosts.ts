@@ -1,3 +1,4 @@
+import type { SandboxHost } from "@pi-agent/contracts";
 import type { Db } from "#agent/core/db";
 import { dnsName } from "#lib/parse";
 
@@ -23,6 +24,14 @@ export function parseHost(name: string): { ok: true; host: Host } | { ok: false;
 	if (/[:/]/.test(host)) return refuse("has a port or a path. Give the bare host name, such as example.com.");
 	if (!host.includes(".")) return refuse("has no dot. Give the full name, such as registry.npmjs.org.");
 	return isHost(host) ? { ok: true, host } : refuse("is not a DNS name.");
+}
+
+export function listHosts(db: Db): Promise<SandboxHost[]> {
+	return db.all<SandboxHost>("SELECT host, approved_at AS approvedAt FROM sandbox_hosts ORDER BY host");
+}
+
+export async function removeHost(db: Db, host: Host): Promise<boolean> {
+	return (await db.runCounted("DELETE FROM sandbox_hosts WHERE host = ?", host)) > 0;
 }
 
 export async function allowedHosts(db: Db): Promise<Set<string>> {
