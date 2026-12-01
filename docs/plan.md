@@ -69,11 +69,11 @@ export type Activity = {
 
 ### U3. Agent read and routes
 
-- [ ] `src/agent/activity.ts` holds `readActivity(deps, live: Session | null | "unknown", now): Promise<Activity>`. It reconciles unless `live` is `"unknown"`, then reads the five lists in one `Promise.all`. It applies `deps.mask` and `hidePreviewTokens` to `detail`, `outcome` and a browser task's `message`.
-- [ ] `browser/tasks.ts`: map `listTasks` rows to `BrowserTaskSummary` and export it from the domain index.
-- [ ] `UserAgent`: `activity()`, `auditPage(before: AuditCursor)`, and `removeSandboxHost(host: Host)`. `activity()` calls `this.sandbox().status()` and passes `"unknown"` if it throws. `routines()` is deleted in U4.
-- [ ] `src/http/routes/activity.ts`, added to `ROUTES`: `GET /api/activity`, `GET /api/activity/audit` which answers 400 for a cursor that does not parse, and `DELETE /api/sandbox/hosts/:host` which runs `parseHost`, then answers 204 or 404.
-- [ ] Check, in `test/integration/activity.test.ts`:
+- [x] `src/agent/activity.ts` holds `readActivity(deps, live: Session | null | "unknown", now): Promise<Activity>`. It reconciles unless `live` is `"unknown"`, then reads the five lists in one `Promise.all`. It applies `deps.mask` and `hidePreviewTokens` to `detail`, `outcome` and a browser task's `message`.
+- [x] `browser/tasks.ts`: map `listTasks` rows to `BrowserTaskSummary` and export it from the domain index.
+- [x] `UserAgent`: `activity()`, `auditPage(before: AuditCursor)`, and `removeSandboxHost(host: Host)`. `activity()` calls `this.sandbox().status()` and passes `"unknown"` if it throws. `routines()` is deleted in U4.
+- [x] `src/http/routes/activity.ts`, added to `ROUTES`: `GET /api/activity`, `GET /api/activity/audit` which answers 400 for a cursor that does not parse, and `DELETE /api/sandbox/hosts/:host` which runs `parseHost`, then answers 204 or 404.
+- [x] Check, in `test/integration/activity.test.ts`:
   - A 401 without a session, and a 403 for a cross-origin `DELETE`.
   - `sandboxSession(null)` closes a seeded open session, and the reply shows it closed with no ports.
   - Add a vault note, expose a port, and finish a browser task whose message repeats the note's value. The body of `GET /api/activity` then holds neither the value, nor the port's token, nor the fake Kernel's live view URL.
