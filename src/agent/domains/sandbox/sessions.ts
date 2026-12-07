@@ -12,7 +12,7 @@ export function listSessions(db: Db, limit: number): Promise<SandboxSession[]> {
 export async function recordSession(db: Db, session: Session, now: number): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx.run(
-			"INSERT INTO sandbox_sessions (id, started_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+			"INSERT INTO sandbox_sessions (id, started_at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET ended_at = NULL",
 			session.id,
 			session.startedAt,
 		);

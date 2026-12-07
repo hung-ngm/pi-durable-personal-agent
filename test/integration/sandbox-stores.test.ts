@@ -107,6 +107,20 @@ describe("sandbox sessions", () => {
 		expect(await withDb(session.userId, (db) => openPorts(db, now))).toEqual([]);
 	});
 
+	it("reopens the live session after a stale read closed it", async () => {
+		const now = 7_000_000_000_000;
+		const live = { id: "live", startedAt: now - 500 };
+		await withDb(session.userId, async (db) => {
+			await recordSession(db, live, live.startedAt);
+			await reconcileSessions(db, null, now);
+			await reconcileSessions(db, live, now + 1);
+		});
+
+		expect(await withDb(session.userId, (db) => listSessions(db, 10))).toEqual([
+			{ id: "live", startedAt: live.startedAt, endedAt: null },
+		]);
+	});
+
 	it("lists a port newer than LINK_MS on an open session and omits an older one", async () => {
 		const now = 5_000_000_000_000;
 		const open = { id: "open", startedAt: now - 10 };
