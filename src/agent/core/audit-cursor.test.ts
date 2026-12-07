@@ -1,38 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { toBase64Url } from "#lib/encoding";
-import { type AuditCursor, auditCursor, parseAuditCursor } from "./effects";
-
-const encoded = (value: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+import { auditCursor, parseAuditCursor } from "./effects";
 
 describe("audit cursor", () => {
-	it("round-trips cursors whose JSON length mod 3 is 0, 1, and 2", () => {
-		const cursors: AuditCursor[] = [
-			{ startedAt: 1, key: "a" },
-			{ startedAt: 1, key: "ab" },
-			{ startedAt: 1, key: "abc" },
-		];
-		expect(auditCursor({ startedAt: 1, key: "a" })).toBe(
-			toBase64Url(new TextEncoder().encode('{"startedAt":1,"key":"a"}')),
-		);
-		expect(
-			cursors
-				.map(
-					(cursor) =>
-						new TextEncoder().encode(JSON.stringify({ startedAt: cursor.startedAt, key: cursor.key }))
-							.length % 3,
-				)
-				.sort(),
-		).toEqual([0, 1, 2]);
-		for (const cursor of cursors) expect(parseAuditCursor(auditCursor(cursor))).toEqual(cursor);
+	it("round-trips a key that holds dots, colons and a newline", () => {
+		for (const cursor of [
+			{ startedAt: 0, key: "a" },
+			{ startedAt: 1_700_000_000_000, key: "tool:41" },
+			{ startedAt: 7, key: "send:1.2\n3" },
+		])
+			expect(parseAuditCursor(auditCursor(cursor))).toEqual(cursor);
 	});
 
-	it("rejects anything that is not the cursor object", () => {
-		expect(parseAuditCursor("garbage")).toBeUndefined();
-		expect(parseAuditCursor("%%%%")).toBeUndefined();
-		expect(parseAuditCursor(encoded([{ startedAt: 1, key: "a" }]))).toBeUndefined();
-		expect(parseAuditCursor(encoded({ startedAt: 1.5, key: "a" }))).toBeUndefined();
-		expect(parseAuditCursor(encoded({ startedAt: 1, key: "" }))).toBeUndefined();
-		expect(parseAuditCursor(encoded({ key: "a" }))).toBeUndefined();
-		expect(parseAuditCursor(encoded({ startedAt: 1, key: "a", extra: 1 }))).toBeUndefined();
+	it("rejects text that is not a time, a dot and a key", () => {
+		for (const text of ["", "garbage", "12", "12.", ".key", "-1.key", "1234567890123456.key"])
+			expect(parseAuditCursor(text)).toBeUndefined();
 	});
 });

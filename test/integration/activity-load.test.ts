@@ -2,22 +2,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { openDb } from "../../src/agent/core/db";
-import { type AuditCursor, auditPage } from "../../src/agent/core/effects";
+import { type AuditCursor, auditPage, auditPageSql } from "../../src/agent/core/effects";
 
 const COUNT = 10_000;
 const PAGE = 50;
-const COLUMNS = [
-	"key",
-	"action",
-	"substr(detail, 1, 2000) AS detail",
-	"approval_id AS approvalId",
-	"status",
-	"outcome",
-	"started_at AS startedAt",
-	"ended_at AS endedAt",
-].join(", ");
-const FIRST_PAGE = `SELECT ${COLUMNS} FROM audit ORDER BY started_at DESC, key DESC LIMIT ?`;
-const NEXT_PAGE = `SELECT ${COLUMNS} FROM audit WHERE (started_at, key) < (?, ?) ORDER BY started_at DESC, key DESC LIMIT ?`;
 
 it("pages 10000 audit rows newest first", async () => {
 	await runInDurableObject(env.USER_AGENT.getByName("activity-load"), async (_instance, state) => {
@@ -70,7 +58,7 @@ it("pages 10000 audit rows newest first", async () => {
 				.toArray()
 				.map((row) => Object.values(row).join(" "))
 				.join("\n");
-		const plans = [planOf(FIRST_PAGE, PAGE), planOf(NEXT_PAGE, 0, "00000", PAGE)];
+		const plans = [planOf(auditPageSql(false), PAGE), planOf(auditPageSql(true), 0, "00000", PAGE)];
 		for (const plan of plans) {
 			expect(plan).toContain("audit_page");
 			expect(plan).not.toContain("USE TEMP B-TREE");

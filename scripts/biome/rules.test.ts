@@ -189,7 +189,6 @@ const MAY_PASS: { file: string; text: string }[] = [
 	{ file: "src/agent/domains/web/q.ts", text: 'import { vault } from "../vault";' },
 	{ file: "src/agent/domains/web/r.ts", text: 'const id = api.memo("id", () => crypto.randomUUID());' },
 	{ file: "src/agent/q.ts", text: "harness.submit({ text, requestId });" },
-	{ file: "src/agent/core/effects.ts", text: "const parsed: unknown = JSON.parse(text);" },
 	{ file: "packages/contracts/src/c.ts", text: 'import type { Routine } from "./routines";' },
 	{ file: "web/src/chat/b.tsx", text: 'import { a } from "../lib/me";\nconst load = () => import("./x");' },
 ];
