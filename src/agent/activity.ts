@@ -22,13 +22,8 @@ export type ActivityDeps = {
 	previewDomain: string | null;
 };
 
-function shown(deps: ActivityDeps, text: string): string;
-function shown(deps: ActivityDeps, text: null): null;
-function shown(deps: ActivityDeps, text: string | null): string | null;
-function shown(deps: ActivityDeps, text: string | null): string | null {
-	if (text === null) return null;
-	return hidePreviewTokens(deps.mask(text), deps.previewDomain);
-}
+const shown = (deps: ActivityDeps, text: string): string =>
+	hidePreviewTokens(deps.mask(text), deps.previewDomain);
 
 function toEntry(deps: ActivityDeps, row: AuditRow): AuditEntry {
 	return {
@@ -36,7 +31,7 @@ function toEntry(deps: ActivityDeps, row: AuditRow): AuditEntry {
 		action: row.action,
 		detail: shown(deps, row.detail),
 		status: row.status,
-		outcome: shown(deps, row.outcome),
+		outcome: row.outcome === null ? null : shown(deps, row.outcome),
 		startedAt: row.startedAt,
 		endedAt: row.endedAt,
 	};
@@ -68,7 +63,10 @@ export async function readActivity(
 	return {
 		audit,
 		routines,
-		browserTasks: tasks.map((task) => ({ ...task, message: shown(deps, task.message) })),
+		browserTasks: tasks.map((task) => ({
+			...task,
+			message: task.message === null ? null : shown(deps, task.message),
+		})),
 		sandbox: { sessions, hosts, ports },
 	};
 }
