@@ -13,16 +13,16 @@
 
 ### U4. The page
 
-- [ ] `web/src/lib/router.tsx`, `app.tsx` and `shell/header.tsx`: add the `activity` page at `/activity`, lazy loaded, with a nav entry.
-- [ ] `web/src/lib/api.ts`: `useActivity()` with `pollMs: 5000`, `loadAudit(cursor)` and `removeSandboxHost(host)`.
-- [ ] `web/src/activity/page.tsx`: `ActivityPage` owns the query, the error string and the older audit pages. `ActivitySections({ data, approvals, older, onLoadOlder, onChanged })` is pure, so `pages.test.ts` can render it. The sections, top to bottom: **Pending approvals**, **Routines**, **Browser tasks**, **Sandbox**, **Audit log**.
-- [ ] Older audit pages live in page state. The rendered list is the polled head, then each older row whose key is not in the head.
-- [ ] `activity/audit.tsx`: a `Table` with **When**, **Action**, **Status** as a `Badge`, and **Detail**. The detail cell shows one line and opens a `Collapsible` with the full detail and the outcome in a `CodeBlock`. **Load older** shows while `next` is not `null`.
-- [ ] `activity/sandbox.tsx`: sessions, hosts and ports as `ItemGroup` lists. Each host has a ghost **Remove** button that uses `useBusy()`.
-- [ ] `activity/browser-tasks.tsx`: `Item` rows with a status `Badge`, the domains, and the message.
-- [ ] Move `memory/routines.tsx` to `activity/routines.tsx`. Remove `routines` from `MemoryResponse`, `GET /api/memory`, `MemorySections` and `UserAgent.routines()`. Update `test/integration/memory.test.ts`, `pages.test.ts`, and the `verify-personal-agent` features `memory.md` and `routines.md`.
-- [ ] Use only installed components. Every status is a `Badge`. Every empty list is an `Empty` with an `EmptyHeader`. Use no raw colors.
-- [ ] Check: `pages.test.ts` renders `ActivitySections` with every list empty and with every list full. `shell.test.ts` parses `/activity`. `bun run check` passes.
+- [x] `web/src/lib/router.tsx`, `app.tsx` and `shell/header.tsx`: add the `activity` page at `/activity`, lazy loaded, with a nav entry.
+- [x] `web/src/lib/api.ts`: `useActivity()` with `pollMs: 5000`, `loadAudit(cursor)` and `removeSandboxHost(host)`.
+- [x] `web/src/activity/page.tsx`: `ActivityPage` owns the query, the error string and the older audit pages. `ActivitySections({ data, approvals, older, onLoadOlder, onChanged })` is pure, so `pages.test.ts` can render it. The sections, top to bottom: **Pending approvals**, **Routines**, **Browser tasks**, **Sandbox**, **Audit log**.
+- [x] Older audit pages live in page state. The rendered list is the polled head, then each older row whose key is not in the head.
+- [x] `activity/audit.tsx`: a `Table` with **When**, **Action**, **Status** as a `Badge`, and **Detail**. The detail cell shows one line and opens a `Collapsible` with the full detail and the outcome in a `CodeBlock`. **Load older** shows while `next` is not `null`.
+- [x] `activity/sandbox.tsx`: sessions, hosts and ports as `ItemGroup` lists. Each host has a ghost **Remove** button that uses `useBusy()`.
+- [x] `activity/browser-tasks.tsx`: `Item` rows with a status `Badge`, the domains, and the message.
+- [x] Move `memory/routines.tsx` to `activity/routines.tsx`. Remove `routines` from `MemoryResponse`, `GET /api/memory`, `MemorySections` and `UserAgent.routines()`. Update `test/integration/memory.test.ts`, `pages.test.ts`, and the `verify-personal-agent` features `memory.md` and `routines.md`.
+- [x] Use only installed components. Every status is a `Badge`. Every empty list is an `Empty` with an `EmptyHeader`. Use no raw colors.
+- [x] Check: `pages.test.ts` renders `ActivitySections` with every list empty and with every list full. `shell.test.ts` parses `/activity`. `bun run check` passes.
 
 ### U5. Live and Perf
 
