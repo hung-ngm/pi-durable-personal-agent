@@ -2,7 +2,7 @@ import { Button } from "@web/components/ui/button";
 import type { ComponentProps, MouseEvent } from "react";
 import { store, useStore } from "./store";
 
-export type Page = "chat" | "memory" | "vault" | "settings";
+export type Page = "chat" | "memory" | "activity" | "vault" | "settings";
 export type Route = { page: Exclude<Page, "vault"> } | { page: "vault"; setupId: string | null };
 
 export function parseRoute(href: string): Route {
@@ -10,6 +10,8 @@ export function parseRoute(href: string): Route {
 	switch (url.pathname) {
 		case "/memory":
 			return { page: "memory" };
+		case "/activity":
+			return { page: "activity" };
 		case "/vault":
 			return { page: "vault", setupId: url.searchParams.get("setup") };
 		case "/settings":

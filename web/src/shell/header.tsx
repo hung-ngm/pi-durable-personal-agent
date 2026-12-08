@@ -5,6 +5,7 @@ import { Link, type Page } from "@web/lib/router";
 const PAGES: { page: Page; href: string; label: string }[] = [
 	{ page: "chat", href: "/", label: "Chat" },
 	{ page: "memory", href: "/memory", label: "Memory" },
+	{ page: "activity", href: "/activity", label: "Activity" },
 	{ page: "vault", href: "/vault", label: "Vault" },
 	{ page: "settings", href: "/settings", label: "Settings" },
 ];

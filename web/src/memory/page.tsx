@@ -1,13 +1,12 @@
-import { MAX_FACTS, MAX_WORKSTREAMS, type MemoryResponse } from "@pi-agent/contracts";
+import { MAX_FACTS, MAX_WORKSTREAMS, type Memory } from "@pi-agent/contracts";
 import { useState } from "react";
 import { type ActionReply, type OnReply, useMemory } from "../lib/api";
 import { Page, PageSection } from "../shell/page";
 import { PersonalInfoForm } from "./personal-info";
 import { ProfileList } from "./profile";
-import { RoutineList } from "./routines";
 import { WorkstreamList } from "./workstreams";
 
-export function MemorySections({ data, onChanged }: { data: MemoryResponse; onChanged: OnReply }) {
+export function MemorySections({ data, onChanged }: { data: Memory; onChanged: OnReply }) {
 	return (
 		<>
 			<PageSection title="Personal Info">
@@ -18,9 +17,6 @@ export function MemorySections({ data, onChanged }: { data: MemoryResponse; onCh
 			</PageSection>
 			<PageSection title={`Workstreams (${data.workstreams.length} of ${MAX_WORKSTREAMS})`}>
 				<WorkstreamList workstreams={data.workstreams} onChanged={onChanged} />
-			</PageSection>
-			<PageSection title="Routines">
-				<RoutineList routines={data.routines} />
 			</PageSection>
 		</>
 	);

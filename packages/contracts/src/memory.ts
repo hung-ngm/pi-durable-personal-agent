@@ -1,5 +1,3 @@
-import type { Routine } from "./routines";
-
 export const MAX_FACTS = 100;
 
 export const MAX_WORKSTREAMS = 100;
@@ -40,5 +38,3 @@ export type WorkstreamRecord = {
 };
 
 export type Memory = { personalInfo: PersonalInfo; profile: ProfileFact[]; workstreams: WorkstreamRecord[] };
-
-export type MemoryResponse = Memory & { routines: Routine[] };

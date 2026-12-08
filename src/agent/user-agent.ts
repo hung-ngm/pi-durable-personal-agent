@@ -8,7 +8,6 @@ import {
 	type Memory,
 	type MessageEntryData,
 	type PersonalInfo,
-	type Routine,
 	type VaultItem,
 	type VaultSetup,
 } from "@pi-agent/contracts";
@@ -34,14 +33,7 @@ import {
 	saveWorkstream,
 	updatePersonalInfo,
 } from "./domains/memory";
-import {
-	Answer,
-	failStaleRuns,
-	listRoutines,
-	nextDueAt,
-	questionAnsweredBy,
-	startDueRuns,
-} from "./domains/routines";
+import { Answer, failStaleRuns, nextDueAt, questionAnsweredBy, startDueRuns } from "./domains/routines";
 import { egress, type Host, type PreviewTarget, previewTarget, removeHost } from "./domains/sandbox";
 import type { AddResult, AddVaultItem } from "./domains/vault";
 import { dismissSetup, pendingSetup, setupDismissed, setupSaved } from "./domains/vault";
@@ -229,10 +221,6 @@ export class UserAgent extends DurableObject<Env> {
 
 	async forgetWorkstream(id: string): Promise<boolean> {
 		return forgetWorkstream(this.#db, id);
-	}
-
-	async routines(): Promise<Routine[]> {
-		return listRoutines(this.#db);
 	}
 
 	#activityDeps() {

@@ -1,4 +1,3 @@
-import type { MemoryResponse } from "@pi-agent/contracts";
 import { type FactResult, parseFact, parsePersonalInfo, parseWorkstreamSave } from "#agent/domains/memory";
 import { badRequest, errorResponse, ID, noContent, notFound, type Route, route, withJson } from "../router";
 
@@ -15,10 +14,7 @@ function factResponse(result: FactResult, status: 200 | 201): Response {
 }
 
 export const memoryRoutes: Route[] = [
-	route("GET", "/api/memory", async ({ agent }) => {
-		const [memory, routines] = await Promise.all([agent.memory(), agent.routines()]);
-		return Response.json({ ...memory, routines } satisfies MemoryResponse);
-	}),
+	route("GET", "/api/memory", async ({ agent }) => Response.json(await agent.memory())),
 	route(
 		"PUT",
 		"/api/memory/personal-info",

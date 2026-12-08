@@ -1,11 +1,13 @@
 import type { EntryLoader } from "@earendil-works/pi-durable";
 import type {
+	Activity,
 	ApiError,
+	AuditPage,
 	EntryPage,
 	GoogleLink,
 	LinkCode,
 	Me,
-	MemoryResponse,
+	Memory,
 	PersonalInfo,
 	VaultItem,
 	VaultPayload,
@@ -14,7 +16,7 @@ import type {
 } from "@pi-agent/contracts";
 import { query, useQuery } from "./store";
 
-type Method = "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export type Failure = { ok: false; status: number; error: string; code: string | undefined };
 
@@ -92,7 +94,7 @@ export const unlinkGoogle = (accountId: string) =>
 
 export const makeTelegramLinkCode = () => sendJson<LinkCode>("POST", "/api/telegram/link-codes");
 
-export const useMemory = () => useQuery<MemoryResponse>("/api/memory", { pollMs: 5000 });
+export const useMemory = () => useQuery<Memory>("/api/memory", { pollMs: 5000 });
 
 export const savePersonalInfo = (info: Partial<PersonalInfo>) =>
 	sendAction("PUT", "/api/memory/personal-info", info);
@@ -110,6 +112,14 @@ export const saveWorkstream = (id: string, content: WorkstreamContent) =>
 
 export const forgetWorkstream = (id: string) =>
 	sendAction("DELETE", `/api/memory/workstreams/${encodeURIComponent(id)}`);
+
+export const useActivity = () => useQuery<Activity>("/api/activity", { pollMs: 5000 });
+
+export const loadAudit = (cursor: string) =>
+	sendJson<AuditPage>("GET", `/api/activity/audit?before=${encodeURIComponent(cursor)}`);
+
+export const removeSandboxHost = (host: string) =>
+	sendAction("DELETE", `/api/sandbox/hosts/${encodeURIComponent(host)}`);
 
 export const useVaultItems = () => useQuery<VaultItem[]>("/api/vault/items");
 

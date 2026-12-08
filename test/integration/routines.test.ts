@@ -37,7 +37,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (text: string) => telegram.sent().filter((sent) => sent === text).length;
 
 async function routines(): Promise<Routine[]> {
-	const response = await SELF.fetch(`${ORIGIN}/api/memory`, { headers: { Cookie: session.cookie } });
+	const response = await SELF.fetch(`${ORIGIN}/api/activity`, { headers: { Cookie: session.cookie } });
 	return ((await response.json()) as { routines: Routine[] }).routines;
 }
 

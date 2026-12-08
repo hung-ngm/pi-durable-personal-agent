@@ -11,6 +11,7 @@ describe("routes", () => {
 	it("maps each page path to its page", () => {
 		expect(parseRoute("/")).toEqual({ page: "chat" });
 		expect(parseRoute("/memory")).toEqual({ page: "memory" });
+		expect(parseRoute("/activity")).toEqual({ page: "activity" });
 		expect(parseRoute("/vault")).toEqual({ page: "vault", setupId: null });
 		expect(parseRoute("/settings?error=access_denied")).toEqual({ page: "settings" });
 	});
@@ -28,7 +29,13 @@ describe("header", () => {
 	it("marks only the current page and shows the socket state", () => {
 		const html = renderToStaticMarkup(createElement(Header, { page: "memory", status: "offline" }));
 		const links = [...html.matchAll(/<a [^>]*>[^<]*<\/a>/g)].map(([tag]) => tag);
-		expect(links.map((tag) => tag.replace(/<[^>]*>/g, ""))).toEqual(["Chat", "Memory", "Vault", "Settings"]);
+		expect(links.map((tag) => tag.replace(/<[^>]*>/g, ""))).toEqual([
+			"Chat",
+			"Memory",
+			"Activity",
+			"Vault",
+			"Settings",
+		]);
 		const current = links.filter((tag) => tag.includes('aria-current="page"'));
 		expect(current).toHaveLength(1);
 		expect(current[0]).toContain('href="/memory"');

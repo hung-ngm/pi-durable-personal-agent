@@ -10,6 +10,9 @@ import { Header } from "./shell/header";
 import { SignInPage } from "./sign-in/page";
 
 const MemoryPage = lazy(() => import("./memory/page").then((module) => ({ default: module.MemoryPage })));
+const ActivityPage = lazy(() =>
+	import("./activity/page").then((module) => ({ default: module.ActivityPage })),
+);
 const VaultPage = lazy(() => import("./vault/page").then((module) => ({ default: module.VaultPage })));
 const SettingsPage = lazy(() =>
 	import("./settings/page").then((module) => ({ default: module.SettingsPage })),
@@ -32,6 +35,7 @@ function Shell() {
 			<ErrorBoundary key={route.page}>
 				<Suspense>
 					{route.page === "memory" && <MemoryPage />}
+					{route.page === "activity" && <ActivityPage />}
 					{route.page === "vault" && <VaultPage setupId={route.setupId} />}
 					{route.page === "settings" && <SettingsPage />}
 				</Suspense>

@@ -59,6 +59,10 @@ const blankInfo: PersonalInfo = {
 };
 
 describe("personal info", () => {
+	it("serves only the three memory slots, with routines left to the Activity page", async () => {
+		expect(Object.keys(await memory()).sort()).toEqual(["personalInfo", "profile", "workstreams"]);
+	});
+
 	it("adds no section while every field is empty", async () => {
 		await turn("hello", "hi");
 		expect(Object.keys(await sections())).not.toContain("personal_info");
