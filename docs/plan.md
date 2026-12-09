@@ -29,7 +29,7 @@
 - [x] Live, local then production, with the `verify-personal-agent` skill: open `/activity`, approve one action from it, press **Load older**, and stop the sandbox from chat to watch its session row close.
 - [x] Live, production: the owner removes `example.com`, `postman-echo.com` and `speed.cloudflare.com` with **Remove**. A sandbox request to `example.com` then asks for approval again.
 - [x] Perf: the page loads in under 500 ms with 10,000 audit rows. Measure on local `wrangler dev` seeded with 10,000 rows, from navigation start to the first audit row in the DOM, five loads, and report the median and the spread. The `activity-load.test.ts` timings at 10,000 and 100,000 rows must agree within that spread. If they do not, the query is scanning, and the number does not count.
-- [ ] Live: the Done-means walk in SPEC.md.
+- [x] Live: the Done-means walk in SPEC.md.
 - [ ] Review: the owner approves the Live screenshots.
 
 ### U6. README
