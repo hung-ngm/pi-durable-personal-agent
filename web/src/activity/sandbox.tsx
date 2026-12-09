@@ -13,6 +13,7 @@ import { type OnReply, removeSandboxHost } from "@web/lib/api";
 import { useBusy } from "@web/lib/busy";
 import type { ReactNode } from "react";
 import { EmptyNote } from "./empty";
+import { FiveRows } from "./five-rows";
 
 const at = (time: number) => new Date(time).toLocaleString();
 
@@ -20,7 +21,13 @@ function Group({ title, empty, children }: { title: string; empty: string; child
 	return (
 		<div className="flex flex-col gap-2">
 			<h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-			{children.length === 0 ? <EmptyNote>{empty}</EmptyNote> : <ItemGroup>{children}</ItemGroup>}
+			{children.length === 0 ? (
+				<EmptyNote>{empty}</EmptyNote>
+			) : (
+				<FiveRows>
+					<ItemGroup>{children}</ItemGroup>
+				</FiveRows>
+			)}
 		</div>
 	);
 }

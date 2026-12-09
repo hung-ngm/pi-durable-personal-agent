@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useBusy } from "@web/lib/busy";
 import type { ComponentProps } from "react";
 import { EmptyNote } from "./empty";
+import { FiveRows } from "./five-rows";
 
 const STATUS = {
 	started: { label: "started", variant: "outline" },
@@ -32,43 +33,45 @@ export function AuditLog({
 	if (rows.length === 0) return <EmptyNote>No risky actions yet.</EmptyNote>;
 	return (
 		<>
-			<Table>
-				<TableHeader>
-					<TableRow>
-						<TableHead>When</TableHead>
-						<TableHead>Action</TableHead>
-						<TableHead>Status</TableHead>
-						<TableHead>Detail</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{rows.map((row) => (
-						<TableRow key={row.key} className="align-top">
-							<TableCell>{new Date(row.startedAt).toLocaleString()}</TableCell>
-							<TableCell>{row.action}</TableCell>
-							<TableCell>
-								<Badge variant={STATUS[row.status].variant}>{STATUS[row.status].label}</Badge>
-							</TableCell>
-							<TableCell className="max-w-72 whitespace-normal">
-								<Collapsible>
-									<CollapsibleTrigger
-										render={<Button variant="ghost" size="sm" className="max-w-full font-normal" />}
-									>
-										<span className="truncate">{row.detail}</span>
-									</CollapsibleTrigger>
-									<CollapsibleContent>
-										<CodeBlock size="sm">
-											<CodeBlockContent wrap className="max-h-60">
-												{full(row)}
-											</CodeBlockContent>
-										</CodeBlock>
-									</CollapsibleContent>
-								</Collapsible>
-							</TableCell>
+			<FiveRows>
+				<Table>
+					<TableHeader>
+						<TableRow>
+							<TableHead>When</TableHead>
+							<TableHead>Action</TableHead>
+							<TableHead>Status</TableHead>
+							<TableHead>Detail</TableHead>
 						</TableRow>
-					))}
-				</TableBody>
-			</Table>
+					</TableHeader>
+					<TableBody>
+						{rows.map((row) => (
+							<TableRow key={row.key} className="align-top">
+								<TableCell>{new Date(row.startedAt).toLocaleString()}</TableCell>
+								<TableCell>{row.action}</TableCell>
+								<TableCell>
+									<Badge variant={STATUS[row.status].variant}>{STATUS[row.status].label}</Badge>
+								</TableCell>
+								<TableCell className="max-w-72 whitespace-normal">
+									<Collapsible>
+										<CollapsibleTrigger
+											render={<Button variant="ghost" size="sm" className="max-w-full font-normal" />}
+										>
+											<span className="truncate">{row.detail}</span>
+										</CollapsibleTrigger>
+										<CollapsibleContent>
+											<CodeBlock size="sm">
+												<CodeBlockContent wrap className="max-h-60">
+													{full(row)}
+												</CodeBlockContent>
+											</CodeBlock>
+										</CollapsibleContent>
+									</Collapsible>
+								</TableCell>
+							</TableRow>
+						))}
+					</TableBody>
+				</Table>
+			</FiveRows>
 			{next !== null && (
 				<Button
 					variant="outline"

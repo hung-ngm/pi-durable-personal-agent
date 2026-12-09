@@ -9,6 +9,7 @@ import { Page, PageSection } from "../shell/page";
 import { AuditLog } from "./audit";
 import { BrowserTaskList } from "./browser-tasks";
 import { EmptyNote } from "./empty";
+import { FiveRows } from "./five-rows";
 import { RoutineList } from "./routines";
 import { SandboxLists } from "./sandbox";
 
@@ -33,11 +34,13 @@ export function ActivitySections({
 				{approvals.length === 0 ? (
 					<EmptyNote>Nothing waits for your approval.</EmptyNote>
 				) : (
-					<ItemGroup>
-						{approvals.map((approval) => (
-							<Approval key={approval.id} approval={approval} />
-						))}
-					</ItemGroup>
+					<FiveRows>
+						<ItemGroup>
+							{approvals.map((approval) => (
+								<Approval key={approval.id} approval={approval} />
+							))}
+						</ItemGroup>
+					</FiveRows>
 				)}
 			</PageSection>
 			<PageSection title="Routines">
