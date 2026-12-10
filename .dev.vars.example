@@ -1,5 +1,5 @@
 # Copy to .dev.vars for `wrangler dev` and tests. .dev.vars is gitignored.
-# In production, set secrets with `wrangler secret put <NAME>` and variables in wrangler.jsonc.
+# In production, set secrets with `wrangler secret put <NAME>`. README.md says where variables go.
 # The step that first needs each value is noted in brackets.
 
 # ---- Secrets ----
@@ -39,20 +39,6 @@ EXA_API_KEY=
 
 # ---- Variables ----
 
-# Public base URL of the Worker. Local dev default shown.  [step 3]
-BETTER_AUTH_URL=http://localhost:8787
-
-# Cloudflare account id and AI Gateway id that route model calls.  [step 2]
-AI_GATEWAY_ACCOUNT_ID=
-AI_GATEWAY_ID=
-
-# Model id passed to Pi's cloudflare-ai-gateway provider, e.g. claude-sonnet-5-5.  [step 2]
-MODEL=
-
-
-# Sender of the sign-in code. Must be on a sending domain onboarded to Cloudflare Email Service.  [step 3]
-# `wrangler dev` does not send email. It logs the message, and the code, to the console.
-EMAIL_FROM=
-
-# PREVIEW_DOMAIN, the domain of sandbox preview links, is set in wrangler.jsonc. `bun run dev` sets it to
-# preview.localhost, so a link opens as http://<token>.preview.localhost:8787/. Do not set it here.  [S9e]
+# Variables live in wrangler.jsonc, not here, because the Deploy to Cloudflare button reads every key in this
+# file as a secret. `bun run dev` sets BETTER_AUTH_URL, EMAIL_FROM and PREVIEW_DOMAIN for local use.
+# For local chat, add a line here that sets AI_GATEWAY_ACCOUNT_ID to your Cloudflare account ID.

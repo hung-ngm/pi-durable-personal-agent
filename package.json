@@ -18,7 +18,8 @@
 		"#lib/*": "./src/lib/*.ts"
 	},
 	"scripts": {
-		"dev": "wrangler dev --var PREVIEW_DOMAIN:preview.localhost",
+		"dev": "wrangler dev --var PREVIEW_DOMAIN:preview.localhost --var BETTER_AUTH_URL:http://localhost:8787 --var EMAIL_FROM:agent@localhost",
+		"deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
 		"build": "bun run --cwd web build",
 		"types": "wrangler types",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p packages/contracts",
@@ -49,5 +50,51 @@
 		"mdast-util-from-markdown": "2.1.0",
 		"mdast-util-gfm": "3.1.0",
 		"micromark-extension-gfm": "3.0.0"
+	},
+	"cloudflare": {
+		"bindings": {
+			"BETTER_AUTH_URL": {
+				"description": "Your Worker's production URL, such as `https://pi-durable-personal-agent.<your subdomain>.workers.dev`. The subdomain is under **Workers & Pages** > **Account details**."
+			},
+			"AI_GATEWAY_ACCOUNT_ID": {
+				"description": "Your Cloudflare account ID. In **AI Gateway**, create the `default` gateway and store your model provider's key under **Provider Keys** with the alias `default`."
+			},
+			"EMAIL_FROM": {
+				"description": "The sender of the sign-in code, on a domain you onboarded in **Email Service** > **Email Sending**."
+			},
+			"PREVIEW_DOMAIN": {
+				"description": "A zone on your account that serves no site, for sandbox preview links. Leave it empty to turn previews off. After the deploy, add the DNS record and the route from step 6 of the README's Deploy section."
+			},
+			"CF_AIG_TOKEN": {
+				"description": "An [AI Gateway](https://dash.cloudflare.com/?to=/:account/ai/ai-gateway) authentication token for the `default` gateway."
+			},
+			"BETTER_AUTH_SECRET": {
+				"description": "A random value from `openssl rand -base64 32`."
+			},
+			"OWNER_EMAIL": {
+				"description": "The one address that can sign in."
+			},
+			"TELEGRAM_BOT_TOKEN": {
+				"description": "The token of a bot you create with [@BotFather](https://t.me/BotFather)."
+			},
+			"TELEGRAM_WEBHOOK_SECRET": {
+				"description": "A random value from `openssl rand -hex 32`."
+			},
+			"VAULT_MASTER_KEY": {
+				"description": "A random value from `openssl rand -base64 32`. Losing it makes every vault secret unreadable."
+			},
+			"EXA_API_KEY": {
+				"description": "An API key from the [Exa dashboard](https://dashboard.exa.ai)."
+			},
+			"KERNEL_API_KEY": {
+				"description": "An API key from the [Kernel dashboard](https://dashboard.onkernel.com)."
+			},
+			"GOOGLE_CLIENT_ID": {
+				"description": "The client ID of a Google OAuth client of type **Web application**, with the redirect URI `<BETTER_AUTH_URL>/api/auth/callback/google`. Enable the Gmail, Google Calendar and People APIs."
+			},
+			"GOOGLE_CLIENT_SECRET": {
+				"description": "The client secret of the same Google OAuth client."
+			}
+		}
 	}
 }

@@ -62,7 +62,9 @@ jobs:
 
   deploy:
     needs: [static, test, container]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A copy made by the Deploy to Cloudflare button deploys with Workers Builds and sets no repository
+    # variables, so it skips this job.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BETTER_AUTH_URL != ''
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-production
@@ -79,10 +81,20 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile && bun run build
-      - run: bunx wrangler d1 migrations apply DB --remote
+      # wrangler.jsonc leaves the owner's values empty for the Deploy to Cloudflare button. The repository
+      # variables fill them in here.
       - id: deploy
+        env:
+          BETTER_AUTH_URL: ${{ vars.BETTER_AUTH_URL }}
+          AI_GATEWAY_ACCOUNT_ID: ${{ vars.AI_GATEWAY_ACCOUNT_ID }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          PREVIEW_DOMAIN: ${{ vars.PREVIEW_DOMAIN }}
         run: |
-          bunx wrangler deploy | tee deploy.log
+          for name in AI_GATEWAY_ACCOUNT_ID EMAIL_FROM; do
+            test -n "${!name}" || { echo "::error::Set the repository variable $name."; exit 1; }
+          done
+          bun run deploy --var "BETTER_AUTH_URL:$BETTER_AUTH_URL" --var "AI_GATEWAY_ACCOUNT_ID:$AI_GATEWAY_ACCOUNT_ID" \
+            --var "EMAIL_FROM:$EMAIL_FROM" --var "PREVIEW_DOMAIN:$PREVIEW_DOMAIN" | tee deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -n 1)
           test -n "$url"
           echo "url=$url" >> "$GITHUB_OUTPUT"

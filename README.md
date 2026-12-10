@@ -40,11 +40,11 @@ A push to `main` runs the checks in GitHub Actions and then deploys. You need th
    bunx wrangler r2 bucket create pi-durable-personal-agent-files
    ```
 
-2. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**.
-3. Set `AI_GATEWAY_ACCOUNT_ID` in `wrangler.jsonc` to your Cloudflare account ID. In AI Gateway, create the `default` gateway and store your model provider's API key under **Provider Keys**, with the alias `default`. Set `MODEL` to an id from Pi's `cloudflare-ai-gateway` catalog, such as `claude-sonnet-5-5`.
-4. Add a domain to your Cloudflare account and onboard it in **Email Service** > **Email Sending**. Set `EMAIL_FROM` in `wrangler.jsonc` to an address on that domain.
-5. Set `BETTER_AUTH_URL` in `wrangler.jsonc` to your Worker's production URL.
-6. For sandbox previews, use a domain on your account that serves no site. The email domain works. Set `PREVIEW_DOMAIN` in `wrangler.jsonc` to that zone's own name, or leave it empty to turn previews off. On that zone, add two settings in the dashboard, and do not put the route in `wrangler.jsonc`:
+2. In the GitHub repository settings, add the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. Give the token **Workers Scripts: Edit**, **Containers: Edit**, and **D1: Edit**. Steps 3 to 6 add repository variables on the same page, under **Variables**.
+3. Set the repository variable `AI_GATEWAY_ACCOUNT_ID` to your Cloudflare account ID. In AI Gateway, create the `default` gateway and store your model provider's API key under **Provider Keys**, with the alias `default`. Set `MODEL` in `wrangler.jsonc` to an id from Pi's `cloudflare-ai-gateway` catalog, such as `claude-sonnet-5-5`.
+4. Add a domain to your Cloudflare account and onboard it in **Email Service** > **Email Sending**. Set the repository variable `EMAIL_FROM` to an address on that domain.
+5. Set the repository variable `BETTER_AUTH_URL` to your Worker's production URL.
+6. For sandbox previews, use a domain on your account that serves no site. The email domain works. Set the repository variable `PREVIEW_DOMAIN` to that zone's own name, or leave it unset to turn previews off. On that zone, add two settings in the dashboard, and do not put the route in `wrangler.jsonc`:
    - A proxied DNS record of type `AAAA`, with name `*` and content `100::`.
    - Under **Workers Routes**, the route `*.<your domain>/*` to the Worker `pi-durable-personal-agent`.
 7. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
@@ -72,6 +72,15 @@ A push to `main` runs the checks in GitHub Actions and then deploys. You need th
     ```
 
 12. Sign in on the web. On the Settings tab, click **Link Telegram** and open the link it shows. Then click **Link Google**.
+
+## Deploy with the button
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hung-ngm/pi-durable-personal-agent)
+
+You need the Workers Paid plan.
+
+1. Before you click, do steps 3, 4, 7 and 8 of Deploy. The setup page asks for the values they give you, with a description for each.
+2. After the deploy, add the DNS record and the route from step 6. Then do steps 11 and 12.
 
 ## Limits
 
