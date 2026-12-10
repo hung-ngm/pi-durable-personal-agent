@@ -4,7 +4,7 @@ A personal agent that one person deploys on their own Cloudflare account. You ch
 
 The agent runs on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) inside a Cloudflare Durable Object. Its features follow [OpenInstinct](https://github.com/Merit-Systems/OpenInstinct), with Telegram in place of iMessage and a Linux sandbox added.
 
-[SPEC.md](SPEC.md) lists the features and the rules. [docs/plan.md](docs/plan.md) holds the one step left.
+[SPEC.md](SPEC.md) lists the features and the rules. [docs/plan.md](docs/plan.md) holds the one check left.
 
 ## Run it locally
 
@@ -17,7 +17,7 @@ You need Bun 1.4.4 and Docker.
    cp .dev.vars.example .dev.vars
    ```
 
-2. In `.dev.vars`, set `OWNER_EMAIL` to your address and `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
+2. In `.dev.vars`, set `OWNER_EMAIL` to your address and `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`. To chat, also set `CF_AIG_TOKEN` and add a line `AI_GATEWAY_ACCOUNT_ID=<your Cloudflare account ID>`, after the AI Gateway setup in step 3 of Deploy. The comment above each other key says what it is for.
 3. Create the local sign-in tables and start the Worker:
 
    ```bash
@@ -77,7 +77,7 @@ A push to `main` runs the checks in GitHub Actions and then deploys. You need th
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hung-ngm/pi-durable-personal-agent)
 
-You need the Workers Paid plan.
+You need the Workers Paid plan. No one has deployed with the button yet, so if it fails, use Deploy above.
 
 1. Before you click, do steps 3, 4, 7 and 8 of Deploy. The setup page asks for the values they give you, with a description for each.
 2. After the deploy, add the DNS record and the route from step 6. Then do steps 11 and 12.
