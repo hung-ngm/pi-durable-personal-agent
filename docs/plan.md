@@ -1,12 +1,8 @@
 # Implementation plan
 
-[SPEC.md](../SPEC.md) has the requirements. S0 to S9 are built and live in production, and the code is the record of how they work. S10 is the one step left. Its Activity page is built. Two units remain. Build them in order, and finish each unit's check before you start the next one.
+[SPEC.md](../SPEC.md) has the requirements. S0 to S9 are built and live in production, and the code is the record of how they work. S10 is the one step left. Its Activity page and README are built. One unit remains.
 
 ## S10. Activity page, README, deploy button
-
-### U6. README
-
-- [ ] The README covers every secret, token scope, and limit. The limits include these three: the audit log is never trimmed, a preview link's token is hidden on `/activity`, and removing a host does not stop a request that is already open.
 
 ### U7. Deploy button
 

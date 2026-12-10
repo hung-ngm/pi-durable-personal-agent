@@ -83,6 +83,9 @@ A push to `main` runs the checks in GitHub Actions and then deploys. You need th
 - Only `/workspace` survives a stop. The sandbox stops after 10 idle minutes, even while a WebSocket is open.
 - A preview link opens for anyone who has it, with no sign-in. Whoever has it can keep the sandbox running for up to 24 hours, at about $0.03 an hour.
 - A preview page runs in your browser. It can send what the sandbox holds to any site, and it can imitate the app's sign-in page.
+- On `/activity`, a preview link's token shows as `<link>`. Open the link from the chat message that gave it.
+- Removing a host on `/activity` stops only new requests to it. A request that is already open runs to its end.
 - A preview server must listen on `0.0.0.0`, and a dev server that checks the `Host` header must allow the preview domain.
+- The audit log is never trimmed. It grows for as long as the agent runs.
 - The filter that hides one-time codes in untrusted text also hides other six-digit numbers.
 - While the Google consent screen is in **Testing** status, Google likely expires the refresh token after 7 days. Click **Publish app** to avoid that.
